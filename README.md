@@ -74,6 +74,11 @@ Use a daemon from the fork with offline mode (the default there), or any recent
 upstream daemon: the local WebRTC signalling server on port 8443 is built in.
 No Hugging Face token is needed on the robot.
 
+To switch a Reachy Mini Wireless to the fork (and back), use
+[`tools/daemon-swap`](tools/daemon-swap/README.md): a Windows exe that backs up the
+robot's daemon, installs the other one, verifies it, and rolls back automatically if
+anything fails.
+
 ## Development
 
 ```bash
