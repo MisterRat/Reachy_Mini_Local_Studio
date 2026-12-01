@@ -27,6 +27,10 @@ wireless-version = []
 where = ["src"]
 TOML
   echo "BROKEN = $( [ "$3" = 1 ] && echo True || echo False )" > "$1/src/reachy_mini/__init__.py"
+  if [ "${4:-0}" = 1 ]; then  # fork build: has access-token support
+    mkdir -p "$1/src/reachy_mini/utils" && touch "$1/src/reachy_mini/utils/__init__.py"
+    echo "# fake" > "$1/src/reachy_mini/utils/access_token.py"
+  fi
 }
 
 # "PyPI": Pollen releases 1.0.0 and 1.1.0
@@ -38,7 +42,7 @@ done
 $PY -m pip download -q -d /srv/index setuptools wheel 2>/dev/null || true
 
 # The fork: main = 9.0.0 (works), broken = 9.0.1 (daemon refuses to start)
-rm -rf /srv/fork.git "$work/fork" && make_pkg "$work/fork" 9.0.0 0
+rm -rf /srv/fork.git "$work/fork" && make_pkg "$work/fork" 9.0.0 0 1
 git -C "$work/fork" init -q -b main
 git -C "$work/fork" -c user.email=t@t -c user.name=t add -A
 git -C "$work/fork" -c user.email=t@t -c user.name=t commit -qm fork
@@ -60,11 +64,20 @@ chown -R pollen:pollen /venvs
 
 # Fake daemon + systemctl shim (sudo's secure_path finds /usr/local/sbin first)
 cat > /usr/local/bin/fake-reachy-daemon <<'PYEOF'
-import http.server, json, importlib.metadata as md, reachy_mini
+import http.server, json, importlib.metadata as md, importlib.util, os, reachy_mini
 if reachy_mini.BROKEN:
     raise SystemExit("broken build")
+TOKEN = None
+if os.path.exists(os.path.join(os.path.dirname(reachy_mini.__file__), "utils", "access_token.py")):
+    try:
+        TOKEN = open(os.path.expanduser("~/.config/reachy_mini/access_token")).read().strip() or None
+    except OSError:
+        pass
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if TOKEN and not self.client_address[0].startswith("127.") and \
+                self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            self.send_response(401); self.end_headers(); return
         body = json.dumps({"state": "running", "version": md.version("reachy_mini")}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(body)
