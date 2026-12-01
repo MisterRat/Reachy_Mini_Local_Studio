@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reachy Mini Local Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2218%22 r=%2211%22 fill=%22%232563eb%22/%3E%3Ccircle cx=%2212%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Ccircle cx=%2220%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Cpath d=%22M11 7 L9 1 M21 7 L23 1%22 stroke=%22%232563eb%22 stroke-width=%222%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./assets/app.css">
+</head>
+<body>
+<div id="login" class="overlay hidden">
+  <form id="login-form" class="card">
+    <h2>Reachy Mini Local Studio</h2>
+    <p>Enter the access token.</p>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="Token" required>
+    <button type="submit">Sign in</button>
+    <p id="login-error" class="error"></p>
+  </form>
+</div>
+
+<header>
+  <h1>Reachy Mini Local Studio</h1>
+  <span id="robot-status" class="pill">Not connected</span>
+  <div class="spacer"></div>
+  <input id="robot-host" type="text" placeholder="robot IP or hostname" title="Robot address">
+  <button id="connect">Connect</button>
+  <button id="disconnect" class="secondary">Disconnect</button>
+  <button id="settings-open" class="secondary" title="Settings">Settings</button>
+</header>
+
+<main>
+  <section class="robot">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="row">
+      <button id="wake" class="secondary">Wake up</button>
+      <button id="sleep" class="secondary">Sleep</button>
+      <button id="center" class="secondary">Center</button>
+      <button id="stop" class="secondary">Stop</button>
+    </div>
+    <details>
+      <summary>Manual control</summary>
+      <label>Head roll <input data-axis="roll" type="range" min="-30" max="30" value="0"></label>
+      <label>Head pitch <input data-axis="pitch" type="range" min="-30" max="30" value="0"></label>
+      <label>Head yaw <input data-axis="yaw" type="range" min="-60" max="60" value="0"></label>
+      <label>Antenna right <input data-axis="antR" type="range" min="-120" max="120" value="0"></label>
+      <label>Antenna left <input data-axis="antL" type="range" min="-120" max="120" value="0"></label>
+      <label>Body <input data-axis="body" type="range" min="-160" max="160" value="0"></label>
+    </details>
+  </section>
+
+  <section class="chat">
+    <div id="transcript" aria-live="polite"></div>
+    <form id="chat-form">
+      <textarea id="chat-input" rows="2" placeholder="Talk to Reachy… (Enter to send)"></textarea>
+      <div class="row">
+        <button id="talk" type="button" class="talk" title="Hold to talk (or hold the space bar outside the text box)">Hold to talk</button>
+        <button id="send" type="submit">Send</button>
+      </div>
+      <div class="row options">
+        <label><input id="opt-speak" type="checkbox" checked> Speak replies</label>
+        <label><input id="opt-monitor" type="checkbox"> Play voice here too</label>
+        <label><input id="opt-frame" type="checkbox"> Send camera with each message</label>
+        <select id="model" title="Model"></select>
+        <button id="new-chat" type="button" class="secondary">New chat</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="card">
+    <h2>Settings</h2>
+    <label class="stack">Personality / system prompt
+      <textarea id="system-prompt" rows="8"></textarea>
+    </label>
+    <p class="hint">Saved in this browser. Leave empty for the default.</p>
+    <div class="row">
+      <button id="settings-save" value="save">Save</button>
+      <button value="cancel" class="secondary">Cancel</button>
+      <div class="spacer"></div>
+      <button id="logout" type="button" class="secondary">Sign out</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="./assets/app.js"></script>
+</body>
+</html>
