@@ -1,0 +1,57 @@
+:root {
+  --bg: #f6f5f3; --panel: #fff; --text: #1c1b19; --muted: #6b6760; --line: #e4e1dc;
+  --accent: #2563eb; --accent-text: #fff; --ok: #15803d; --warn: #b45309; --err: #b91c1c;
+  --user: #e8efff; --bot: #f1efeb; --tool: #fdf6e3;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161616; --panel: #1f1f1f; --text: #ecebe8; --muted: #a29e97; --line: #333;
+    --accent: #3b82f6; --user: #1e2a44; --bot: #2a2826; --tool: #2f2a1c;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+h1 { font-size: 17px; margin: 0 8px 0 0; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+.spacer { flex: 1; }
+.pill { padding: 2px 10px; border-radius: 999px; background: var(--line); color: var(--muted); font-size: 13px; }
+.pill.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pill.busy { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.pill.err { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer; }
+button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+input[type=text], input[type=password], textarea, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+#robot-host { width: 200px; }
+main { flex: 1; display: grid; grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 1fr); gap: 16px; padding: 16px; min-height: 0; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 0; }
+.robot { display: flex; flex-direction: column; gap: 10px; }
+video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; object-fit: contain; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+details label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+summary { cursor: pointer; color: var(--muted); }
+.chat { display: flex; flex-direction: column; gap: 10px; }
+#transcript { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 240px; }
+.msg { padding: 8px 12px; border-radius: 10px; max-width: 88%; white-space: pre-wrap; word-wrap: break-word; }
+.msg.user { background: var(--user); align-self: flex-end; }
+.msg.assistant { background: var(--bot); align-self: flex-start; }
+.msg.tool { background: var(--tool); align-self: flex-start; font: 12px/1.4 ui-monospace, monospace; color: var(--muted); }
+.msg.error { color: var(--err); background: transparent; border: 1px solid var(--err); align-self: stretch; max-width: none; }
+.msg.pending { color: var(--muted); font-style: italic; }
+#chat-input { width: 100%; resize: vertical; }
+.talk { flex: 1; }
+.talk.recording { background: var(--err); border-color: var(--err); }
+.options { font-size: 13px; color: var(--muted); }
+.options select { max-width: 220px; font-size: 13px; }
+.overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 85%, transparent); display: grid; place-items: center; z-index: 10; }
+.hidden { display: none !important; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 320px; }
+dialog { border: none; padding: 0; background: transparent; color: inherit; width: min(640px, 92vw); }
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+.error { color: var(--err); min-height: 1em; margin: 0; }

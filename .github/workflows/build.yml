@@ -1,0 +1,86 @@
+name: Test, build & push image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/reachy_mini_local_studio
+  SDK_REPO: ${{ github.repository_owner }}/reachy_mini
+  SDK_REF: main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the SDK (reachy_mini fork, ts/ only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SDK_REPO }}
+          ref: ${{ env.SDK_REF }}
+          path: sdk
+          sparse-checkout: ts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build web UI
+        run: |
+          # web/ expects the fork checked out next to this repo (../reachy_mini)
+          ln -s "$GITHUB_WORKSPACE/sdk" "$GITHUB_WORKSPACE/../reachy_mini"
+          (cd sdk/ts && npm ci --ignore-scripts --no-audit --no-fund)
+          cd web && npm ci --no-audit --no-fund
+          npx tsc --noEmit -p tsconfig.json
+          node build.mjs
+
+      - name: Server tests
+        run: |
+          pip install -r requirements-dev.txt
+          ruff check .
+          pytest -q
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=,format=short
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SDK_REPO=https://github.com/${{ env.SDK_REPO }}.git
+            SDK_REF=${{ env.SDK_REF }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

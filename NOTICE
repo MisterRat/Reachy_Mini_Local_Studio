@@ -1,0 +1,7 @@
+Reachy Mini Local Studio
+Copyright 2026 MisterRat
+
+The built web UI bundles the Reachy Mini JavaScript SDK from
+https://github.com/MisterRat/reachy_mini (a fork of
+https://github.com/pollen-robotics/reachy_mini), Copyright Pollen Robotics,
+licensed under the Apache License, Version 2.0.

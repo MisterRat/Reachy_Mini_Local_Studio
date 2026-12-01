@@ -1,0 +1,104 @@
+"""Stand-ins for the services Studio talks to, for tests and local demos.
+
+* FakeLLM: an OpenAI-compatible server (models, chat completions with tool
+  calls, audio transcriptions, audio speech).
+* FakeRobotAPI: the bits of the daemon REST API Studio relays.
+
+Run standalone: `python tests/fake_services.py` (LLM on :9100).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import struct
+import wave
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+llm = FastAPI()
+LLM_REQUESTS: list[dict] = []
+
+
+def _wav(seconds: float = 0.4, freq: float = 440.0, rate: int = 16000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        n = int(seconds * rate)
+        w.writeframes(b"".join(
+            struct.pack("<h", int(8000 * math.sin(2 * math.pi * freq * i / rate))) for i in range(n)))
+    return buf.getvalue()
+
+
+@llm.get("/v1/models")
+def models(request: Request):
+    LLM_REQUESTS.append({"path": "/v1/models", "auth": request.headers.get("authorization")})
+    return {"object": "list", "data": [{"id": "fake-vision"}, {"id": "fake-small"}]}
+
+
+@llm.post("/v1/chat/completions")
+async def chat(request: Request):
+    body = await request.json()
+    LLM_REQUESTS.append({"path": "/v1/chat/completions", "body": body,
+                         "auth": request.headers.get("authorization")})
+    msgs = body["messages"]
+    last = msgs[-1]
+    if body.get("stream"):
+        chunk = {"choices": [{"delta": {"content": "streamed"}}]}
+        return Response(f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n", media_type="text/event-stream")
+    text = last["content"] if isinstance(last["content"], str) else " ".join(
+        p.get("text", "") for p in last["content"] if isinstance(p, dict))
+    if last["role"] == "user" and "look left" in text.lower():
+        return {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call_1", "type": "function",
+             "function": {"name": "move_head", "arguments": json.dumps({"roll": 0, "pitch": 0, "yaw": 30})}},
+            {"id": "call_2", "type": "function", "function": {"name": "look", "arguments": "{}"}},
+        ]}, "finish_reason": "tool_calls"}]}
+    saw_image = any(isinstance(m.get("content"), list) and any(
+        p.get("type") == "image_url" for p in m["content"]) for m in msgs)
+    reply = "I looked left and I can see the room." if saw_image else f"You said: {text}"
+    return {"choices": [{"message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}]}
+
+
+@llm.post("/v1/audio/transcriptions")
+async def transcriptions(request: Request):
+    form = await request.form()
+    f = form.get("file")
+    data = await f.read() if hasattr(f, "read") else b""
+    LLM_REQUESTS.append({"path": "/v1/audio/transcriptions", "bytes": len(data),
+                         "model": form.get("model")})
+    return {"text": "hello robot"}
+
+
+@llm.post("/v1/audio/speech")
+async def speech(request: Request):
+    body = await request.json()
+    LLM_REQUESTS.append({"path": "/v1/audio/speech", "body": body})
+    if not body.get("input"):
+        return JSONResponse({"error": "no input"}, status_code=400)
+    return Response(_wav(), media_type="audio/wav")
+
+
+robot_api = FastAPI()
+ROBOT_REQUESTS: list[dict] = []
+
+
+@robot_api.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def robot_echo(path: str, request: Request):
+    ROBOT_REQUESTS.append({"method": request.method, "path": path, "query": dict(request.query_params),
+                           "origin": request.headers.get("origin"),
+                           "auth": request.headers.get("authorization"),
+                           "body": (await request.body()).decode(errors="replace")})
+    if path.startswith("move/recorded-move-datasets/list/"):
+        return ["happy1", "sad1"]
+    return {"ok": True, "path": path}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(llm, host="127.0.0.1", port=9100, log_level="warning")
