@@ -1,0 +1,37 @@
+name: Daemon swap tool (Windows exe)
+
+on:
+  push:
+    branches: [main]
+    paths: ["tools/daemon-swap/**", ".github/workflows/daemon-swap.yml"]
+    tags: ["daemon-swap-v*"]
+  pull_request:
+    paths: ["tools/daemon-swap/**", ".github/workflows/daemon-swap.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # attach the exe to tagged releases
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build reachy-daemon-swap.exe
+        working-directory: tools/daemon-swap
+        run: |
+          pip install -r requirements.txt pyinstaller
+          pyinstaller --onefile --console --name reachy-daemon-swap reachy_daemon_swap.py
+          dist\reachy-daemon-swap.exe --version-info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reachy-daemon-swap-windows
+          path: tools/daemon-swap/dist/reachy-daemon-swap.exe
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/daemon-swap-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: tools/daemon-swap/dist/reachy-daemon-swap.exe
