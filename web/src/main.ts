@@ -57,7 +57,11 @@ async function connect() {
     const generation = ++connectGeneration;
     robot?.disconnect();
     const url = localSignalingUrl(host, config.robot.signalingPort);
-    const r = new ReachyMini({ signalingUrl: url, appName: 'reachy_mini_local_studio' });
+    const r = new ReachyMini({
+        signalingUrl: url,
+        appName: 'reachy_mini_local_studio',
+        ...(config.robot.token ? { token: config.robot.token } : {}),
+    });
     robot = r;
     // Events from a connection that was replaced since must not touch the UI.
     const current = () => generation === connectGeneration;

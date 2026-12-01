@@ -59,7 +59,7 @@ def env(monkeypatch):
         "ROBOT_API_PORT": str(ROBOT_PORT),
         "STATIC_DIR": str(ROOT / "web" / "dist"),
     }
-    for k in ("STT_BASE_URL", "TTS_BASE_URL", "STT_ENABLED", "TTS_ENABLED", "SYSTEM_PROMPT"):
+    for k in ("STT_BASE_URL", "TTS_BASE_URL", "STT_ENABLED", "TTS_ENABLED", "SYSTEM_PROMPT", "ROBOT_TOKEN"):
         monkeypatch.delenv(k, raising=False)
     for k, v in values.items():
         monkeypatch.setenv(k, v)

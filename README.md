@@ -33,6 +33,7 @@ as a stack and set:
 |---|---|---|
 | `APP_TOKEN` | *(secret)* | password for the web page — set it |
 | `ROBOT_HOST` | `192.168.1.50` | robot or simulator address. Your **browser** connects to it directly, so use an address the browser can reach |
+| `ROBOT_TOKEN` | *(secret)* | the robot's access token, if it requires one (the daemon swap tool shows it) |
 | `LLM_BASE_URL` | see below | OpenAI-compatible base URL |
 | `LLM_API_KEY` | *(secret)* | key for that server (if it needs one) |
 | `LLM_MODEL` | `qwen2.5-vl:7b` | default model (users can pick another in the page) |
