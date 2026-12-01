@@ -5,24 +5,16 @@ local-first fork ([MisterRat/reachy_mini](https://github.com/MisterRat/reachy_mi
 and back, safely.
 
 Download `reachy-daemon-swap.exe` from the latest `daemon-swap-v*` release (or
-the latest run of the *Daemon swap tool* workflow), double-click it, and follow
-the menu:
+the latest run of the *Daemon swap tool* workflow) and double-click it. In the window:
 
-```
-Robot address [reachy-mini.local]:
-SSH user [pollen]:
-SSH password [root]:
-
-Installed now: Pollen official 1.15.0 (PyPI)
-  1) Install the local-first fork (no cloud, no telemetry)
-  2) Go back to Pollen's official daemon
-  3) Roll back to a backup
-  4) Delete old backups
-  q) Quit
-```
-
-The defaults are the ones from Pollen's documentation (`ssh pollen@reachy-mini.local`,
-password `root`).
+1. Enter the robot's address and SSH login (Pollen's defaults are filled in:
+   `reachy-mini.local`, `pollen`, `root`) and click **Connect**.
+2. **Install local-first daemon**: switches the robot to the fork and creates
+   its **access token**, shown with a **Copy** button. Apps on other devices need
+   it (Local Studio: `ROBOT_TOKEN`); apps running on the robot don't.
+3. **New access token**: replaces the token without touching the daemon (the
+   old one stops working).
+4. **Go back to Pollen's daemon**, **Roll back…** to any backup, **Delete old backups**.
 
 ## What it does, every time
 
@@ -32,7 +24,8 @@ password `root`).
    `~/daemon-swap/backup-<date>/` on the robot.
 3. **Installs** the fork from GitHub, or Pollen's release from PyPI, the same way the
    robot's own updater does; the apps environment gets the matching SDK.
-4. **Restarts** the daemon and **verifies** it answers and runs what was installed.
+4. **Restarts** the daemon and **verifies** it answers, runs what was installed and,
+   for the fork, refuses requests without the token.
 5. **If anything fails** after the backup, it restores the backup, restarts and verifies
    again, so the robot ends up exactly as it was.
 
@@ -43,18 +36,26 @@ Once the fork is installed, its offline mode blocks the robot's built-in *Update
 
 ## Command line
 
+Run with Python for the command line (`pip install paramiko`):
+
 ```
-reachy-daemon-swap status   --host 192.168.1.50
-reachy-daemon-swap fork     --host 192.168.1.50 [--ref main] [-y]
-reachy-daemon-swap pollen   --host 192.168.1.50 [--version 1.15.0] [-y]
-reachy-daemon-swap rollback --host 192.168.1.50 [-y]     # newest backup
-reachy-daemon-swap backups  --host 192.168.1.50
+python reachy_daemon_swap.py status    --host 192.168.1.50
+python reachy_daemon_swap.py token     --host 192.168.1.50   # print the token
+python reachy_daemon_swap.py new-token --host 192.168.1.50 [-y]
+python reachy_daemon_swap.py console                          # text menu
+python reachy_daemon_swap.py fork     --host 192.168.1.50 [--ref main] [-y]
+python reachy_daemon_swap.py pollen   --host 192.168.1.50 [--version 1.15.0] [-y]
+python reachy_daemon_swap.py rollback --host 192.168.1.50 [-y]     # newest backup
+python reachy_daemon_swap.py backups  --host 192.168.1.50
 ```
 
 The password comes from `--password`, `$REACHY_SSH_PASSWORD`, or a prompt. A log is
 written to `reachy-daemon-swap.log` in the current folder.
 
-On macOS/Linux run it with Python: `pip install paramiko && python reachy_daemon_swap.py`.
+On macOS/Linux: `pip install paramiko && python reachy_daemon_swap.py` (the window needs Tk).
+
+The token is written over SFTP to `~/.config/reachy_mini/access_token` on the robot
+(readable only by the robot user), never on a command line or in the log.
 
 ## Testing
 

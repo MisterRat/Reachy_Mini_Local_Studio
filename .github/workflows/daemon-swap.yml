@@ -24,8 +24,8 @@ jobs:
         working-directory: tools/daemon-swap
         run: |
           pip install -r requirements.txt pyinstaller
-          pyinstaller --onefile --console --name reachy-daemon-swap reachy_daemon_swap.py
-          dist\reachy-daemon-swap.exe --version-info
+          pyinstaller --onefile --windowed --name reachy-daemon-swap reachy_daemon_swap.py
+          python reachy_daemon_swap.py --version-info
       - uses: actions/upload-artifact@v4
         with:
           name: reachy-daemon-swap-windows
