@@ -21,14 +21,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     return (type.includes('application/json') ? res.json() : res.blob()) as Promise<T>;
 }
 
-const json = (body: unknown): RequestInit => ({
-    method: 'POST',
+const json = (body: unknown, method = 'POST'): RequestInit => ({
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
 });
 
 export interface StudioConfig {
-    robot: { host: string; signalingPort: number; token: string | null };
+    robot: { id: string; name: string; host: string; signalingPort: number; token: string | null } | null;
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
     tts: { enabled: boolean; voice: string };
@@ -72,5 +72,57 @@ export const api = {
         return request<{ text: string }>('/api/stt', { method: 'POST', body: form });
     },
     tts: (input: string, voice?: string) => request<Blob>('/api/tts', json({ input, voice })),
-    robot: <T>(path: string) => request<T>(`/api/robot/${path}`),
+    robot: <T>(path: string, body?: unknown) =>
+        request<T>(`/api/robot/${path}`, body === undefined ? {} : json(body)),
+
+    robots: () => request<{ robots: Robot[]; active: string | null }>('/api/robots'),
+    addRobot: (r: Partial<Robot> & { host: string; token?: string }) => request<Robot>('/api/robots', json(r)),
+    updateRobot: (id: string, r: Partial<Robot> & { token?: string | null }) =>
+        request<Robot>(`/api/robots/${id}`, json(r, 'PUT')),
+    removeRobot: (id: string) => request<{ ok: boolean }>(`/api/robots/${id}`, { method: 'DELETE' }),
+    selectRobot: (id: string) => request<{ ok: boolean }>(`/api/robots/${id}/select`, json({})),
+    robotStatus: (id: string) => request<RobotStatus>(`/api/robots/${id}/status`),
+    robotToken: (id: string) => request<{ token: string | null }>(`/api/robots/${id}/token`),
+    discover: () => request<{ found: Found[] }>('/api/discover', json({ scan: true })),
+    daemon: (id: string, body: Record<string, unknown>) =>
+        request<{ job: string }>(`/api/robots/${id}/daemon`, json(body)),
+    job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
+
+    settings: () => request<Settings>('/api/settings'),
+    saveSettings: (s: Record<string, unknown>) => request<Settings>('/api/settings', json(s, 'PUT')),
+    secret: (key: string) => request<{ value: string | null }>(`/api/settings/secret/${key}`),
+    newSecret: (key: string) => request<{ value: string }>(`/api/settings/secret/${key}/regenerate`, json({})),
+    oauth: () => request<OAuthInfo>('/api/mcp/oauth'),
+    oauthSignOut: () => request<{ ok: boolean }>('/api/mcp/oauth/signout-all', json({})),
+    app: () => request<AppInfo>('/api/app'),
+    checkUpdate: () => request<UpdateInfo>('/api/app/check-update', json({})),
 };
+
+export interface Robot {
+    id: string; name: string; host: string; apiPort: number; signalingPort: number;
+    tokenSet: boolean; active: boolean;
+}
+export interface RobotStatus {
+    reachable: boolean; authorized?: boolean; error?: string;
+    daemon?: { state?: string; version?: string; [k: string]: unknown };
+}
+export interface Found {
+    host: string; name: string; api_port: number; access: 'open' | 'token' | 'unknown';
+    version: string | null; via: string; known: boolean;
+}
+export interface Job {
+    id: string; title: string; state: 'running' | 'done' | 'failed'; lines: string[]; next: number;
+    result: Record<string, unknown> | null; error: string | null;
+}
+export type Settings = Record<string, unknown> & { secretsSet: Record<string, boolean> };
+export interface OAuthInfo {
+    enabled: boolean; problem: string | null; url: string | null;
+    clients: Array<{ client_id: string; name: string }>;
+}
+export interface UpdateInfo { ok?: boolean; current?: string; latest?: string; available?: boolean; url?: string; error?: string; note?: string }
+export interface AppInfo {
+    version: string; platform: string; secretStore: string; lanAddresses: string[];
+    settingsFolder: string; update: UpdateInfo | null;
+    mcp: { running: boolean; port?: number; path?: string; scheme?: string; error?: string | null;
+           oauth?: boolean; oauthProblem?: string | null };
+}

@@ -1,0 +1,314 @@
+"""Settings and secrets.
+
+Settings live in a JSON file in the per-user app data folder. Secrets (robot
+access tokens, API keys, the MCP token, the Studio remote-access token) go to
+the operating system's credential store via ``keyring`` (Windows Credential
+Manager, macOS Keychain, Linux Secret Service). If no credential store is
+available they fall back to ``secrets.json`` next to the settings, readable
+only by the user.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import secrets as _secrets
+import sys
+import threading
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("studio.config")
+
+APP_NAME = "ReachyMiniLocalStudio"
+KEYRING_SERVICE = "Reachy Mini Local Studio"
+
+
+def data_dir() -> Path:
+    """Per-user folder for settings, logs and fallback secrets."""
+    override = os.environ.get("REACHY_STUDIO_HOME")
+    if override:
+        path = Path(override)
+    elif sys.platform == "win32":
+        path = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / APP_NAME
+    elif sys.platform == "darwin":
+        path = Path.home() / "Library" / "Application Support" / APP_NAME
+    else:
+        path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reachy-mini-local-studio"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def new_token() -> str:
+    """256 random bits, URL-safe (43 characters)."""
+    return _secrets.token_urlsafe(32)
+
+
+# ---------------------------------------------------------------- secrets
+
+
+class SecretStore:
+    """OS credential store with a private-file fallback."""
+
+    def __init__(self, folder: Path, use_keyring: bool = True) -> None:
+        self._file = folder / "secrets.json"
+        self._lock = threading.Lock()
+        self._keyring = None
+        if use_keyring and not os.environ.get("REACHY_STUDIO_NO_KEYRING"):
+            try:
+                import keyring
+                from keyring.backends import fail
+
+                if not isinstance(keyring.get_keyring(), fail.Keyring):
+                    keyring.get_password(KEYRING_SERVICE, "__probe__")
+                    self._keyring = keyring
+            except Exception as e:  # noqa: BLE001 - any backend problem: use the file
+                log.info("credential store unavailable (%s); using %s", e, self._file)
+
+    @property
+    def backend(self) -> str:
+        return "credential store" if self._keyring else f"file {self._file}"
+
+    def _read_file(self) -> dict[str, str]:
+        try:
+            return json.loads(self._file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _write_file(self, data: dict[str, str]) -> None:
+        tmp = self._file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, self._file)
+
+    def get(self, key: str) -> str | None:
+        if self._keyring:
+            try:
+                return self._keyring.get_password(KEYRING_SERVICE, key)
+            except Exception as e:  # noqa: BLE001
+                log.warning("credential store read failed: %s", e)
+        with self._lock:
+            return self._read_file().get(key)
+
+    def set(self, key: str, value: str | None) -> None:
+        if not value:
+            self.delete(key)
+            return
+        if self._keyring:
+            try:
+                self._keyring.set_password(KEYRING_SERVICE, key, value)
+                return
+            except Exception as e:  # noqa: BLE001
+                log.warning("credential store write failed (%s); using the file", e)
+        with self._lock:
+            data = self._read_file()
+            data[key] = value
+            self._write_file(data)
+
+    def delete(self, key: str) -> None:
+        if self._keyring:
+            try:
+                self._keyring.delete_password(KEYRING_SERVICE, key)
+            except Exception:  # noqa: BLE001 - already absent
+                pass
+        with self._lock:
+            data = self._read_file()
+            if key in data:
+                del data[key]
+                self._write_file(data)
+
+
+# ---------------------------------------------------------------- settings
+
+
+@dataclass
+class RobotEntry:
+    id: str
+    name: str
+    host: str
+    api_port: int = 8000
+    signaling_port: int = 8443
+
+    @classmethod
+    def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
+        return cls(uuid.uuid4().hex[:12], name or host, host, api_port, signaling_port)
+
+
+@dataclass
+class Settings:
+    """Everything the user can change. Secrets are NOT stored here."""
+
+    robots: list[RobotEntry] = field(default_factory=list)
+    active_robot: str | None = None
+
+    # Language model / speech (OpenAI-compatible). Keys live in the secret store.
+    llm_base_url: str = ""
+    llm_model: str = ""
+    stt_enabled: bool = True
+    stt_base_url: str = ""  # empty = same as the LLM
+    stt_model: str = "whisper-1"
+    tts_enabled: bool = True
+    tts_base_url: str = ""  # empty = same as the LLM
+    tts_model: str = "tts-1"
+    tts_voice: str = "alloy"
+    tts_format: str = "mp3"
+    system_prompt: str = ""
+
+    # This app's own web server (the window uses it on localhost).
+    ui_port: int = 8765
+    #: Let phones/other PCs open Studio (requires the Studio token from them).
+    ui_remote_access: bool = False
+
+    # MCP server (Streamable HTTP at /mcp). Clients always get in with
+    # ``Authorization: Bearer <MCP token>``, on the LAN or over the internet.
+    mcp_enabled: bool = False
+    mcp_port: int = 8346
+    #: Optional extra: OAuth 2.1 sign-in for AI apps that can't send a token.
+    #: Needs mcp_public_url (an https:// address that reaches this server).
+    mcp_oauth: bool = False
+    #: The public https:// address of this MCP server (tunnel / reverse proxy /
+    #: own domain), without /mcp. Only used for OAuth.
+    mcp_public_url: str = ""
+    #: Optional: serve the MCP over HTTPS directly with your own certificate.
+    mcp_tls_cert: str = ""
+    mcp_tls_key: str = ""
+
+    # Desktop behaviour
+    close_to_tray: bool = True
+    start_minimized: bool = False
+    start_with_os: bool = False
+    check_updates: bool = False
+
+    def robot(self, robot_id: str | None = None) -> RobotEntry | None:
+        rid = robot_id or self.active_robot
+        return next((r for r in self.robots if r.id == rid), None)
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Settings:
+        known = {f.name for f in fields(cls)}
+        values = {k: v for k, v in data.items() if k in known}
+        values["robots"] = [RobotEntry(**{k: v for k, v in r.items()
+                                          if k in {f.name for f in fields(RobotEntry)}})
+                            for r in data.get("robots", []) if isinstance(r, dict)]
+        return cls(**values)
+
+
+SECRET_KEYS = ("llm_api_key", "stt_api_key", "tts_api_key", "mcp_token", "ui_token")
+
+
+class Config:
+    """Thread-safe settings + secrets, persisted on every change."""
+
+    def __init__(self, folder: Path | None = None, use_keyring: bool = True) -> None:
+        self.folder = folder or data_dir()
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._file = self.folder / "settings.json"
+        self._lock = threading.RLock()
+        self.secrets = SecretStore(self.folder, use_keyring)
+        self.settings = self._load()
+        self._listeners: list[Any] = []
+
+    def _load(self) -> Settings:
+        try:
+            return Settings.from_json(json.loads(self._file.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            return Settings()
+        except (OSError, ValueError, TypeError) as e:
+            backup = self._file.with_suffix(".broken.json")
+            log.warning("settings unreadable (%s); starting fresh, old file kept as %s", e, backup)
+            try:
+                os.replace(self._file, backup)
+            except OSError:
+                pass
+            return Settings()
+
+    def save(self) -> None:
+        with self._lock:
+            tmp = self._file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.settings.to_json(), indent=2), encoding="utf-8")
+            os.replace(tmp, self._file)
+        for fn in list(self._listeners):
+            try:
+                fn(self.settings)
+            except Exception:  # noqa: BLE001
+                log.exception("settings listener failed")
+
+    def on_change(self, fn) -> None:  # type: ignore[no-untyped-def]
+        self._listeners.append(fn)
+
+    def update(self, **changes: Any) -> Settings:
+        with self._lock:
+            known = {f.name for f in fields(Settings)} - {"robots"}
+            for k, v in changes.items():
+                if k in known:
+                    current = getattr(self.settings, k)
+                    if isinstance(current, bool):
+                        v = bool(v)
+                    elif isinstance(current, int) and not isinstance(current, bool):
+                        v = int(v)
+                    elif isinstance(current, str):
+                        v = "" if v is None else str(v).strip()
+                    setattr(self.settings, k, v)
+        self.save()
+        return self.settings
+
+    # ---------------------------------------------------------- robots
+
+    def robot_token(self, robot_id: str) -> str | None:
+        return self.secrets.get(f"robot:{robot_id}")
+
+    def set_robot_token(self, robot_id: str, token: str | None) -> None:
+        self.secrets.set(f"robot:{robot_id}", token)
+
+    def add_robot(self, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443,
+                  token: str | None = None) -> RobotEntry:
+        with self._lock:
+            entry = RobotEntry.create(name, host, api_port, signaling_port)
+            self.settings.robots.append(entry)
+            if not self.settings.active_robot:
+                self.settings.active_robot = entry.id
+        if token:
+            self.set_robot_token(entry.id, token)
+        self.save()
+        return entry
+
+    def update_robot(self, robot_id: str, **changes: Any) -> RobotEntry:
+        with self._lock:
+            entry = self.settings.robot(robot_id)
+            if entry is None:
+                raise KeyError(robot_id)
+            for k in ("name", "host"):
+                if k in changes and changes[k] is not None:
+                    setattr(entry, k, str(changes[k]).strip())
+            for k in ("api_port", "signaling_port"):
+                if k in changes and changes[k] is not None:
+                    setattr(entry, k, int(changes[k]))
+        if "token" in changes:
+            self.set_robot_token(robot_id, changes["token"] or None)
+        self.save()
+        return entry
+
+    def remove_robot(self, robot_id: str) -> None:
+        with self._lock:
+            self.settings.robots = [r for r in self.settings.robots if r.id != robot_id]
+            if self.settings.active_robot == robot_id:
+                self.settings.active_robot = self.settings.robots[0].id if self.settings.robots else None
+        self.secrets.delete(f"robot:{robot_id}")
+        self.save()
+
+    def ensure_token(self, key: str) -> str:
+        """Return the secret *key*, creating a random one if missing (MCP / UI tokens)."""
+        token = self.secrets.get(key)
+        if not token:
+            token = new_token()
+            self.secrets.set(key, token)
+        return token

@@ -1,0 +1,14 @@
+# Reachy Mini Local Studio — runtime dependencies (all platforms).
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27
+python-multipart>=0.0.9
+paramiko>=3.4
+keyring>=25
+zeroconf>=0.132
+mcp>=1.25
+pystray>=0.19
+pillow>=10
+# Embedded window: WebView2 on Windows, WKWebView on macOS. On Linux Studio
+# opens your browser instead (pywebview there needs GTK/Qt system packages).
+pywebview>=5.3; sys_platform != "linux"

@@ -14,7 +14,8 @@ Every change follows the same steps:
 
 The robot's factory recovery partition (/restore) is never touched.
 
-Run it with no arguments for the window, or see --help for the command line.
+Used by Reachy Mini Local Studio (Robots tab); also a command line:
+``python -m reachy_studio.daemon_swap --help``.
 """
 
 from __future__ import annotations
@@ -53,7 +54,13 @@ EXTRA_INSTALL_ARGS = shlex.split(os.environ.get("REACHY_SWAP_INSTALL_ARGS", ""))
 # own launcher does.
 ENV_PREFIX = "export PATH=$PATH:/opt/uv:$HOME/.local/bin; "
 
-LOG_PATH = Path(os.environ.get("REACHY_SWAP_LOG", Path.cwd() / "reachy-daemon-swap.log"))
+def _default_log() -> Path:
+    from reachy_studio.config import data_dir  # the app's settings folder
+
+    return data_dir() / "daemon-swap.log"
+
+
+LOG_PATH = Path(os.environ.get("REACHY_SWAP_LOG") or _default_log())
 # Where the fork's daemon reads its access token (relative to the robot user's home).
 TOKEN_PATH = ".config/reachy_mini/access_token"
 # Optional callback receiving every user-visible log line (the GUI uses it).
@@ -586,265 +593,16 @@ def delete_old_backups(robot: Robot, backups: list[Backup]) -> int:
     return len(backups) - 1
 
 
-# ---------------------------------------------------------------- window interface
-
-
-def gui() -> int:
-    import queue
-    import threading
-    import tkinter as tk
-    from tkinter import messagebox, scrolledtext, simpledialog, ttk
-
-    global LOG_HOOK
-    lines: queue.Queue[object] = queue.Queue()
-    LOG_HOOK = lines.put
-    state: dict[str, object] = {"robot": None, "busy": False}
-
-    root = tk.Tk()
-    root.title(f"Reachy Mini daemon swap {__version__}")
-    root.minsize(720, 520)
-    pad = {"padx": 6, "pady": 4}
-
-    conn = ttk.LabelFrame(root, text="Robot")
-    conn.pack(fill="x", **pad)
-    host_v = tk.StringVar(value="reachy-mini.local")
-    user_v = tk.StringVar(value="pollen")
-    pass_v = tk.StringVar(value="root")
-    for col, (label, var, show) in enumerate([("Address", host_v, ""), ("SSH user", user_v, ""),
-                                              ("SSH password", pass_v, "•")]):
-        ttk.Label(conn, text=label).grid(row=0, column=col * 2, sticky="w", **pad)
-        ttk.Entry(conn, textvariable=var, show=show, width=22 if col == 0 else 12).grid(
-            row=0, column=col * 2 + 1, **pad)
-    connect_btn = ttk.Button(conn, text="Connect")
-    connect_btn.grid(row=0, column=6, **pad)
-
-    status_v = tk.StringVar(value="Not connected.")
-    ttk.Label(root, textvariable=status_v, font=("TkDefaultFont", 10, "bold")).pack(anchor="w", **pad)
-
-    actions = ttk.Frame(root)
-    actions.pack(fill="x", **pad)
-    btn_fork = ttk.Button(actions, text="Install local-first daemon")
-    btn_pollen = ttk.Button(actions, text="Go back to Pollen's daemon")
-    btn_restore = ttk.Button(actions, text="Roll back…")
-    btn_token = ttk.Button(actions, text="New access token")
-    btn_clean = ttk.Button(actions, text="Delete old backups")
-    for b in (btn_fork, btn_pollen, btn_restore, btn_token, btn_clean):
-        b.pack(side="left", **pad)
-
-    tokf = ttk.LabelFrame(root, text="Access token (apps on other devices need it to connect)")
-    tokf.pack(fill="x", **pad)
-    token_v = tk.StringVar(value="")
-    token_entry = ttk.Entry(tokf, textvariable=token_v, show="•", state="readonly", width=60,
-                            font=("Consolas", 10))
-    token_entry.pack(side="left", fill="x", expand=True, **pad)
-    show_v = tk.BooleanVar(value=False)
-
-    def toggle_show() -> None:
-        token_entry.configure(show="" if show_v.get() else "•")
-
-    ttk.Checkbutton(tokf, text="Show", variable=show_v, command=toggle_show).pack(side="left", **pad)
-    copy_btn = ttk.Button(tokf, text="Copy")
-    copy_btn.pack(side="left", **pad)
-
-    def copy_token() -> None:
-        if token_v.get():
-            root.clipboard_clear()
-            root.clipboard_append(token_v.get())
-            root.update()
-            copy_btn.configure(text="Copied ✓")
-            root.after(1500, lambda: copy_btn.configure(text="Copy"))
-
-    copy_btn.configure(command=copy_token)
-
-    logbox = scrolledtext.ScrolledText(root, height=14, state="disabled", font=("Consolas", 9))
-    logbox.pack(fill="both", expand=True, **pad)
-
-    def pump() -> None:
-        while True:
-            try:
-                item = lines.get_nowait()
-            except queue.Empty:
-                break
-            if callable(item):
-                item()
-                continue
-            logbox.configure(state="normal")
-            logbox.insert("end", f"{item}\n")
-            logbox.see("end")
-            logbox.configure(state="disabled")
-        root.after(100, pump)
-
-    def ui(fn) -> None:  # type: ignore[no-untyped-def]
-        """Run fn on the Tk thread."""
-        lines.put(fn)
-
-    def set_busy(busy: bool) -> None:
-        state["busy"] = busy
-        refresh_buttons()
-
-    def refresh_buttons() -> None:
-        robot = state["robot"]
-        connected = robot is not None and not state["busy"]
-        tokens = bool(state.get("tokens"))
-        for b in (btn_fork, btn_pollen, btn_restore, btn_clean):
-            b.state(["!disabled"] if connected else ["disabled"])
-        btn_token.state(["!disabled"] if connected and tokens else ["disabled"])
-        connect_btn.state(["disabled"] if state["busy"] else ["!disabled"])
-
-    def show_status(robot: Robot) -> None:
-        now = robot.installed()
-        tokens = now.is_fork and robot.supports_token()
-        token = current_token(robot) if tokens else None
-        def apply() -> None:
-            state["tokens"] = tokens
-            status_v.set(f"{robot.host}: {now.describe()}"
-                         + ("" if not now.is_fork else ("  •  access token required" if token
-                                                         else "  •  no access token set")))
-            token_v.set(token or "")
-            refresh_buttons()
-        ui(apply)
-
-    def work(fn, done=None) -> None:  # type: ignore[no-untyped-def]
-        """Run fn(robot) in a worker thread; show errors in a dialog."""
-        def run() -> None:
-            try:
-                result = fn(state["robot"])
-                if done is not None:
-                    ui(lambda: done(result))
-                if state["robot"] is not None:
-                    show_status(state["robot"])
-            except SwapError as e:
-                msg = str(e)
-                log(msg.splitlines()[0])
-                ui(lambda: messagebox.showerror("Reachy Mini daemon swap", msg))
-                if state["robot"] is None:
-                    ui(lambda: status_v.set("Not connected."))
-                else:
-                    try:
-                        show_status(state["robot"])
-                    except Exception:  # noqa: BLE001
-                        pass
-            except Exception as e:  # noqa: BLE001
-                msg = f"Unexpected error: {e}"
-                log(msg)
-                ui(lambda: messagebox.showerror("Reachy Mini daemon swap", msg))
-            finally:
-                ui(lambda: set_busy(False))
-        set_busy(True)
-        threading.Thread(target=run, daemon=True).start()
-
-    def announce_token(result: Result) -> None:
-        if result.token:
-            token_v.set(result.token)
-            if result.new_token:
-                messagebox.showinfo("New access token",
-                                    "The robot now requires an access token.\n\n"
-                                    "Use Copy to put it in your apps (Local Studio: ROBOT_TOKEN).")
-
-    def do_connect() -> None:
-        old = state["robot"]
-        if old is not None:
-            old.close()
-            state["robot"] = None
-        host, user, pw = host_v.get().strip(), user_v.get().strip(), pass_v.get()
-        def run(_robot: object) -> None:
-            log(f"Connecting to {user}@{host} …")
-            robot = Robot(host, user, pw)
-            robot.check_is_reachy()
-            state["robot"] = robot
-            log("Connected.")
-        status_v.set("Connecting…")
-        work(run)
-
-    def do_fork() -> None:
-        ref = simpledialog.askstring("Install local-first daemon", "Branch or tag of the fork:",
-                                     initialvalue=FORK_REF, parent=root)
-        if ref and messagebox.askyesno("Install local-first daemon",
-                                       f"Install the local-first daemon ({ref}) on {host_v.get()}?\n\n"
-                                       "The current daemon is backed up first and restored "
-                                       "automatically if anything fails. The robot's daemon restarts."):
-            work(lambda r: change(r, "fork", ref=ref.strip()), announce_token)
-
-    def do_pollen() -> None:
-        version = simpledialog.askstring("Go back to Pollen's daemon",
-                                         "Pollen version (leave empty for the latest release):",
-                                         parent=root)
-        if version is None:
-            return
-        version = version.strip() or None
-        if messagebox.askyesno("Go back to Pollen's daemon",
-                               f"Install Pollen's official daemon {version or '(latest)'}?\n\n"
-                               "It connects to Pollen's and Hugging Face's services and has "
-                               "no access token. Backed up first; the daemon restarts."):
-            work(lambda r: change(r, "pollen", version=version))
-
-    def do_restore() -> None:
-        def pick(backups: list[Backup]) -> None:
-            if not backups:
-                messagebox.showinfo("Roll back", "There are no backups on the robot yet.")
-                return
-            win = tk.Toplevel(root)
-            win.title("Roll back to a backup")
-            lb = tk.Listbox(win, width=90, height=min(len(backups), 12))
-            for b in backups:
-                lb.insert("end", f"{b.path.rsplit('/', 1)[-1]}   {b.installed.describe()}")
-            lb.selection_set(0)
-            lb.pack(fill="both", expand=True, **pad)
-            def go() -> None:
-                sel = lb.curselection()
-                if not sel:
-                    return
-                b = backups[sel[0]]
-                win.destroy()
-                if messagebox.askyesno("Roll back", f"Restore {b.installed.describe()}?\n\n"
-                                       "The current daemon is backed up first. The daemon restarts."):
-                    work(lambda r: change(r, "restore", backup_to_restore=b), announce_token)
-            ttk.Button(win, text="Restore selected", command=go).pack(**pad)
-        work(list_backups, pick)
-
-    def do_token() -> None:
-        if messagebox.askyesno("New access token",
-                               "Replace the robot's access token?\n\nEvery app using the old token "
-                               "stops working until you give it the new one."):
-            def done(token: str) -> None:
-                token_v.set(token)
-                messagebox.showinfo("New access token", "The new token is active. Use Copy to put it in your apps.")
-            work(change_token, done)
-
-    def do_clean() -> None:
-        def ask_delete(backups: list[Backup]) -> None:
-            if len(backups) <= 1:
-                messagebox.showinfo("Delete old backups", "Nothing to delete (the newest backup is always kept).")
-            elif messagebox.askyesno("Delete old backups",
-                                     f"Delete {len(backups) - 1} older backup(s), keeping the newest?"):
-                work(lambda r: delete_old_backups(r, backups))
-        work(list_backups, ask_delete)
-
-    connect_btn.configure(command=do_connect)
-    btn_fork.configure(command=do_fork)
-    btn_pollen.configure(command=do_pollen)
-    btn_restore.configure(command=do_restore)
-    btn_token.configure(command=do_token)
-    btn_clean.configure(command=do_clean)
-    refresh_buttons()
-    log("Enter the robot's address and SSH login (Pollen's defaults are filled in), then Connect.")
-    root.after(100, pump)
-    root.mainloop()
-    if state["robot"] is not None:
-        state["robot"].close()  # type: ignore[union-attr]
-    return 0
-
-
 # ---------------------------------------------------------------- command line
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Switch a Reachy Mini Wireless between Pollen's daemon "
                                 "and the local-first fork, with backup and automatic rollback. "
-                                "No arguments: open the window.")
+                                "No arguments: text menu.")
     p.add_argument("action", nargs="?",
                    choices=["status", "fork", "pollen", "rollback", "backups", "token", "new-token", "console"],
-                   help="omit to open the window")
+                   help="omit for the text menu")
     p.add_argument("--host", default="reachy-mini.local")
     p.add_argument("--user", default="pollen")
     p.add_argument("--password", default=os.environ.get("REACHY_SSH_PASSWORD"),
@@ -857,12 +615,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version-info", action="version", version=__version__)
     args = p.parse_args(argv)
 
-    if args.action is None:
-        try:
-            return gui()
-        except ImportError:
-            return console()
-    if args.action == "console":
+    if args.action in (None, "console"):
         return console()
 
     password = args.password

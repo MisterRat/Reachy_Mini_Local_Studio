@@ -87,14 +87,31 @@ robot_api = FastAPI()
 ROBOT_REQUESTS: list[dict] = []
 
 
+ROBOT_TOKEN: dict[str, str | None] = {"value": None}
+
+
 @robot_api.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def robot_echo(path: str, request: Request):
+    token = ROBOT_TOKEN["value"]
+    if token and request.headers.get("authorization") != f"Bearer {token}":
+        return JSONResponse({"detail": "access token required"}, status_code=401,
+                            headers={"WWW-Authenticate": 'Bearer realm="reachy-mini"'})
     ROBOT_REQUESTS.append({"method": request.method, "path": path, "query": dict(request.query_params),
                            "origin": request.headers.get("origin"),
                            "auth": request.headers.get("authorization"),
                            "body": (await request.body()).decode(errors="replace")})
     if path.startswith("move/recorded-move-datasets/list/"):
         return ["happy1", "sad1"]
+    canned = {
+        "daemon/status": {"state": "running", "robot_name": "fakebot", "version": "9.9.9"},
+        "state/present_head_pose": {"x": 0.01, "y": 0.0, "z": 0.02, "roll": 0.0, "pitch": 0.1, "yaw": 0.0},
+        "state/present_antenna_joint_positions": [0.5, -0.5],
+        "state/present_body_yaw": 0.25,
+        "move/running": [{"uuid": "u1"}],
+        "volume/current": {"volume": 40},
+    }
+    if path in canned and request.method == "GET":
+        return canned[path]
     return {"ok": True, "path": path}
 
 

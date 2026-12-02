@@ -6,3 +6,7 @@ web/dist/
 .pytest_cache/
 .ruff_cache/
 .env
+dist/
+build/
+packaging/build/
+*.log
