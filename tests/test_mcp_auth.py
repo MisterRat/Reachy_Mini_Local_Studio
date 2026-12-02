@@ -78,8 +78,11 @@ def test_oauth_flow(mcp_server, state):
     assert "resource_metadata=" in r.headers["www-authenticate"]
     prm = c.get("/.well-known/oauth-protected-resource/mcp").json()
     assert prm["resource"] == "https://reachy.example.com/mcp"
-    assert prm["authorization_servers"] == ["https://reachy.example.com/"]
     meta = c.get("/.well-known/oauth-authorization-server").json()
+    # The resource metadata points at our own authorization server (RFC 9728 / 8414).
+    assert [a.rstrip("/") for a in prm["authorization_servers"]] == ["https://reachy.example.com"]
+    assert meta["issuer"].rstrip("/") == "https://reachy.example.com"
+    assert meta["token_endpoint"] == "https://reachy.example.com/token"
     assert "S256" in meta["code_challenge_methods_supported"]
 
     # Dynamic client registration (RFC 7591).

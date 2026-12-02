@@ -18,13 +18,14 @@ import math
 from typing import Annotated, Any
 
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from reachy_studio import __version__
 from reachy_studio.config import Config
 from reachy_studio.mcp_auth import SCOPE, StudioOAuthProvider
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
@@ -47,10 +48,8 @@ def _err(e: Exception) -> str:
     return json.dumps({"ok": False, "error": str(e)})
 
 
-def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> FastMCP:
-    mcp = FastMCP("reachy-mini", instructions=INSTRUCTIONS, stateless_http=True,
-                  transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-                  **kw)
+def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MCPServer:
+    mcp = MCPServer("reachy-mini", title="Reachy Mini", version=__version__, instructions=INSTRUCTIONS, **kw)
 
     def rid(robot: str | None) -> str | None:
         if not robot:
@@ -194,6 +193,17 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> Fa
     return mcp
 
 
+def _http_app(mcp: MCPServer) -> Any:
+    """Streamable HTTP, stateless (no sessions to lose when the app restarts).
+
+    DNS-rebinding protection is off because clients reach us by LAN address,
+    tunnel or domain names we can't list; every request needs a token anyway.
+    """
+    return mcp.streamable_http_app(
+        stateless_http=True, host="0.0.0.0",
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
 class BearerAuth:
     """ASGI wrapper used when OAuth is off: require ``Authorization: Bearer``.
 
@@ -245,7 +255,7 @@ def build_mcp_app(config: Config, robots: RobotAPI, speech: Speech,
     get_token = lambda: config.secrets.get("mcp_token")  # noqa: E731
     s = config.settings
     if not (s.mcp_oauth and oauth and oauth_problem(config) is None):
-        return BearerAuth(build_mcp(config, robots, speech).streamable_http_app(), get_token)
+        return BearerAuth(_http_app(build_mcp(config, robots, speech)), get_token)
 
     base = s.mcp_public_url.strip().rstrip("/")
     mcp = build_mcp(config, robots, speech, auth_server_provider=oauth, auth=AuthSettings(
@@ -262,4 +272,4 @@ def build_mcp_app(config: Config, robots: RobotAPI, speech: Speech,
     async def healthz(_request: Request) -> Response:
         return JSONResponse({"ok": True})
 
-    return mcp.streamable_http_app()
+    return _http_app(mcp)
