@@ -1,0 +1,513 @@
+"""The app's local web server: serves the UI and its API.
+
+The window talks to it on 127.0.0.1. With "remote access" on, other devices
+on the LAN can open Studio too, but must sign in with the Studio token;
+requests from this computer never need it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import ipaddress
+import logging
+import platform
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from reachy_studio import __version__, daemon_swap, discovery, updates
+from reachy_studio.config import SECRET_KEYS, Config, Settings
+from reachy_studio.jobs import Jobs
+from reachy_studio.mcp_auth import StudioOAuthProvider
+from reachy_studio.mcp_server import oauth_problem
+from reachy_studio.robot_api import RobotAPI, RobotUnavailable
+from reachy_studio.speech import Endpoint, Speech
+
+log = logging.getLogger("studio.server")
+
+COOKIE = "studio_session"
+HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
+              "proxy-authorization", "proxy-authenticate", "host", "content-length", "content-encoding"}
+
+
+def static_dir() -> Path:
+    """web/dist in a checkout; bundled 'web' folder in a packaged build."""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        return Path(bundle) / "web"
+    return Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
+def _is_loopback(host: str | None) -> bool:
+    if not host:
+        return False
+    if host in ("localhost", "testclient-local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+class App:
+    """Shared state for the server, the MCP server and the desktop shell."""
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.robots = RobotAPI(config)
+        self.speech = Speech(config)
+        self.jobs = Jobs()
+        #: OAuth sign-ins of AI apps to the MCP server (used only if enabled).
+        self.oauth = StudioOAuthProvider(config.folder, lambda: config.secrets.get("mcp_token"))
+        self.update_info: dict[str, Any] | None = None
+        #: Set by the desktop shell: current MCP server state for the UI.
+        self.mcp_state: dict[str, Any] = {"running": False}
+        #: Set by the desktop shell: bring the window to the front.
+        self.on_show: Any = None
+
+
+def create_app(state: App) -> FastAPI:
+    config = state.config
+    app = FastAPI(title="Reachy Mini Local Studio", docs_url=None, redoc_url=None, openapi_url=None)
+
+    def s() -> Settings:
+        return config.settings
+
+    # ------------------------------------------------------------ auth
+
+    def authorized(request: Request) -> bool:
+        client = request.client.host if request.client else None
+        if _is_loopback(client):
+            return True
+        token = config.secrets.get("ui_token")
+        if not (s().ui_remote_access and token):
+            return False
+        auth = request.headers.get("authorization", "")
+        presented = auth[7:].strip() if auth[:7].lower() == "bearer " else request.cookies.get(COOKIE, "")
+        return bool(presented) and hmac.compare_digest(presented.encode(), token.encode())
+
+    def require_auth(request: Request) -> None:
+        if not authorized(request):
+            raise HTTPException(status_code=401, detail="unauthorized")
+
+    auth = [Depends(require_auth)]
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, Any]:
+        return {"ok": True, "app": "reachy-mini-local-studio", "version": __version__}
+
+    @app.get("/api/session")
+    async def session(request: Request) -> dict[str, bool]:
+        client = request.client.host if request.client else None
+        return {"authenticated": authorized(request), "auth_required": not _is_loopback(client)}
+
+    @app.post("/api/login")
+    async def login(request: Request, response: Response) -> dict[str, bool]:
+        token = str((await request.json()).get("token", ""))
+        expected = config.secrets.get("ui_token") or ""
+        if not (s().ui_remote_access and expected and hmac.compare_digest(token.encode(), expected.encode())):
+            raise HTTPException(status_code=401, detail="wrong token")
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict",
+                            secure=request.url.scheme == "https", max_age=60 * 60 * 24 * 30)
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    async def logout(response: Response) -> dict[str, bool]:
+        response.delete_cookie(COOKIE)
+        return {"ok": True}
+
+    # ------------------------------------------------------------ chat config
+
+    @app.get("/api/config", dependencies=auth)
+    async def chat_config() -> dict[str, Any]:
+        entry = s().robot()
+        robot = None
+        if entry:
+            robot = {"id": entry.id, "name": entry.name, "host": entry.host,
+                     "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id)}
+        st = state.speech
+        return {
+            "robot": robot,
+            "llm": {"enabled": st.llm().enabled, "model": s().llm_model},
+            "stt": {"enabled": st.stt().enabled},
+            "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice},
+            "systemPrompt": s().system_prompt,
+        }
+
+    # ------------------------------------------------------------ LLM relay
+
+    def _need(ep: Endpoint, what: str) -> None:
+        if not ep.enabled:
+            raise HTTPException(status_code=503, detail=f"{what} is not set up (Settings)")
+
+    async def _upstream_error(r: httpx.Response) -> JSONResponse:
+        try:
+            detail: Any = r.json()
+        except ValueError:
+            detail = r.text[:2000]
+        return JSONResponse({"error": "upstream error", "status": r.status_code, "detail": detail},
+                            status_code=502 if r.status_code < 500 else r.status_code)
+
+    @app.get("/api/models", dependencies=auth)
+    async def models() -> Any:
+        ep = state.speech.llm()
+        _need(ep, "The language model")
+        try:
+            r = await state.speech.client().get(f"{ep.base_url}/models", headers=ep.headers())
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"Model server unreachable: {e}") from e
+        if r.status_code >= 400:
+            return await _upstream_error(r)
+        return r.json()
+
+    @app.post("/api/chat", dependencies=auth)
+    async def chat(request: Request) -> Any:
+        ep = state.speech.llm()
+        _need(ep, "The language model")
+        body = await request.json()
+        if not body.get("model"):
+            body["model"] = ep.model
+        url = f"{ep.base_url}/chat/completions"
+        client = state.speech.client()
+        try:
+            if body.get("stream"):
+                r = await client.send(client.build_request("POST", url, json=body, headers=ep.headers()),
+                                      stream=True)
+                if r.status_code >= 400:
+                    await r.aread()
+                    return await _upstream_error(r)
+
+                async def relay():  # type: ignore[no-untyped-def]
+                    try:
+                        async for chunk in r.aiter_raw():
+                            yield chunk
+                    finally:
+                        await r.aclose()
+
+                return StreamingResponse(relay(), media_type="text/event-stream")
+            r = await client.post(url, json=body, headers=ep.headers())
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"Model server unreachable: {e}") from e
+        if r.status_code >= 400:
+            return await _upstream_error(r)
+        return r.json()
+
+    @app.post("/api/stt", dependencies=auth)
+    async def stt(request: Request) -> Any:
+        ep = state.speech.stt()
+        _need(ep, "Speech-to-text")
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or isinstance(upload, str):
+            raise HTTPException(status_code=400, detail="file is required")
+        files = {"file": (upload.filename or "speech.webm", await upload.read(),
+                          upload.content_type or "application/octet-stream")}
+        fields = {"model": str(form.get("model") or ep.model)}
+        if form.get("language"):
+            fields["language"] = str(form.get("language"))
+        try:
+            r = await state.speech.client().post(f"{ep.base_url}/audio/transcriptions",
+                                                 files=files, data=fields, headers=ep.headers())
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"Speech-to-text unreachable: {e}") from e
+        if r.status_code >= 400:
+            return await _upstream_error(r)
+        try:
+            return r.json()
+        except ValueError:
+            return {"text": r.text}
+
+    @app.post("/api/tts", dependencies=auth)
+    async def tts(request: Request) -> Any:
+        ep = state.speech.tts()
+        _need(ep, "Text-to-speech")
+        body = await request.json()
+        text = str(body.get("input", "")).strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="input is required")
+        payload = {"model": body.get("model") or ep.model, "input": text[:4000],
+                   "voice": body.get("voice") or s().tts_voice,
+                   "response_format": body.get("response_format") or s().tts_format}
+        try:
+            r = await state.speech.client().post(f"{ep.base_url}/audio/speech", json=payload,
+                                                 headers=ep.headers())
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"Text-to-speech unreachable: {e}") from e
+        if r.status_code >= 400:
+            return await _upstream_error(r)
+        return Response(r.content, media_type=r.headers.get("content-type", "audio/mpeg"))
+
+    # ------------------------------------------------------------ active robot REST relay
+
+    @app.api_route("/api/robot/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], dependencies=auth)
+    async def robot_proxy(path: str, request: Request) -> Response:
+        if ".." in path.split("/"):
+            raise HTTPException(status_code=400, detail="bad path")
+        headers = {k: v for k, v in request.headers.items()
+                   if k.lower() not in HOP_BY_HOP | {"cookie", "authorization", "origin", "referer"}}
+        try:
+            r = await state.robots.request(request.method, path, params=request.query_params,
+                                           content=await request.body(), headers=headers)
+        except RobotUnavailable as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        out = {k: v for k, v in r.headers.items() if k.lower() not in HOP_BY_HOP}
+        return Response(r.content, status_code=r.status_code, headers=out)
+
+    # ------------------------------------------------------------ robots
+
+    def robot_json(entry: Any) -> dict[str, Any]:
+        return {"id": entry.id, "name": entry.name, "host": entry.host, "apiPort": entry.api_port,
+                "signalingPort": entry.signaling_port, "tokenSet": bool(config.robot_token(entry.id)),
+                "active": entry.id == s().active_robot}
+
+    def get_entry(robot_id: str) -> Any:
+        entry = s().robot(robot_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="no such robot")
+        return entry
+
+    @app.get("/api/robots", dependencies=auth)
+    async def robots_list() -> dict[str, Any]:
+        return {"robots": [robot_json(r) for r in s().robots], "active": s().active_robot}
+
+    @app.post("/api/robots", dependencies=auth)
+    async def robots_add(request: Request) -> dict[str, Any]:
+        b = await request.json()
+        host = str(b.get("host", "")).strip()
+        if not host:
+            raise HTTPException(status_code=400, detail="host is required")
+        entry = config.add_robot(str(b.get("name") or host), host, int(b.get("apiPort") or 8000),
+                                 int(b.get("signalingPort") or 8443), b.get("token") or None)
+        return robot_json(entry)
+
+    @app.put("/api/robots/{robot_id}", dependencies=auth)
+    async def robots_update(robot_id: str, request: Request) -> dict[str, Any]:
+        get_entry(robot_id)
+        b = await request.json()
+        changes = {"name": b.get("name"), "host": b.get("host"), "api_port": b.get("apiPort"),
+                   "signaling_port": b.get("signalingPort")}
+        if "token" in b:
+            changes["token"] = b["token"]
+        return robot_json(config.update_robot(robot_id, **changes))
+
+    @app.delete("/api/robots/{robot_id}", dependencies=auth)
+    async def robots_delete(robot_id: str) -> dict[str, bool]:
+        get_entry(robot_id)
+        config.remove_robot(robot_id)
+        return {"ok": True}
+
+    @app.post("/api/robots/{robot_id}/select", dependencies=auth)
+    async def robots_select(robot_id: str) -> dict[str, bool]:
+        get_entry(robot_id)
+        config.update(active_robot=robot_id)
+        return {"ok": True}
+
+    @app.get("/api/robots/{robot_id}/status", dependencies=auth)
+    async def robots_status(robot_id: str) -> dict[str, Any]:
+        get_entry(robot_id)
+        return await state.robots.status(robot_id)
+
+    @app.get("/api/robots/{robot_id}/token", dependencies=auth)
+    async def robots_token(robot_id: str) -> dict[str, Any]:
+        get_entry(robot_id)
+        return {"token": config.robot_token(robot_id)}
+
+    @app.post("/api/discover", dependencies=auth)
+    async def discover(request: Request) -> dict[str, Any]:
+        b = await request.json() if await request.body() else {}
+        found = await asyncio.to_thread(discovery.discover, bool(b.get("scan", True)))
+        known = {r.host for r in s().robots}
+        return {"found": [{**f.to_json(), "known": f.host in known} for f in found]}
+
+    # ------------------------------------------------------------ daemon management (SSH)
+
+    @app.post("/api/robots/{robot_id}/daemon", dependencies=auth)
+    async def daemon_action(robot_id: str, request: Request) -> dict[str, Any]:
+        entry = get_entry(robot_id)
+        b = await request.json()
+        action = b.get("action")
+        user = str(b.get("sshUser") or "pollen")
+        password = str(b.get("sshPassword") or "root")
+        titles = {"fork": "Install the local-first daemon", "pollen": "Go back to Pollen's daemon",
+                  "restore": "Roll back to a backup", "new-token": "New access token",
+                  "status": "Check the robot's daemon", "backups": "List backups",
+                  "delete-backups": "Delete old backups"}
+        if action not in titles:
+            raise HTTPException(status_code=400, detail="unknown action")
+
+        def run(emit) -> Any:  # type: ignore[no-untyped-def]
+            daemon_swap.LOG_HOOK = emit
+            robot = None
+            try:
+                robot = daemon_swap.Robot(entry.host, user, password)
+                robot.check_is_reachy()
+                if action == "status":
+                    now = robot.installed()
+                    tokens = now.is_fork and robot.supports_token()
+                    token = daemon_swap.current_token(robot) if tokens else None
+                    if token:
+                        config.set_robot_token(entry.id, token)
+                    emit(f"Installed: {now.describe()}")
+                    return {"installed": now.describe(), "fork": now.is_fork, "tokenSupport": tokens,
+                            "tokenSet": bool(token)}
+                if action == "backups":
+                    return {"backups": [{"path": x.path, "name": x.path.rsplit("/", 1)[-1],
+                                         "installed": x.installed.describe()}
+                                        for x in daemon_swap.list_backups(robot)]}
+                if action == "delete-backups":
+                    return {"deleted": daemon_swap.delete_old_backups(robot, daemon_swap.list_backups(robot))}
+                if action == "new-token":
+                    token = daemon_swap.change_token(robot)
+                    config.set_robot_token(entry.id, token)
+                    return {"token": token, "new": True}
+                if action == "fork":
+                    result = daemon_swap.change(robot, "fork", ref=str(b.get("ref") or daemon_swap.FORK_REF))
+                elif action == "pollen":
+                    result = daemon_swap.change(robot, "pollen", version=b.get("version") or None)
+                else:
+                    wanted = str(b.get("backup") or "")
+                    backups = daemon_swap.list_backups(robot)
+                    match = next((x for x in backups if x.path == wanted or x.path.endswith("/" + wanted)), None)
+                    if match is None:
+                        raise daemon_swap.SwapError("That backup no longer exists on the robot")
+                    result = daemon_swap.change(robot, "restore", backup_to_restore=match)
+                # Keep the app's copy of the token in step with the robot.
+                config.set_robot_token(entry.id, result.token)
+                return {"installed": result.installed.describe(), "token": result.token,
+                        "new": result.new_token}
+            finally:
+                daemon_swap.LOG_HOOK = None
+                if robot is not None:
+                    robot.close()
+
+        try:
+            job = state.jobs.start(titles[action], run)
+        except RuntimeError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        return {"job": job.id}
+
+    @app.get("/api/jobs/{job_id}", dependencies=auth)
+    async def job_status(job_id: str, since: int = 0) -> dict[str, Any]:
+        job = state.jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="no such job")
+        return job.to_json(since)
+
+    # ------------------------------------------------------------ settings
+
+    def settings_json() -> dict[str, Any]:
+        data = s().to_json()
+        data.pop("robots", None)
+        data["secretsSet"] = {k: bool(config.secrets.get(k)) for k in SECRET_KEYS}
+        return data
+
+    @app.get("/api/settings", dependencies=auth)
+    async def settings_get() -> dict[str, Any]:
+        return settings_json()
+
+    @app.put("/api/settings", dependencies=auth)
+    async def settings_put(request: Request) -> dict[str, Any]:
+        b = await request.json()
+        for key, value in (b.pop("secrets", None) or {}).items():
+            if key in SECRET_KEYS and key not in ("mcp_token", "ui_token"):
+                config.secrets.set(key, value or None)
+        b.pop("active_robot", None)
+        if b.get("mcp_enabled"):
+            config.ensure_token("mcp_token")
+        if b.get("ui_remote_access"):
+            config.ensure_token("ui_token")
+        config.update(**b)
+        return settings_json()
+
+    @app.get("/api/settings/secret/{key}", dependencies=auth)
+    async def settings_secret(key: str) -> dict[str, Any]:
+        if key not in ("mcp_token", "ui_token"):
+            raise HTTPException(status_code=404)
+        return {"value": config.secrets.get(key)}
+
+    @app.post("/api/settings/secret/{key}/regenerate", dependencies=auth)
+    async def settings_regenerate(key: str) -> dict[str, Any]:
+        if key not in ("mcp_token", "ui_token"):
+            raise HTTPException(status_code=404)
+        config.secrets.delete(key)
+        if key == "mcp_token":
+            state.oauth.revoke_all()  # a new token signs out every OAuth-connected AI app
+        return {"value": config.ensure_token(key)}
+
+    @app.get("/api/mcp/oauth", dependencies=auth)
+    async def mcp_oauth_info() -> dict[str, Any]:
+        base = config.settings.mcp_public_url.strip().rstrip("/")
+        return {"enabled": config.settings.mcp_oauth, "problem": oauth_problem(config),
+                "url": f"{base}/mcp" if base else None, "clients": state.oauth.connected_clients()}
+
+    @app.post("/api/mcp/oauth/signout-all", dependencies=auth)
+    async def mcp_oauth_signout() -> dict[str, Any]:
+        state.oauth.revoke_all()
+        return {"ok": True}
+
+    # ------------------------------------------------------------ app info
+
+    @app.get("/api/app", dependencies=auth)
+    async def app_info() -> dict[str, Any]:
+        lan = _local_ips()
+        return {
+            "version": __version__, "platform": platform.system(), "secretStore": config.secrets.backend,
+            "lanAddresses": lan, "mcp": state.mcp_state, "update": state.update_info,
+            "settingsFolder": str(config.folder),
+        }
+
+    @app.post("/api/app/show")
+    async def app_show(request: Request) -> dict[str, bool]:
+        """A second copy of the app asks this one to show its window."""
+        client = request.client.host if request.client else None
+        if not _is_loopback(client):
+            raise HTTPException(status_code=403)
+        if state.on_show:
+            state.on_show()
+        return {"ok": True}
+
+    @app.post("/api/app/check-update", dependencies=auth)
+    async def app_check_update() -> dict[str, Any]:
+        state.update_info = await asyncio.to_thread(updates.check)
+        return state.update_info or {}
+
+    # ------------------------------------------------------------ web UI
+
+    root = static_dir()
+    if root.is_dir():
+        app.mount("/assets", StaticFiles(directory=root / "assets", check_dir=False), name="assets")
+
+        @app.get("/")
+        async def index() -> FileResponse:
+            return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
+    else:
+        log.warning("web UI not found at %s (build web/ first)", root)
+
+    return app
+
+
+def _local_ips() -> list[str]:
+    import socket
+
+    ips: set[str] = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 9))
+            ips.add(sock.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127."))

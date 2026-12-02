@@ -1,0 +1,211 @@
+/** Settings tab: AI model, voice, MCP server, remote access, app behaviour. */
+
+import { api, type AppInfo, type Settings } from './api.js';
+import { $, SETTINGS_CHANGED, confirmBox, copy, emit, errText, h, show } from './ui.js';
+
+let current: Settings | null = null;
+let app: AppInfo | null = null;
+const SECRET_INPUTS: Record<string, string> = { 'mcp-token': 'mcp_token', 'ui-token': 'ui_token' };
+
+const fieldsOf = () => document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-setting]');
+
+function fill(s: Settings) {
+    current = s;
+    for (const el of fieldsOf()) {
+        const v = s[el.dataset.setting!];
+        if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
+        else el.value = v == null ? '' : String(v);
+    }
+    for (const el of document.querySelectorAll<HTMLInputElement>('[data-secret]')) {
+        el.value = '';
+        el.placeholder = s.secretsSet[el.dataset.secret!] ? 'saved — type to replace' : 'none';
+    }
+    for (const [id, key] of Object.entries(SECRET_INPUTS)) {
+        const el = $<HTMLInputElement>(id);
+        el.type = 'password';
+        el.dataset.loaded = '';
+        el.value = s.secretsSet[key] ? '••••••••••••••••' : '';
+    }
+    document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => { b.textContent = 'Show'; });
+    status('');
+}
+
+function collect(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const el of fieldsOf()) {
+        const key = el.dataset.setting!;
+        if (el instanceof HTMLInputElement && el.type === 'checkbox') out[key] = el.checked;
+        else if (el instanceof HTMLInputElement && el.type === 'number') out[key] = Number(el.value);
+        else out[key] = el.value.trim();
+    }
+    const secrets: Record<string, string> = {};
+    for (const el of document.querySelectorAll<HTMLInputElement>('[data-secret]')) {
+        if (el.value) secrets[el.dataset.secret!] = el.value.trim();
+    }
+    if (Object.keys(secrets).length) out.secrets = secrets;
+    return out;
+}
+
+function status(text: string, err = false) {
+    const el = $('settings-status');
+    el.textContent = text;
+    el.classList.toggle('error', err);
+}
+
+async function secretValue(id: string): Promise<string> {
+    const el = $<HTMLInputElement>(id);
+    if (!el.dataset.loaded) {
+        el.value = (await api.secret(SECRET_INPUTS[id]!)).value ?? '';
+        el.dataset.loaded = '1';
+    }
+    return el.value;
+}
+
+// ------------------------------------------------------------ info lines
+
+async function refreshInfo() {
+    try {
+        app = await api.app();
+    } catch { return; }
+    const s = current;
+    const ips = app.lanAddresses.length ? app.lanAddresses : ['<this computer>'];
+
+    const mcp = $('mcp-info');
+    mcp.innerHTML = '';
+    if (s?.mcp_enabled) {
+        const m = app.mcp;
+        if (m.running) {
+            const scheme = m.scheme ?? 'http';
+            mcp.append('Running. AI apps on your network connect to ',
+                ...ips.flatMap((ip, i) => [i ? ' or ' : '', h('code', {}, `${scheme}://${ip}:${m.port}${m.path ?? '/mcp'}`)]),
+                ' (transport: Streamable HTTP).');
+        } else {
+            mcp.append(h('span', { className: 'error' }, `Not running: ${m.error ?? 'starting…'}`));
+        }
+    } else {
+        mcp.textContent = 'Off.';
+    }
+
+    const oauth = $('oauth-info');
+    oauth.innerHTML = '';
+    try {
+        const o = await api.oauth();
+        if (o.enabled && o.problem) oauth.append(h('span', { className: 'error' }, o.problem));
+        else if (o.enabled && o.url) oauth.append('OAuth is on. Give AI apps this address: ', h('code', {}, o.url));
+        if (o.clients.length) oauth.append(h('br'), `Signed in: ${o.clients.map((c) => c.name).join(', ')}`);
+    } catch { /* ignore */ }
+
+    const remote = $('remote-info');
+    remote.innerHTML = '';
+    if (s?.ui_remote_access) {
+        remote.append('Open ', ...ips.flatMap((ip, i) => [i ? ' or ' : '', h('code', {}, `http://${ip}:${s.ui_port}/`)]),
+            ' on the other device and sign in with this token:');
+    } else {
+        remote.textContent = 'Only this computer can open Studio.';
+    }
+
+    $('app-info').textContent = `Version ${app.version} · ${app.platform} · secrets kept in ${app.secretStore} · settings in ${app.settingsFolder}`;
+    showUpdate(app.update);
+}
+
+function showUpdate(u: AppInfo['update']) {
+    const pill = $('update-pill');
+    const info = $('update-info');
+    info.textContent = '';
+    if (!u) { show(pill, false); return; }
+    if (u.ok === false) { info.textContent = u.error ?? 'Could not check.'; return; }
+    if (u.available && u.latest) {
+        info.innerHTML = '';
+        info.append(`Version ${u.latest} is available. `,
+            u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download page') : '');
+        pill.textContent = `Update ${u.latest}`;
+        pill.title = 'A new version is available (Settings → App)';
+        show(pill, true);
+    } else {
+        info.textContent = u.note ? `You have the latest version (${u.note}).` : 'You have the latest version.';
+        show(pill, false);
+    }
+}
+
+// ------------------------------------------------------------ wiring
+
+export async function loadSettings() {
+    fill(await api.settings());
+    await refreshInfo();
+}
+
+export function initSettings() {
+    $('settings-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const before = current;
+        $<HTMLButtonElement>('settings-save').disabled = true;
+        status('Saving…');
+        try {
+            fill(await api.saveSettings(collect()));
+            status('Saved.');
+            emit(SETTINGS_CHANGED);
+            // The MCP server / remote access restart in the background.
+            setTimeout(() => void refreshInfo(), 800);
+            if (before && (before.ui_port !== current!.ui_port || before.ui_remote_access !== current!.ui_remote_access)
+                && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+                status('Saved. Studio\'s address changed: reopen it at the new address.');
+            }
+        } catch (err) {
+            status(`Could not save: ${errText(err)}`, true);
+        } finally {
+            $<HTMLButtonElement>('settings-save').disabled = false;
+        }
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => {
+        b.onclick = async () => {
+            const el = $<HTMLInputElement>(b.dataset.secretShow!);
+            if (el.type === 'password') {
+                await secretValue(el.id);
+                el.type = 'text';
+                b.textContent = 'Hide';
+            } else {
+                el.type = 'password';
+                b.textContent = 'Show';
+            }
+        };
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-secret-copy]').forEach((b) => {
+        b.onclick = async () => {
+            const v = await secretValue(b.dataset.secretCopy!);
+            if (v) await copy(v, b);
+        };
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-secret-new]').forEach((b) => {
+        b.onclick = async () => {
+            const key = b.dataset.secretNew!;
+            const what = key === 'mcp_token'
+                ? 'Make a new MCP access token?\n\nAI apps using the old one stop working until you give them the new one, and apps signed in with OAuth are signed out.'
+                : 'Make a new Studio access token?\n\nOther devices will have to sign in again with the new one.';
+            if (!(await confirmBox(what, 'Make a new token'))) return;
+            const { value } = await api.newSecret(key);
+            const id = Object.entries(SECRET_INPUTS).find(([, k]) => k === key)![0];
+            const el = $<HTMLInputElement>(id);
+            el.value = value;
+            el.dataset.loaded = '1';
+            el.type = 'text';
+            document.querySelector<HTMLButtonElement>(`[data-secret-show="${id}"]`)!.textContent = 'Hide';
+            if (current) current.secretsSet[key] = true;
+            void refreshInfo();
+        };
+    });
+    $('oauth-signout').onclick = async () => {
+        if (!(await confirmBox('Sign out every AI app that connected with OAuth? They can sign in again with the MCP token.', 'Sign out all'))) return;
+        await api.oauthSignOut();
+        void refreshInfo();
+    };
+    $('check-update').onclick = async () => {
+        $('update-info').textContent = 'Checking…';
+        try { showUpdate(await api.checkUpdate()); } catch (e) { $('update-info').textContent = errText(e); }
+    };
+    window.addEventListener('studio:tab', (e) => {
+        if ((e as CustomEvent).detail === 'settings') void loadSettings();
+    });
+}
+
+export const appInfo = () => app;

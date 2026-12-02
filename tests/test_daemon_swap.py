@@ -3,12 +3,9 @@ see tools/daemon-swap/README.md)."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "daemon-swap"))
 
-import reachy_daemon_swap as swap  # noqa: E402
+from reachy_studio import daemon_swap as swap  # noqa: E402
 
 
 def test_describe_and_fork_detection():

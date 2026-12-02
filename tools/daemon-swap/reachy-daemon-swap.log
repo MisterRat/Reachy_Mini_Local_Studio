@@ -1,4 +1,0 @@
-07:24:21  $ test -x /venvs/mini_daemon/bin/python
-07:24:21  $ test -w /venvs/mini_daemon
-07:24:21  $ /venvs/mini_daemon/bin/python -c 'import json; from importlib.metadata import distribution, version; d = distribution('"'"'reachy_mini'"'"'); r = {'"'"'version'"'"': version('"'"'reachy_mini'"'"'), '"'"'source'"'"': '"'"'pypi'"'"'}; t = d.read_text('"'"'direct_url.json'"'"'); u = json.loads(t) if t else None; r.update({'"'"'source'"'"': '"'"'editable'"'"'} if u and u.get('"'"'dir_info'"'"', {}).get('"'"'editable'"'"') else {}); r.update({'"'"'source'"'"': '"'"'git'"'"', '"'"'git_ref'"'"': u.get('"'"'vcs_info'"'"', {}).get('"'"'requested_revision'"'"'), '"'"'git_url'"'"': u.get('"'"'url'"'"')} if u and '"'"'vcs_info'"'"' in u else {}); print(json.dumps(r))'
-07:24:21    {"version": "9.0.0", "source": "git", "git_ref": "main", "git_url": "file://localhost/srv/fork.git"}

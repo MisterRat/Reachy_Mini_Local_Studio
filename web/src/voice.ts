@@ -79,7 +79,7 @@ export class Voice {
         if (!track) throw new Error('no audio from the robot yet');
         if (this.listening) return;
         this.stopSpeaking(); // don't record ourselves
-        const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm']
+        const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4']
             .find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
         this._chunks = [];
         this._recorder = new MediaRecorder(new MediaStream([track]), mime ? { mimeType: mime } : {});
@@ -100,7 +100,8 @@ export class Voice {
         const blob = new Blob(this._chunks, { type });
         this._chunks = [];
         if (blob.size < 2000) return '';
-        const ext = type.includes('ogg') ? 'ogg' : 'webm';
+        // Safari / macOS WebView record MP4 (AAC); Whisper-style servers take .m4a.
+        const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') || type.includes('aac') ? 'm4a' : 'webm';
         const { text } = await api.stt(blob, `speech.${ext}`);
         return (text ?? '').trim();
     }
