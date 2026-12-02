@@ -6,7 +6,7 @@ python-multipart>=0.0.9
 paramiko>=3.4
 keyring>=25
 zeroconf>=0.132
-mcp>=1.25
+mcp>=1.25,<2  # 2.x renamed FastMCP; migrate separately
 pystray>=0.19
 pillow>=10
 # Embedded window: WebView2 on Windows, WKWebView on macOS. On Linux Studio
