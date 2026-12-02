@@ -37,7 +37,7 @@ def test_login_sets_cookie(env):
 
 def test_config_hides_keys(env):
     body = client().get("/api/config", headers=AUTH).json()
-    assert body["robot"] == {"host": "127.0.0.1", "signalingPort": 8443}
+    assert body["robot"] == {"host": "127.0.0.1", "signalingPort": 8443, "token": None}
     assert body["llm"] == {"enabled": True, "model": "fake-vision"}
     assert body["stt"]["enabled"] and body["tts"]["enabled"]
     assert "llm-key" not in str(body)
@@ -99,6 +99,16 @@ def test_robot_proxy_strips_browser_headers(env, fakes):
     r = c.post("/api/robot/volume/set", headers=AUTH, json={"volume": 30})
     assert fakes.ROBOT_REQUESTS[-1]["body"] == '{"volume":30}'
     assert c.get("/api/robot/../secret", headers=AUTH).status_code in (400, 404)
+
+
+def test_robot_token(env, fakes, monkeypatch):
+    monkeypatch.setenv("ROBOT_TOKEN", "robot-tok")
+    c = client()
+    assert c.get("/api/config", headers=AUTH).json()["robot"]["token"] == "robot-tok"
+    c.get("/api/robot/daemon/status", headers=AUTH)
+    assert fakes.ROBOT_REQUESTS[-1]["auth"] == "Bearer robot-tok"
+    # Signed-out visitors never see it.
+    assert client().get("/api/config").status_code == 401
 
 
 def test_ui_is_served(env):

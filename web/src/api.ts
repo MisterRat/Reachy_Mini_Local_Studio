@@ -28,7 +28,7 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export interface StudioConfig {
-    robot: { host: string; signalingPort: number };
+    robot: { host: string; signalingPort: number; token: string | null };
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
     tts: { enabled: boolean; voice: string };
