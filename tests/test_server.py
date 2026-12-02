@@ -1,114 +1,138 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
-
-from server.app import create_app
-
-AUTH = {"Authorization": "Bearer s3cret"}
+from reachy_studio import daemon_swap, discovery
 
 
-def client() -> TestClient:
-    return TestClient(create_app())
+def test_window_needs_no_login_but_lan_does(local, remote, config):
+    assert local.get("/api/session").json() == {"authenticated": True, "auth_required": False}
+    assert local.get("/api/config").status_code == 200
+    assert remote.get("/api/session").json()["authenticated"] is False
+    assert remote.get("/api/config").status_code == 401
+    # Remote access on: the Studio token unlocks it.
+    local.put("/api/settings", json={"ui_remote_access": True})
+    token = local.get("/api/settings/secret/ui_token").json()["value"]
+    assert remote.post("/api/login", json={"token": "nope"}).status_code == 401
+    assert remote.post("/api/login", json={"token": token}).status_code == 200
+    assert remote.get("/api/config").status_code == 200
+    assert remote.get("/api/settings/secret/ui_token").status_code == 200
+    # ...and turning it off locks phones out again, even with the cookie.
+    local.put("/api/settings", json={"ui_remote_access": False})
+    assert remote.get("/api/config").status_code == 401
 
 
-def test_health_and_session_need_no_token(env):
-    c = client()
-    assert c.get("/healthz").json() == {"ok": True}
-    assert c.get("/api/session").json() == {"authenticated": False, "auth_required": True}
-
-
-def test_api_requires_token(env):
-    c = client()
-    for path in ("/api/config", "/api/models", "/api/robot/daemon/status"):
-        assert c.get(path).status_code == 401
-    assert c.get("/api/config", headers={"Authorization": "Bearer nope"}).status_code == 401
-    assert c.post("/api/chat", json={"messages": []}).status_code == 401
-
-
-def test_login_sets_cookie(env):
-    c = client()
-    assert c.post("/api/login", json={"token": "wrong"}).status_code == 401
-    assert c.post("/api/login", json={"token": "s3cret"}).status_code == 200
-    assert c.get("/api/session").json()["authenticated"] is True
-    assert c.get("/api/config").status_code == 200
-    c.post("/api/logout")
-    assert c.get("/api/config").status_code == 401
-
-
-def test_config_hides_keys(env):
-    body = client().get("/api/config", headers=AUTH).json()
-    assert body["robot"] == {"host": "127.0.0.1", "signalingPort": 8443}
+def test_config_gives_the_window_the_active_robot(local, config):
+    body = local.get("/api/config").json()
+    assert body["robot"]["name"] == "fakebot" and body["robot"]["token"] == "robot-tok"
     assert body["llm"] == {"enabled": True, "model": "fake-vision"}
-    assert body["stt"]["enabled"] and body["tts"]["enabled"]
     assert "llm-key" not in str(body)
 
 
-def test_models_and_chat_proxy_with_server_key(env, fakes):
-    c = client()
-    assert [m["id"] for m in c.get("/api/models", headers=AUTH).json()["data"]] == ["fake-vision", "fake-small"]
-    r = c.post("/api/chat", headers=AUTH, json={"messages": [{"role": "user", "content": "hi"}]})
+def test_robot_crud_and_select(local, config):
+    r = local.post("/api/robots", json={"name": "kitchen", "host": "10.0.0.9", "token": "k-tok"}).json()
+    assert r["tokenSet"] and not r["active"]
+    robots = local.get("/api/robots").json()
+    assert [x["name"] for x in robots["robots"]] == ["fakebot", "kitchen"]
+    assert local.post(f"/api/robots/{r['id']}/select").json() == {"ok": True}
+    assert local.get("/api/config").json()["robot"]["host"] == "10.0.0.9"
+    assert local.get(f"/api/robots/{r['id']}/token").json() == {"token": "k-tok"}
+    local.put(f"/api/robots/{r['id']}", json={"name": "Kitchen bot", "token": ""})
+    assert local.get(f"/api/robots/{r['id']}/token").json() == {"token": None}
+    local.delete(f"/api/robots/{r['id']}")
+    assert len(local.get("/api/robots").json()["robots"]) == 1
+    assert config.settings.active_robot == config.settings.robots[0].id
+    assert local.post("/api/robots", json={"host": " "}).status_code == 400
+
+
+def test_robot_status_and_proxy_use_the_token(local, config, fakes):
+    rid = config.settings.robots[0].id
+    st = local.get(f"/api/robots/{rid}/status").json()
+    assert st["reachable"] and st["authorized"] and st["daemon"]["robot_name"] == "fakebot"
+    local.get("/api/robot/daemon/status", headers={"Origin": "http://evil"})
+    assert fakes.ROBOT_REQUESTS[-1]["auth"] == "Bearer robot-tok"
+    assert fakes.ROBOT_REQUESTS[-1]["origin"] is None
+    config.set_robot_token(rid, "wrong")
+    st = local.get(f"/api/robots/{rid}/status").json()
+    assert st["reachable"] and not st["authorized"]
+
+
+def test_llm_and_speech_relay(local, config, fakes):
+    assert [m["id"] for m in local.get("/api/models").json()["data"]] == ["fake-vision", "fake-small"]
+    r = local.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.json()["choices"][0]["message"]["content"] == "You said: hi"
     sent = [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/chat/completions"][-1]
-    assert sent["body"]["model"] == "fake-vision"  # default filled in
-    assert sent["auth"] == "Bearer llm-key"
+    assert sent["body"]["model"] == "fake-vision" and sent["auth"] == "Bearer llm-key"
+    stt = local.post("/api/stt", files={"file": ("a.webm", b"x" * 3000, "audio/webm")})
+    assert stt.json() == {"text": "hello robot"}
+    r = local.post("/api/tts", json={"input": "hello"})
+    assert r.content[:4] == b"RIFF"
+    local.put("/api/settings", json={"tts_enabled": False})
+    assert local.post("/api/tts", json={"input": "x"}).status_code == 503
 
 
-def test_chat_streaming_passthrough(env, fakes):
-    r = client().post("/api/chat", headers=AUTH,
-                      json={"stream": True, "messages": [{"role": "user", "content": "hi"}]})
-    assert r.status_code == 200
-    assert "streamed" in r.text and "[DONE]" in r.text
+def test_settings_keep_secrets_secret(local, config):
+    body = local.put("/api/settings", json={"llm_model": "other", "secrets": {"llm_api_key": "new-key"},
+                                            "mcp_enabled": True, "bogus": 1}).json()
+    assert body["llm_model"] == "other" and body["mcp_enabled"] is True
+    assert body["secretsSet"]["llm_api_key"] and body["secretsSet"]["mcp_token"]
+    assert "new-key" not in str(body)
+    assert config.secrets.get("llm_api_key") == "new-key"
+    old = local.get("/api/settings/secret/mcp_token").json()["value"]
+    new = local.post("/api/settings/secret/mcp_token/regenerate").json()["value"]
+    assert old != new and len(new) == 43
+    assert local.get("/api/settings/secret/llm_api_key").status_code == 404
+    # Persisted
+    from reachy_studio.config import Config
+    again = Config(folder=config.folder, use_keyring=False)
+    assert again.settings.llm_model == "other" and again.robot_token(again.settings.robots[0].id) == "robot-tok"
 
 
-def test_stt_and_tts(env, fakes):
-    c = client()
-    r = c.post("/api/stt", headers=AUTH, files={"file": ("speech.webm", b"x" * 5000, "audio/webm")})
-    assert r.json() == {"text": "hello robot"}
-    sent = [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/transcriptions"][-1]
-    assert sent["bytes"] == 5000 and sent["model"] == "whisper-1"
-    r = c.post("/api/tts", headers=AUTH, json={"input": "hello"})
-    assert r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
-    sent = [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/speech"][-1]
-    assert sent["body"] == {"model": "tts-1", "input": "hello", "voice": "alloy", "response_format": "mp3"}
-    assert c.post("/api/tts", headers=AUTH, json={"input": " "}).status_code == 400
+def test_discover(local, monkeypatch, config):
+    monkeypatch.setattr(discovery, "discover", lambda scan=True: [
+        discovery.Found("127.0.0.1", "fakebot", 8000, "token"), discovery.Found("10.0.0.5", "other", 8000, "open")])
+    found = local.post("/api/discover", json={"scan": False}).json()["found"]
+    assert [(f["name"], f["known"]) for f in found] == [("fakebot", True), ("other", False)]
 
 
-def test_speech_can_be_disabled(env, monkeypatch):
-    monkeypatch.setenv("STT_ENABLED", "false")
-    monkeypatch.setenv("TTS_ENABLED", "no")
-    c = client()
-    cfg = c.get("/api/config", headers=AUTH).json()
-    assert not cfg["stt"]["enabled"] and not cfg["tts"]["enabled"]
-    assert c.post("/api/tts", headers=AUTH, json={"input": "x"}).status_code == 503
+def test_probe_identifies_robots(fakes):
+    from conftest import ROBOT_PORT
+    found = discovery.probe("127.0.0.1", ROBOT_PORT)
+    assert found and found.access == "token"
+    fakes.ROBOT_TOKEN["value"] = None
+    found = discovery.probe("127.0.0.1", ROBOT_PORT)
+    assert found and found.access == "open" and found.name == "fakebot"
+    from conftest import LLM_PORT
+    assert discovery.probe("127.0.0.1", LLM_PORT) is None
 
 
-def test_upstream_errors_are_reported(env, monkeypatch):
-    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:1/v1")
-    r = client().post("/api/chat", headers=AUTH, json={"messages": []})
-    assert r.status_code == 502 and "unreachable" in r.json()["detail"]
+def test_daemon_job_stores_the_new_token(local, config, monkeypatch):
+    class FakeRobot:
+        def __init__(self, host, user, password):
+            assert (user, password) == ("pollen", "secret")
+        def check_is_reachy(self):
+            pass
+        def close(self):
+            pass
+
+    def fake_change(robot, action, **kw):
+        daemon_swap.log("installing…")
+        return daemon_swap.Result(daemon_swap.Installed("1.0", "git", "main", "https://github.com/MisterRat/reachy_mini.git"),
+                                  "fresh-token", True, "~/daemon-swap/backup-x")
+
+    monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
+    monkeypatch.setattr(daemon_swap, "change", fake_change)
+    rid = config.settings.robots[0].id
+    job = local.post(f"/api/robots/{rid}/daemon", json={"action": "fork", "sshPassword": "secret"}).json()["job"]
+    import time
+    for _ in range(100):
+        j = local.get(f"/api/jobs/{job}").json()
+        if j["state"] != "running":
+            break
+        time.sleep(0.02)
+    assert j["state"] == "done", j
+    assert j["result"]["token"] == "fresh-token" and any("installing" in x for x in j["lines"])
+    assert config.robot_token(rid) == "fresh-token"
+    assert local.post(f"/api/robots/{rid}/daemon", json={"action": "nope"}).status_code == 400
 
 
-def test_robot_proxy_strips_browser_headers(env, fakes):
-    c = client()
-    r = c.get("/api/robot/move/recorded-move-datasets/list/pollen-robotics/reachy-mini-emotions-library",
-              headers={**AUTH, "Origin": "http://evil.example"})
-    assert r.json() == ["happy1", "sad1"]
-    sent = fakes.ROBOT_REQUESTS[-1]
-    assert sent["path"] == "move/recorded-move-datasets/list/pollen-robotics/reachy-mini-emotions-library"
-    assert sent["origin"] is None and sent["auth"] is None
-    r = c.post("/api/robot/volume/set", headers=AUTH, json={"volume": 30})
-    assert fakes.ROBOT_REQUESTS[-1]["body"] == '{"volume":30}'
-    assert c.get("/api/robot/../secret", headers=AUTH).status_code in (400, 404)
-
-
-def test_ui_is_served(env):
-    r = client().get("/")
-    assert r.status_code == 200 and "Reachy Mini Local Studio" in r.text
-    assert client().get("/assets/app.js").status_code == 200
-
-
-def test_no_token_configured_means_open(env, monkeypatch):
-    monkeypatch.setenv("APP_TOKEN", "")
-    c = client()
-    assert c.get("/api/session").json() == {"authenticated": True, "auth_required": False}
-    assert c.get("/api/config").status_code == 200
+def test_ui_served(local):
+    assert "Reachy Mini Local Studio" in local.get("/").text

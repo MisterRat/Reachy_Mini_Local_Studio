@@ -25,9 +25,9 @@ button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid
 button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
 button:disabled { opacity: .5; cursor: default; }
 input[type=text], input[type=password], textarea, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-#robot-host { width: 200px; }
-main { flex: 1; display: grid; grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 1fr); gap: 16px; padding: 16px; min-height: 0; }
-@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+#robot-select { max-width: 200px; }
+.control { flex: 1; display: grid; grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 1fr); gap: 16px; padding: 16px; min-height: 0; }
+@media (max-width: 860px) { .control { grid-template-columns: 1fr; } }
 section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 0; }
 .robot { display: flex; flex-direction: column; gap: 10px; }
 video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; object-fit: contain; }
@@ -55,3 +55,39 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .stack { display: flex; flex-direction: column; gap: 6px; }
 .hint { color: var(--muted); font-size: 13px; margin: 0; }
 .error { color: var(--err); min-height: 1em; margin: 0; }
+
+/* ---------------------------------------------------------------- tabs & pages */
+nav { display: flex; gap: 2px; background: var(--bg); border-radius: 9px; padding: 2px; }
+nav button { background: transparent; border: 0; color: var(--muted); padding: 5px 14px; border-radius: 7px; }
+nav button[aria-selected=true] { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+#update-pill { cursor: pointer; }
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 16px; overflow-y: auto; max-width: 980px; width: 100%; margin: 0 auto; }
+.page section { flex: none; }
+.page form { display: flex; flex-direction: column; gap: 16px; }
+.page section > label, .page details > label { display: block; margin: 6px 0; }
+h3 { font-size: 15px; margin: 18px 0 4px; }
+.page h2 { margin: 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 8px 0; }
+.grid2 input, .grid2 select, .stack textarea, .stack input { width: 100%; }
+.page details { margin-top: 12px; }
+.page details[open] summary { margin-bottom: 8px; }
+.list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.item { display: flex; align-items: center; gap: 8px; text-align: left; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.item.selected { border-color: var(--accent); }
+.item .pill:last-child { margin-left: auto; }
+.item.found { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.item .spacer + button { margin-left: auto; }
+.secret input { flex: 1; min-width: 200px; font-family: ui-monospace, monospace; }
+button.danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+.job { margin-top: 12px; }
+.job pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
+.savebar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 10px 0; background: linear-gradient(transparent, var(--bg) 35%); }
+.dash { display: grid; grid-template-columns: 80px 1fr; gap: 2px 10px; margin: 0; font-size: 14px; }
+.dash dt { color: var(--muted); }
+.dash dd { margin: 0; }
+.volume { display: grid; grid-template-columns: 80px 1fr 44px; align-items: center; gap: 8px; font-size: 14px; }
+.empty { padding: 30px 10px; text-align: center; color: var(--muted); }
+code { font: 13px ui-monospace, monospace; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+dialog.modal { width: min(460px, 92vw); }
+.pre { white-space: pre-wrap; margin: 0; }
+input[type=number] { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }

@@ -2,10 +2,12 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
+import { initRobots, refreshRobots } from './robots.js';
+import { initSettings, loadSettings } from './settings.js';
 import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, on, show, showTab } from './ui.js';
 import { Voice } from './voice.js';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = {
     get: (k: string) => { try { return localStorage.getItem(`studio.${k}`); } catch { return null; } },
     set: (k: string, v: string) => { try { localStorage.setItem(`studio.${k}`, v); } catch { /* ignore */ } },
@@ -51,13 +53,29 @@ function snapshot(): string | null {
 
 let connectGeneration = 0;
 
+function disconnect() {
+    connectGeneration++;
+    robot?.disconnect();
+    robot = null;
+}
+
 async function connect() {
-    const host = $<HTMLInputElement>('robot-host').value.trim() || config.robot.host;
-    store.set('robotHost', host);
+    const target = config.robot;
+    show($('no-robot'), !target);
+    show($('video'), !!target);
+    if (!target) {
+        disconnect();
+        setStatus('No robot');
+        return;
+    }
     const generation = ++connectGeneration;
     robot?.disconnect();
-    const url = localSignalingUrl(host, config.robot.signalingPort);
-    const r = new ReachyMini({ signalingUrl: url, appName: 'reachy_mini_local_studio' });
+    const url = localSignalingUrl(target.host, target.signalingPort);
+    const r = new ReachyMini({
+        signalingUrl: url,
+        appName: 'reachy_mini_local_studio',
+        ...(target.token ? { token: target.token } : {}),
+    });
     robot = r;
     // Events from a connection that was replaced since must not touch the UI.
     const current = () => generation === connectGeneration;
@@ -80,8 +98,88 @@ async function connect() {
     } catch (e) {
         if (!current()) return;
         setStatus('Not connected', 'err');
-        addMessage('error', `Could not connect to the robot at ${url}: ${(e as Error).message}`);
+        addMessage('error', `Could not connect to ${target.name} (${url}): ${(e as Error).message}`);
     }
+}
+
+// ------------------------------------------------------------------ dashboard
+
+let dashTimer: number | undefined;
+
+async function refreshDashboard() {
+    const target = config?.robot;
+    $('dash-host').textContent = target ? `${target.host}` : '–';
+    if (!target) {
+        $('dash-state').textContent = '–';
+        $('dash-version').textContent = '–';
+        return;
+    }
+    try {
+        const st = await api.robotStatus(target.id);
+        const d = st.daemon ?? {};
+        $('dash-state').textContent = !st.reachable ? 'offline'
+            : !st.authorized ? 'access token missing or wrong (Robots tab)' : String(d.state ?? 'online');
+        $('dash-version').textContent = String(d.version ?? '–');
+    } catch { /* keep last values */ }
+}
+
+async function loadVolume() {
+    try {
+        const v = await api.robot<{ volume: number }>('volume/current');
+        $<HTMLInputElement>('volume').value = String(v.volume);
+        $('volume-value').textContent = `${v.volume}%`;
+    } catch { $('volume-value').textContent = ''; }
+}
+
+let volumeTimer: number | undefined;
+function setVolume() {
+    const value = Number($<HTMLInputElement>('volume').value);
+    $('volume-value').textContent = `${value}%`;
+    clearTimeout(volumeTimer);
+    volumeTimer = window.setTimeout(() => void api.robot('volume/set', { volume: value }).catch(() => {}), 250);
+}
+
+function startDashboard() {
+    clearInterval(dashTimer);
+    void refreshDashboard();
+    void loadVolume();
+    dashTimer = window.setInterval(() => {
+        if (!document.hidden && !$('tab-control').classList.contains('hidden')) void refreshDashboard();
+    }, 5000);
+}
+
+// ------------------------------------------------------------------ robot picker (header)
+
+async function refreshRobotSelect() {
+    const { robots, active } = await api.robots();
+    const sel = $<HTMLSelectElement>('robot-select');
+    sel.innerHTML = '';
+    for (const r of robots) sel.add(new Option(r.name, r.id, false, r.id === active));
+    show(sel, robots.length > 1);
+}
+
+/** Reload the config (selected robot, models...) and reconnect if the robot changed. */
+async function reloadConfig(force = false) {
+    const before = config?.robot;
+    config = await api.config();
+    const after = config.robot;
+    const changed = force || before?.id !== after?.id || before?.host !== after?.host
+        || before?.token !== after?.token || before?.signalingPort !== after?.signalingPort;
+    if (changed) {
+        void connect();
+        startDashboard();
+    }
+    applyVoiceAvailability();
+}
+
+function applyVoiceAvailability() {
+    const speak = $<HTMLInputElement>('opt-speak');
+    if (!config.tts.enabled) speak.checked = false;
+    else if (speak.disabled) speak.checked = true; // speech was just turned on
+    $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
+    $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
+    $('talk').title = config.stt.enabled ? 'Hold to talk (or hold the space bar outside the text box)'
+        : 'Turn on speech recognition in Settings → Voice';
 }
 
 async function loadEmotions() {
@@ -120,7 +218,7 @@ async function converse(text: string) {
     text = text.trim();
     if (!text || busy) return;
     if (!config.llm.enabled) {
-        addMessage('error', 'No language model configured (set LLM_BASE_URL on the server).');
+        addMessage('error', 'No AI model set up yet: Settings → AI model.');
         return;
     }
     busy = true;
@@ -158,7 +256,7 @@ async function startTalking() {
         return;
     }
     if (!config.stt.enabled) {
-        addMessage('error', 'No speech-to-text configured (set STT_BASE_URL on the server).');
+        addMessage('error', 'Speech recognition is off: Settings → Voice.');
         return;
     }
     try {
@@ -200,19 +298,19 @@ async function loadModels() {
 
 async function start() {
     config = await api.config();
-    $<HTMLInputElement>('robot-host').value = store.get('robotHost') || config.robot.host;
-    const prompt = store.get('systemPrompt') || config.systemPrompt || DEFAULT_SYSTEM_PROMPT;
-    agent = new Agent(toolCtx, prompt);
+    agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
     $<HTMLInputElement>('opt-monitor').checked = store.get('monitor') === '1';
     voice.monitor = $<HTMLInputElement>('opt-monitor').checked;
-    if (!config.tts.enabled) $<HTMLInputElement>('opt-speak').checked = false;
-    if (!config.stt.enabled) $<HTMLButtonElement>('talk').disabled = true;
-    await loadModels();
+    applyVoiceAvailability();
+    await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
+    startDashboard();
+    if (!config.robot) showTab('robots');
 }
 
 async function boot() {
     const session = await api.session();
+    show($('logout'), session.auth_required);
     if (session.authenticated) {
         await start();
         return;
@@ -230,8 +328,30 @@ async function boot() {
     });
 }
 
-$('connect').onclick = () => void connect();
-$('disconnect').onclick = () => { connectGeneration++; robot?.disconnect(); setStatus('Not connected'); };
+initRobots();
+initSettings();
+document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => { t.onclick = () => showTab(t.dataset.tab!); });
+document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
+    a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.goto!); };
+});
+$('update-pill').onclick = () => showTab('settings');
+$<HTMLSelectElement>('robot-select').onchange = async (e) => {
+    await api.selectRobot((e.target as HTMLSelectElement).value);
+    window.dispatchEvent(new Event(ROBOTS_CHANGED));
+};
+on(ROBOTS_CHANGED, () => { void refreshRobotSelect(); void reloadConfig(); });
+on(SETTINGS_CHANGED, async () => {
+    const prompt = config.systemPrompt;
+    await reloadConfig();
+    await loadModels();
+    if (config.systemPrompt !== prompt) {
+        agent.reset(config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
+        $('transcript').innerHTML = '';
+    }
+});
+$('connect').onclick = () => void reloadConfig(true);
+$('logout').onclick = async () => { await api.logout(); location.reload(); };
+$('volume').addEventListener('input', setVolume);
 $('wake').onclick = () => void robot?.wakeUp().catch((e) => addMessage('error', String(e)));
 $('sleep').onclick = () => void robot?.gotoSleep().catch((e) => addMessage('error', String(e)));
 $('stop').onclick = () => { robot?.stopMove(); voice.stopSpeaking(); };
@@ -273,16 +393,5 @@ $<HTMLInputElement>('opt-monitor').onchange = (e) => {
 };
 $<HTMLInputElement>('opt-frame').onchange = (e) => { agent.attachFrame = (e.target as HTMLInputElement).checked; };
 $('new-chat').onclick = () => { agent.reset(); $('transcript').innerHTML = ''; };
-$('settings-open').onclick = () => {
-    $<HTMLTextAreaElement>('system-prompt').value = store.get('systemPrompt') || config?.systemPrompt || DEFAULT_SYSTEM_PROMPT;
-    $<HTMLDialogElement>('settings').showModal();
-};
-$('settings-save').onclick = () => {
-    const value = $<HTMLTextAreaElement>('system-prompt').value.trim();
-    store.set('systemPrompt', value === DEFAULT_SYSTEM_PROMPT ? '' : value);
-    agent.reset(value || config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
-    $('transcript').innerHTML = '';
-};
-$('logout').onclick = async () => { await api.logout(); location.reload(); };
 
 boot().catch((e) => addMessage('error', `Startup failed: ${(e as Error).message}`));
