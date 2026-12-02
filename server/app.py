@@ -64,6 +64,7 @@ class Settings:
     robot_host: str
     robot_api_port: int
     robot_signaling_port: int
+    robot_token: str
     llm: Endpoint
     stt: Endpoint
     tts: Endpoint
@@ -91,6 +92,7 @@ class Settings:
             robot_host=_env("ROBOT_HOST", "reachy-mini.local"),
             robot_api_port=int(_env("ROBOT_API_PORT", "8000")),
             robot_signaling_port=int(_env("ROBOT_SIGNALING_PORT", "8443")),
+            robot_token=_env("ROBOT_TOKEN"),
             llm=llm, stt=stt, tts=tts,
             tts_voice=_env("TTS_VOICE", "alloy"),
             tts_format=_env("TTS_FORMAT", "mp3"),
@@ -170,7 +172,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/config", dependencies=auth)
     async def config() -> dict[str, Any]:
         return {
-            "robot": {"host": s.robot_host, "signalingPort": s.robot_signaling_port},
+            # The browser connects to the robot itself, so it needs the robot's
+            # token; it only gets it after signing in to Studio.
+            "robot": {"host": s.robot_host, "signalingPort": s.robot_signaling_port,
+                      "token": s.robot_token or None},
             "llm": {"enabled": s.llm.enabled, "model": s.llm.model},
             "stt": {"enabled": s.stt.enabled},
             "tts": {"enabled": s.tts.enabled, "voice": s.tts_voice},
@@ -291,6 +296,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         url = f"http://{s.robot_host}:{s.robot_api_port}/api/{path}"
         headers = {k: v for k, v in request.headers.items()
                    if k.lower() not in HOP_BY_HOP | {"cookie", "authorization", "origin", "referer"}}
+        if s.robot_token:
+            headers["Authorization"] = f"Bearer {s.robot_token}"
         try:
             r = await http().request(request.method, url, params=request.query_params,
                                      content=await request.body(), headers=headers)

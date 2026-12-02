@@ -14,6 +14,9 @@ services:
       # Robot (or simulator) address on your network. The browser connects to
       # it directly (port 8443), so use an address your browser can reach.
       ROBOT_HOST: ${ROBOT_HOST:-reachy-mini.local}
+      # The robot's access token (shown by the daemon swap tool). Leave empty
+      # if the robot doesn't require one.
+      ROBOT_TOKEN: ${ROBOT_TOKEN:-}
       # Any OpenAI-compatible server: Open WebUI (http://host:3000/api),
       # Ollama (http://host:11434/v1), vLLM / llama.cpp (http://host:8000/v1) ...
       LLM_BASE_URL: ${LLM_BASE_URL:-}
