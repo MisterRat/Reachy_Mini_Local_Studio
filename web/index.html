@@ -11,7 +11,7 @@
 <div id="login" class="overlay hidden">
   <form id="login-form" class="card">
     <h2>Reachy Mini Local Studio</h2>
-    <p>Enter the access token.</p>
+    <p>Enter the Studio access token (Settings → Remote access on the computer running Studio).</p>
     <input id="login-token" type="password" autocomplete="current-password" placeholder="Token" required>
     <button type="submit">Sign in</button>
     <p id="login-error" class="error"></p>
@@ -20,23 +20,38 @@
 
 <header>
   <h1>Reachy Mini Local Studio</h1>
-  <span id="robot-status" class="pill">Not connected</span>
+  <nav role="tablist">
+    <button role="tab" data-tab="control" aria-selected="true">Robot</button>
+    <button role="tab" data-tab="robots">Robots</button>
+    <button role="tab" data-tab="settings">Settings</button>
+  </nav>
   <div class="spacer"></div>
-  <input id="robot-host" type="text" placeholder="robot IP or hostname" title="Robot address">
-  <button id="connect">Connect</button>
-  <button id="disconnect" class="secondary">Disconnect</button>
-  <button id="settings-open" class="secondary" title="Settings">Settings</button>
+  <select id="robot-select" title="Robot to control"></select>
+  <span id="robot-status" class="pill">Not connected</span>
+  <span id="update-pill" class="pill ok hidden" role="button"></span>
+  <button id="logout" class="secondary hidden">Sign out</button>
 </header>
 
-<main>
+<!-- ============================================================ Robot (dashboard + chat) -->
+<main id="tab-control" class="tab control">
   <section class="robot">
+    <div id="no-robot" class="empty hidden">
+      <p>No robot yet. Go to <a href="#" data-goto="robots">Robots</a> to find yours on the network.</p>
+    </div>
     <video id="video" autoplay playsinline muted></video>
     <div class="row">
+      <button id="connect" class="secondary">Reconnect</button>
       <button id="wake" class="secondary">Wake up</button>
       <button id="sleep" class="secondary">Sleep</button>
       <button id="center" class="secondary">Center</button>
       <button id="stop" class="secondary">Stop</button>
     </div>
+    <dl id="dash" class="dash">
+      <dt>Daemon</dt><dd id="dash-state">–</dd>
+      <dt>Version</dt><dd id="dash-version">–</dd>
+      <dt>Address</dt><dd id="dash-host">–</dd>
+    </dl>
+    <label class="volume">Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
     <details>
       <summary>Manual control</summary>
       <label>Head roll <input data-axis="roll" type="range" min="-30" max="30" value="0"></label>
@@ -67,21 +82,166 @@
   </section>
 </main>
 
-<dialog id="settings">
-  <form method="dialog" class="card">
-    <h2>Settings</h2>
-    <label class="stack">Personality / system prompt
-      <textarea id="system-prompt" rows="8"></textarea>
-    </label>
-    <p class="hint">Saved in this browser. Leave empty for the default.</p>
+<!-- ============================================================ Robots -->
+<main id="tab-robots" class="tab page hidden">
+  <section>
     <div class="row">
-      <button id="settings-save" value="save">Save</button>
-      <button value="cancel" class="secondary">Cancel</button>
+      <h2>Your robots</h2>
       <div class="spacer"></div>
-      <button id="logout" type="button" class="secondary">Sign out</button>
+      <button id="discover">Find robots on the network</button>
+      <button id="add-manual" class="secondary">Add by address</button>
+    </div>
+    <p id="discover-note" class="hint"></p>
+    <div id="found" class="list"></div>
+    <div id="robot-list" class="list"></div>
+  </section>
+
+  <section id="robot-detail" class="hidden">
+    <div class="row">
+      <h2 id="rd-title"></h2>
+      <div class="spacer"></div>
+      <button id="rd-select" class="secondary">Control this robot</button>
+      <button id="rd-remove" class="secondary danger">Remove</button>
+    </div>
+    <div class="grid2">
+      <label class="stack">Name <input id="rd-name" type="text"></label>
+      <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
+      <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
+      <label class="stack">Video/audio port <input id="rd-sig-port" type="number" min="1" max="65535"></label>
+    </div>
+    <div class="row"><button id="rd-save">Save</button><span id="rd-status" class="hint"></span></div>
+
+    <h3>Access token</h3>
+    <p class="hint">With the local-first daemon, other computers need this token to use the robot. Studio keeps it for you.</p>
+    <div class="row secret">
+      <input id="rd-token" type="password" readonly placeholder="no token saved">
+      <button id="rd-token-show" class="secondary">Show</button>
+      <button id="rd-token-copy" class="secondary">Copy</button>
+      <button id="rd-token-edit" class="secondary">Paste a token…</button>
+    </div>
+
+    <h3>Robot software</h3>
+    <p class="hint">These sign in to the robot over SSH (Wireless robots: user <code>pollen</code>, password <code>root</code> unless you changed it). Every change makes a backup first and rolls back by itself if the robot doesn't come back.</p>
+    <div class="row">
+      <label>SSH user <input id="ssh-user" type="text" value="pollen" size="10"></label>
+      <label>Password <input id="ssh-pass" type="password" value="root" size="10"></label>
+    </div>
+    <div class="row">
+      <button data-daemon="status" class="secondary">Check what's installed</button>
+      <button data-daemon="fork">Install the local-first daemon</button>
+      <button data-daemon="new-token" class="secondary">New access token</button>
+      <button data-daemon="pollen" class="secondary">Go back to Pollen's daemon</button>
+    </div>
+    <div class="row">
+      <button data-daemon="backups" class="secondary">List backups</button>
+      <select id="backup-select" class="hidden"></select>
+      <button data-daemon="restore" class="secondary hidden" id="restore-btn">Roll back to this backup</button>
+      <button data-daemon="delete-backups" class="secondary">Delete old backups</button>
+    </div>
+    <div id="job" class="job hidden">
+      <div class="row"><strong id="job-title"></strong><span id="job-state" class="pill"></span></div>
+      <pre id="job-log"></pre>
+    </div>
+  </section>
+</main>
+
+<!-- ============================================================ Settings -->
+<main id="tab-settings" class="tab page hidden">
+  <form id="settings-form" autocomplete="off">
+    <section>
+      <h2>AI model</h2>
+      <p class="hint">Any OpenAI-compatible server: Open WebUI, Ollama, LM Studio, vLLM, llama.cpp… e.g. <code>http://192.168.1.20:3000/api</code> for Open WebUI.</p>
+      <div class="grid2">
+        <label class="stack">Server URL <input data-setting="llm_base_url" type="text" placeholder="http://localhost:11434/v1"></label>
+        <label class="stack">Model <input data-setting="llm_model" type="text" placeholder="llama3.2-vision"></label>
+        <label class="stack">API key <input data-secret="llm_api_key" type="password"></label>
+      </div>
+      <label class="stack">Personality / system prompt
+        <textarea data-setting="system_prompt" rows="6" placeholder="Leave empty for the built-in personality"></textarea>
+      </label>
+    </section>
+
+    <section>
+      <h2>Voice</h2>
+      <p class="hint">Leave a URL empty to use the AI model's server.</p>
+      <label><input data-setting="stt_enabled" type="checkbox"> Speech recognition (hold to talk)</label>
+      <div class="grid2">
+        <label class="stack">URL <input data-setting="stt_base_url" type="text"></label>
+        <label class="stack">Model <input data-setting="stt_model" type="text"></label>
+        <label class="stack">API key <input data-secret="stt_api_key" type="password"></label>
+      </div>
+      <label><input data-setting="tts_enabled" type="checkbox"> Speech (the robot talks)</label>
+      <div class="grid2">
+        <label class="stack">URL <input data-setting="tts_base_url" type="text"></label>
+        <label class="stack">Model <input data-setting="tts_model" type="text"></label>
+        <label class="stack">Voice <input data-setting="tts_voice" type="text"></label>
+        <label class="stack">Format
+          <select data-setting="tts_format"><option>mp3</option><option>wav</option><option>opus</option><option>aac</option><option>flac</option></select>
+        </label>
+        <label class="stack">API key <input data-secret="tts_api_key" type="password"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>MCP server</h2>
+      <p class="hint">Lets AI apps (Open WebUI, Claude, Cursor, LM Studio…) control your robots with the standard Model Context Protocol.</p>
+      <label><input data-setting="mcp_enabled" type="checkbox"> Turn on the MCP server</label>
+      <div class="grid2">
+        <label class="stack">Port <input data-setting="mcp_port" type="number" min="1" max="65535"></label>
+      </div>
+      <div id="mcp-info" class="hint"></div>
+      <h3>MCP access token</h3>
+      <p class="hint">AI apps send it as <code>Authorization: Bearer &lt;token&gt;</code>. Works on your network and over the internet.</p>
+      <div class="row secret">
+        <input id="mcp-token" type="password" readonly placeholder="created when you turn the server on">
+        <button type="button" data-secret-show="mcp-token" class="secondary">Show</button>
+        <button type="button" data-secret-copy="mcp-token" class="secondary">Copy</button>
+        <button type="button" data-secret-new="mcp_token" class="secondary">New token</button>
+      </div>
+      <details>
+        <summary>HTTPS and OAuth (optional, for internet access)</summary>
+        <p class="hint">Reaching Studio from the internet is up to you: a tunnel (Cloudflare Tunnel, Tailscale Funnel…), a reverse proxy, or your own domain.</p>
+        <label class="stack">Serve HTTPS with my certificate: certificate file (PEM) <input data-setting="mcp_tls_cert" type="text" placeholder="C:\certs\fullchain.pem"></label>
+        <label class="stack">Private key file (PEM) <input data-setting="mcp_tls_key" type="text" placeholder="C:\certs\privkey.pem"></label>
+        <label><input data-setting="mcp_oauth" type="checkbox"> Also allow OAuth sign-in (for AI apps that can't send a token)</label>
+        <label class="stack">Public address of this MCP server <input data-setting="mcp_public_url" type="text" placeholder="https://reachy.example.com"></label>
+        <p class="hint">OAuth apps show a page asking for the MCP access token once, then stay signed in. A new MCP token signs them all out.</p>
+        <div id="oauth-info" class="hint"></div>
+        <button type="button" id="oauth-signout" class="secondary">Sign out all AI apps</button>
+      </details>
+    </section>
+
+    <section>
+      <h2>Remote access</h2>
+      <label><input data-setting="ui_remote_access" type="checkbox"> Let phones and other computers open Studio</label>
+      <div class="grid2">
+        <label class="stack">Port <input data-setting="ui_port" type="number" min="1" max="65535"></label>
+      </div>
+      <div id="remote-info" class="hint"></div>
+      <div class="row secret">
+        <input id="ui-token" type="password" readonly placeholder="created when you turn remote access on">
+        <button type="button" data-secret-show="ui-token" class="secondary">Show</button>
+        <button type="button" data-secret-copy="ui-token" class="secondary">Copy</button>
+        <button type="button" data-secret-new="ui_token" class="secondary">New token</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>App</h2>
+      <label><input data-setting="close_to_tray" type="checkbox"> Closing the window keeps Studio running in the tray</label>
+      <label><input data-setting="start_minimized" type="checkbox"> Start minimized to the tray</label>
+      <label><input data-setting="start_with_os" type="checkbox"> Start when I sign in to the computer</label>
+      <label><input data-setting="check_updates" type="checkbox"> Check GitHub for new versions</label>
+      <div class="row"><button type="button" id="check-update" class="secondary">Check now</button><span id="update-info" class="hint"></span></div>
+      <p id="app-info" class="hint"></p>
+    </section>
+
+    <div class="savebar">
+      <span id="settings-status" class="hint"></span>
+      <button type="submit" id="settings-save">Save</button>
     </div>
   </form>
-</dialog>
+</main>
 
 <script src="./assets/app.js"></script>
 </body>

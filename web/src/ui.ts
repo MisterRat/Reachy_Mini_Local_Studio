@@ -1,0 +1,83 @@
+/** Small DOM helpers shared by the tabs. */
+
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export function h<K extends keyof HTMLElementTagNameMap>(
+    tag: K, props: Partial<HTMLElementTagNameMap[K]> & { dataset?: Record<string, string> } = {},
+    ...children: Array<Node | string>
+): HTMLElementTagNameMap[K] {
+    const { dataset, ...rest } = props;
+    const el = Object.assign(document.createElement(tag), rest);
+    if (dataset) Object.assign(el.dataset, dataset);
+    el.append(...children);
+    return el;
+}
+
+export function show(el: HTMLElement, visible: boolean) {
+    el.classList.toggle('hidden', !visible);
+}
+
+export async function copy(text: string, button?: HTMLElement) {
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        // Older WebViews / plain http from another device: fall back to a hidden textarea.
+        const ta = h('textarea', { value: text });
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.append(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+    }
+    if (button) {
+        const old = button.textContent;
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = old; }, 1200);
+    }
+}
+
+/** Tell the other tabs the robot list / selected robot changed. */
+export const ROBOTS_CHANGED = 'studio:robots-changed';
+export const SETTINGS_CHANGED = 'studio:settings-changed';
+export const emit = (name: string) => window.dispatchEvent(new Event(name));
+export const on = (name: string, fn: () => void) => window.addEventListener(name, fn);
+
+export function errText(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
+export function showTab(name: string) {
+    document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) =>
+        t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    document.querySelectorAll<HTMLElement>('.tab').forEach((t) => show(t, t.id === `tab-${name}`));
+    window.dispatchEvent(new CustomEvent('studio:tab', { detail: name }));
+}
+
+/**
+ * In-page replacements for prompt()/confirm()/alert(): not every desktop
+ * WebView (macOS WKWebView, some Linux ones) implements the native dialogs.
+ */
+function modal(message: string, opts: { input?: boolean; cancel?: boolean; ok?: string }): Promise<string | null> {
+    return new Promise((resolve) => {
+        const dlg = h('dialog', { className: 'modal' });
+        const input = h('input', { type: 'text', autocomplete: 'off' });
+        const ok = h('button', { type: 'submit' }, opts.ok ?? 'OK');
+        const cancel = h('button', { type: 'button', className: 'secondary' }, 'Cancel');
+        const form = h('form', { method: 'dialog', className: 'card' },
+            h('p', { className: 'pre' }, message), ...(opts.input ? [input] : []),
+            h('div', { className: 'row' }, ok, ...(opts.cancel ? [cancel] : [])));
+        dlg.append(form);
+        document.body.append(dlg);
+        let result: string | null = null;
+        form.onsubmit = () => { result = opts.input ? input.value : 'ok'; };
+        cancel.onclick = () => dlg.close();
+        dlg.onclose = () => { dlg.remove(); resolve(result); };
+        dlg.showModal();
+        (opts.input ? input : ok).focus();
+    });
+}
+
+export const ask = (message: string) => modal(message, { input: true, cancel: true });
+export const confirmBox = async (message: string, ok = 'OK') => (await modal(message, { cancel: true, ok })) !== null;
+export const alertBox = async (message: string) => { await modal(message, {}); };

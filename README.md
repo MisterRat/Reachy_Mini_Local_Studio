@@ -1,99 +1,141 @@
 # Reachy Mini Local Studio
 
-Talk to your Reachy Mini with a language model you host yourself, from a web
-page, with **no cloud, no accounts and no telemetry**.
+One desktop app for your Reachy Mini, with **no cloud, no accounts and no telemetry**.
+Windows, macOS and Linux, all built from this one code base by GitHub Actions.
 
-- Live camera view, chat, and push-to-talk through the **robot's own microphone**
-- Replies are spoken through the **robot's speaker**
-- The model controls the robot with tools: move head, antennas and body, take a
-  picture with the camera and look at it, wake up / sleep, play recorded emotions
-- Works with any **OpenAI-compatible** server: Open WebUI, Ollama, vLLM,
-  llama.cpp, LocalAI, speaches, Kokoro-FastAPI …
-- Token sign-in; API keys stay on the server
-- One Docker container, built and published by GitHub Actions
+- **Finds your robots** on the network, and keeps a list if you have several
+- **Robot page**: live camera, status, volume, wake/sleep, manual control
+- **Chat with the robot** through any OpenAI-compatible AI you host (Open WebUI,
+  Ollama, LM Studio, vLLM, llama.cpp…). Hold to talk through the robot's microphone;
+  replies come out of its speaker. The AI moves the head, antennas and body,
+  looks through the camera and plays emotions.
+- **Swaps the robot's software** between Pollen's daemon and the local-first fork
+  ([MisterRat/reachy_mini](https://github.com/MisterRat/reachy_mini)), with a
+  backup first and automatic rollback
+- **Access tokens**: creates the robot's token, lets you copy it or make a new one
+- **MCP server** so other AI apps can control the robot (standard Model Context Protocol)
+- Optional: stays in the tray, starts with the computer, checks GitHub for updates,
+  lets your phone open Studio. Every option is off until you turn it on.
 
-It uses the local mode of the JavaScript SDK from the
-[MisterRat/reachy_mini](https://github.com/MisterRat/reachy_mini) fork: the
-browser connects **directly to the robot** over WebRTC on your network
-(`ws://<robot>:8443`), without Hugging Face's relay.
+## Install
 
-```
- browser ──WebRTC (camera, mic, speaker, motion)──► robot / simulator :8443
-    │
-    └──► Studio container :8080 ──► LLM / speech-to-text / text-to-speech (OpenAI-compatible)
-                                 └─► robot REST API :8000 (emotion list)
-```
+Download the file for your computer from the latest
+[release](https://github.com/MisterRat/Reachy_Mini_Local_Studio/releases):
 
-## Run it (Portainer or docker compose)
-
-Image: `ghcr.io/misterrat/reachy_mini_local_studio:latest`. Deploy `docker-compose.yml`
-as a stack and set:
-
-| variable | example | meaning |
+| | file | first start |
 |---|---|---|
-| `APP_TOKEN` | *(secret)* | password for the web page — set it |
-| `ROBOT_HOST` | `192.168.1.50` | robot or simulator address. Your **browser** connects to it directly, so use an address the browser can reach |
-| `LLM_BASE_URL` | see below | OpenAI-compatible base URL |
-| `LLM_API_KEY` | *(secret)* | key for that server (if it needs one) |
-| `LLM_MODEL` | `qwen2.5-vl:7b` | default model (users can pick another in the page) |
-| `STT_BASE_URL`, `STT_API_KEY`, `STT_MODEL` | | speech-to-text; empty = same server as the LLM. Default model `whisper-1` |
-| `TTS_BASE_URL`, `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE` | | text-to-speech; empty = same server as the LLM. Defaults `tts-1` / `alloy` |
-| `STUDIO_PORT` | `8080` | port published on the host |
+| Windows 10/11 | `ReachyMiniLocalStudio-windows-x64.exe` | SmartScreen may warn about an unknown app: *More info → Run anyway* |
+| macOS (Apple silicon) | `ReachyMiniLocalStudio-macos-arm64.zip` | unzip, then right-click the app → *Open* (it isn't signed by Apple) |
+| Linux x64 | `ReachyMiniLocalStudio-linux-x64.tar.gz` | `tar xzf …` then `./reachy-mini-local-studio`; opens in your browser |
 
-Optional: `SYSTEM_PROMPT` (default personality), `STT_ENABLED=false`,
-`TTS_ENABLED=false`, `TTS_FORMAT` (default `mp3`), `REQUEST_TIMEOUT` (seconds,
-default 120), `ROBOT_API_PORT` (8000), `ROBOT_SIGNALING_PORT` (8443).
-
-### Base URLs for common servers
-
-| server | `LLM_BASE_URL` | speech |
-|---|---|---|
-| Open WebUI | `http://<host>:3000/api` (API key from Settings → Account) | `STT_BASE_URL` / `TTS_BASE_URL` = `http://<host>:3000/api/v1` |
-| Ollama | `http://<host>:11434/v1` | needs a separate speech server |
-| vLLM / llama.cpp server / LocalAI | `http://<host>:<port>/v1` | LocalAI serves speech too |
-| speaches (Whisper + Kokoro/Piper) | — | `http://<host>:8000/v1` |
-| Kokoro-FastAPI | — | `TTS_BASE_URL=http://<host>:8880/v1`, `TTS_MODEL=kokoro`, `TTS_VOICE=af_heart` |
-
-Pick a model that supports **tool calling**; for the camera, one that also
-accepts **images** (for example Qwen2.5-VL, Llama 3.2 Vision, Gemma 3).
+Nothing is installed system-wide. Settings live in `%APPDATA%\ReachyMiniLocalStudio`
+(Windows), `~/Library/Application Support/ReachyMiniLocalStudio` (macOS) or
+`~/.config/reachy-mini-local-studio` (Linux). Keys and tokens go in the system
+keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there is one.
 
 ## Using it
 
-Open `http://<docker-host>:8080`, enter the token, and the page connects to the
-robot. Type, or hold **Hold to talk** (or the space bar) and speak to the robot.
-*Send camera with each message* lets the model always see the room; otherwise it
-takes a picture when it decides to (`look`). *Settings* edits the personality.
+1. **Robots → Find robots on the network**, then **Add**. If it isn't found, use
+   **Add by address** with its IP.
+2. **Settings → AI model**: the address of your AI server and a model. Pick a model
+   that supports **tool calling**; for the camera, one that also takes **images**
+   (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3…).
+3. **Robot** tab: type, or hold **Hold to talk** (or the space bar).
 
-Recorded emotions are offered to the model when the robot has the
-`pollen-robotics/reachy-mini-emotions-library` dataset cached (Reachy Mini
-Wireless ships with it).
+| AI server | Server URL | voice |
+|---|---|---|
+| Open WebUI | `http://<host>:3000/api` (key: Settings → Account) | voice URLs `http://<host>:3000/api/v1` |
+| Ollama | `http://<host>:11434/v1` | needs a separate speech server |
+| LM Studio | `http://<host>:1234/v1` | needs a separate speech server |
+| vLLM / llama.cpp / LocalAI | `http://<host>:<port>/v1` | LocalAI does speech too |
+| speaches (Whisper + Kokoro/Piper) | — | `http://<host>:8000/v1` |
+| Kokoro-FastAPI | — | speech URL `http://<host>:8880/v1`, model `kokoro`, voice `af_heart` |
 
-## Robot side
+## Robot software (daemon swap)
 
-Use a daemon from the fork with offline mode (the default there), or any recent
-upstream daemon: the local WebRTC signalling server on port 8443 is built in.
-No Hugging Face token is needed on the robot.
+On the **Robots** tab, Studio signs in to a Reachy Mini Wireless over SSH (Pollen's
+defaults `pollen` / `root` are filled in) and can:
+
+- **Install the local-first daemon**: the fork, with offline mode on and an
+  **access token** that other devices need. Apps running on the robot itself don't.
+- **New access token** without changing anything else (the old one stops working)
+- **Go back to Pollen's daemon**, **Roll back** to any backup, **Delete old backups**
+
+Every change: checks it's a Reachy Mini and has space and internet, **backs up**
+`/venvs/mini_daemon` to `~/daemon-swap/` on the robot, installs the same way the
+robot's updater does, restarts, **verifies** (for the fork: requests without the
+token are refused), and **restores the backup by itself** if anything fails. The
+factory recovery partition is never touched. With the fork installed, the robot's own
+*Update* button is blocked (it would silently put Pollen's daemon back): switch with
+Studio instead. The token is written over SFTP to `~/.config/reachy_mini/access_token`,
+never on a command line or in a log.
+
+Command line (same code): `python -m reachy_studio.daemon_swap --help`.
+
+## MCP server
+
+**Settings → MCP server** turns it on (port 8346 by default). Studio shows the address,
+for example `http://192.168.1.20:8346/mcp` (transport: Streamable HTTP).
+
+**Sign-in: the MCP access token.** AI apps send it as `Authorization: Bearer <token>`.
+Copy it from Settings and paste it where the app asks for an API key or headers. This
+works on your network and over the internet. *New token* replaces it.
+
+Tools: `list_robots`, `robot_status`, `get_pose`, `wake_up`, `go_to_sleep`,
+`move_head`, `move_antennas`, `turn_body`, `list_emotions`, `play_emotion`,
+`stop_moves`, `get_volume`, `set_volume`, `speak`. Each takes an optional `robot`
+(name or address) when you have several.
+
+### From the internet (optional)
+
+Getting traffic from the internet to Studio is up to you: a tunnel
+(Cloudflare Tunnel, Tailscale Funnel, ngrok…), a reverse proxy, or your own domain
+with a port forward. Those usually provide HTTPS. If you'd rather have Studio
+serve HTTPS itself, give it your certificate and key (PEM files) under
+*HTTPS and OAuth*.
+
+**OAuth** (off by default) is only for AI apps that can't send a token and only take
+a URL (some hosted assistants' "custom connector"). Tick *Also allow OAuth sign-in*
+and enter the public `https://` address. Those apps then open a Studio page asking
+for the MCP access token once, and stay signed in. The bearer token keeps
+working either way. Studio implements the MCP authorization spec: protected resource
+metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client
+registration (RFC 7591), PKCE, refresh-token rotation. *New token* or *Sign out all AI
+apps* signs them all out.
+
+## Remote access
+
+**Settings → Remote access** lets a phone or another computer open Studio at
+`http://<this-computer>:8765/`, signed in with the Studio token shown there. Off by
+default: then only this computer can open it.
 
 ## Development
 
 ```bash
-# next to a checkout of the fork:  ../reachy_mini
+# with the fork checked out next to this repo: ../reachy_mini
 (cd ../reachy_mini/ts && npm ci)
-(cd web && npm ci && npm run build)          # -> web/dist
+(cd web && npm ci && npm run build)           # -> web/dist
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/pytest -q                           # server tests against fake services
-python tests/fake_services.py &               # fake OpenAI-compatible server on :9100
-APP_TOKEN=dev LLM_BASE_URL=http://127.0.0.1:9100/v1 ROBOT_HOST=<robot> .venv/bin/python -m server.app
+.venv/bin/pytest -q                            # against fake robot / AI services
+.venv/bin/python -m reachy_studio --browser    # run it
+python tests/fake_services.py                  # fake OpenAI-compatible server on :9100
 ```
+
+Build a package for the current OS:
+`python packaging/make_icons.py && pyinstaller packaging/studio.spec`.
+`--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).
 
 | path | what |
 |---|---|
-| `server/app.py` | FastAPI backend: auth, LLM/speech relay, robot REST relay, serves the UI |
-| `web/src/main.ts` | page wiring |
-| `web/src/agent.ts` | conversation loop with tool calls |
-| `web/src/tools.ts` | robot tools the model can call |
-| `web/src/voice.ts` | robot mic → speech-to-text, text-to-speech → robot speaker |
+| `reachy_studio/desktop.py` | window, tray, single instance, starts the servers |
+| `reachy_studio/server.py` | the app's local API and the web UI |
+| `reachy_studio/mcp_server.py`, `mcp_auth.py` | MCP server, bearer and OAuth sign-in |
+| `reachy_studio/daemon_swap.py` | SSH daemon swap with backup and rollback |
+| `reachy_studio/discovery.py` | mDNS + subnet scan |
+| `web/src/` | UI: `main.ts` robot page and chat, `robots.ts`, `settings.ts`, `agent.ts`, `tools.ts`, `voice.ts` |
+| `packaging/` | PyInstaller spec and icons |
+| `tests/fake_robot/setup_fake_robot.sh` | fake robot over SSH for testing the daemon swap |
 
 ## License
 
-Apache-2.0
+Apache-2.0. See `NOTICE`.
