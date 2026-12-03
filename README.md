@@ -77,6 +77,8 @@ Command line (same code): `python -m reachy_studio.daemon_swap --help`.
 
 ## Use your robots from anywhere
 
+![How Studio, AI apps and the robot connect: on your home network, through your own Cloudflare relay, or through Hugging Face's relay](docs/connectivity.svg)
+
 Off by default: then nothing goes to the internet. **Settings → Use your robots from
 anywhere** offers:
 
