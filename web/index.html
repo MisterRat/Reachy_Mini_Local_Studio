@@ -264,7 +264,7 @@
           <p class="hint">Prefer doing it by hand? Follow <a href="https://github.com/MisterRat/Reachy_Mini_Local_Studio/blob/main/docs/remote-access-cloudflare.md" target="_blank" rel="noopener">the manual guide</a> (uses Cloudflare's <code>wrangler</code> tool).</p>
         </details>
         <h3>MCP on your relay</h3>
-        <p class="hint">AI apps anywhere (including hosted ones) can control your robots at <code id="relay-mcp-url">&lt;relay&gt;/mcp</code> with this token, even when this computer is off.</p>
+        <p class="hint">AI apps anywhere can control your robots at <code id="relay-mcp-url">&lt;relay&gt;/mcp</code> with this token (<code>Authorization: Bearer</code>), even when this computer is off. Apps that only accept OAuth sign-in can't use it yet.</p>
         <div class="row secret">
           <input id="relay-mcp-token" type="password" readonly placeholder="created when you set up the relay">
           <button type="button" data-secret-show="relay-mcp-token" class="secondary">Show</button>

@@ -15,7 +15,7 @@ What it gives you:
 |---|---|
 | Video, voice, moves | live, from anywhere (through Cloudflare's TURN service when a direct connection isn't possible) |
 | Robot commands | volume, emotions, status… through the robot's *command link* |
-| MCP server | `https://<your relay>/mcp` — AI apps anywhere can control the robot, even with your computer off |
+| MCP server | `https://<your relay>/mcp` — AI apps anywhere can control the robot with a token, even with your computer off |
 
 ## What it costs
 
@@ -109,7 +109,9 @@ share one.
 
 AI apps connect to `https://<your relay>/mcp` (Streamable HTTP) with the
 header `Authorization: Bearer <MCP token>` (Studio: *Settings → MCP on your
-relay → Copy*). The tools are the same as Studio's own MCP server. For the
+relay → Copy*). The tools are the same as Studio's own MCP server. Apps that
+only accept OAuth sign-in (no way to set a header) can't use the relay's MCP
+yet; Studio's own MCP server has OAuth for those. For the
 `speak` tool, tick *Let the relay's MCP make the robot speak* when setting up
 (or set `TTS_URL`, `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE` secrets): the
 text-to-speech server must be reachable from the internet.
