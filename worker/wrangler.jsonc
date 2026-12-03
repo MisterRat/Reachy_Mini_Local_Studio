@@ -1,0 +1,20 @@
+// Reachy Mini relay. Deploy: `npx wrangler deploy`, then set the secrets:
+//   npx wrangler secret put RELAY_KEY      (required)
+//   npx wrangler secret put MCP_TOKEN      (to use the MCP server)
+//   npx wrangler secret put ROBOT_TOKEN    (the robot's access token, for MCP)
+//   npx wrangler secret put TURN_KEY_ID / TURN_KEY_API_TOKEN   (video relay; optional)
+// Full guide: docs/remote-access-cloudflare.md
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reachy-mini-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "Hub" }]
+  },
+  // SQLite-backed Durable Objects are the kind available on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "observability": { "enabled": true },
+  // No usage telemetry from wrangler itself.
+  "send_metrics": false
+}

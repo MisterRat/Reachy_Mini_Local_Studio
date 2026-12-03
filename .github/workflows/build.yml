@@ -50,9 +50,33 @@ jobs:
           name: web-dist
           path: web/dist
 
+  worker:
+    name: Relay Worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests (the Worker runs locally in workerd, like on Cloudflare)
+        run: npm test
+      - name: Build the bundle Studio deploys
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-worker
+          path: worker/dist/index.js
+
   build:
     name: ${{ matrix.name }}
-    needs: web
+    needs: [web, worker]
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +93,10 @@ jobs:
         with:
           name: web-dist
           path: web/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-worker
+          path: worker/dist
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

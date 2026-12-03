@@ -11,8 +11,11 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 ROOT = Path(SPECPATH).parent
 ICONS = ROOT / "packaging" / "build"
 WEB = ROOT / "web" / "dist"
+RELAY_WORKER = ROOT / "worker" / "dist" / "index.js"
 if not (WEB / "index.html").exists():
     raise SystemExit("web/dist is missing: build the web UI first (cd web && npm run build)")
+if not RELAY_WORKER.exists():
+    raise SystemExit("worker/dist/index.js is missing: build the relay Worker first (cd worker && npm run build)")
 
 hidden = (
     collect_submodules("uvicorn")
@@ -28,7 +31,7 @@ if sys.platform.startswith("linux"):
 a = Analysis(
     [str(ROOT / "packaging" / "launch.py")],
     pathex=[str(ROOT)],
-    datas=[(str(WEB), "web")] + collect_data_files("mcp"),
+    datas=[(str(WEB), "web"), (str(RELAY_WORKER), ".")] + collect_data_files("mcp"),
     hiddenimports=hidden,
     excludes=excludes,
     noarchive=False,
