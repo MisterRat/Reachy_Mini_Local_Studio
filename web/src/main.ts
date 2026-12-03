@@ -70,11 +70,20 @@ async function connect() {
     }
     const generation = ++connectGeneration;
     robot?.disconnect();
-    const url = localSignalingUrl(target.host, target.signalingPort);
+    const relay = target.connection === 'relay' ? target.relay : null;
+    if (target.connection === 'relay' && (!relay?.url || !relay.token)) {
+        setStatus('Not connected', 'err');
+        addMessage('error', `${target.name} is set to connect through your relay, but remote access isn't set up yet (Settings, Use your robots from anywhere).`);
+        return;
+    }
+    // On your network: straight to the robot. Through a relay: the SDK's relay
+    // mode, the same protocol for Hugging Face and your own Worker.
+    const url = relay ? relay.url! : localSignalingUrl(target.host, target.signalingPort);
     const r = new ReachyMini({
         signalingUrl: url,
         appName: 'reachy_mini_local_studio',
-        ...(target.token ? { token: target.token } : {}),
+        ...(!relay && target.token ? { token: target.token } : {}),
+        ...(relay?.mode === 'cloudflare' ? { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] } : {}),
     });
     robot = r;
     // Events from a connection that was replaced since must not touch the UI.
@@ -90,7 +99,17 @@ async function connect() {
     });
     setStatus('Connecting…', 'busy');
     try {
-        await r.autoConnect();
+        if (relay) {
+            const wanted = relay.robotName.toLowerCase();
+            await r.autoConnect({
+                token: relay.token!,
+                autoPickIfSingle: false,
+                filterBusy: false,
+                pickRobot: async (list) => list.find((x) => (x.name ?? '').toLowerCase() === wanted)?.id ?? null,
+            });
+        } else {
+            await r.autoConnect();
+        }
         if (!current()) return;
         setStatus('Connected', 'ok');
         await voice.attach(r);

@@ -1,11 +1,14 @@
 /** Settings tab: AI model, voice, MCP server, remote access, app behaviour. */
 
-import { api, type AppInfo, type Settings } from './api.js';
+import { api, type AppInfo, type Job, type Settings } from './api.js';
+import { showRelayButton } from './robots.js';
 import { $, SETTINGS_CHANGED, confirmBox, copy, emit, errText, h, show } from './ui.js';
 
 let current: Settings | null = null;
 let app: AppInfo | null = null;
-const SECRET_INPUTS: Record<string, string> = { 'mcp-token': 'mcp_token', 'ui-token': 'ui_token' };
+const SECRET_INPUTS: Record<string, string> = {
+    'mcp-token': 'mcp_token', 'ui-token': 'ui_token', 'relay-key': 'relay_key', 'relay-mcp-token': 'relay_mcp_token',
+};
 
 const fieldsOf = () => document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-setting]');
 
@@ -27,7 +30,36 @@ function fill(s: Settings) {
         el.value = s.secretsSet[key] ? '••••••••••••••••' : '';
     }
     document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => { b.textContent = 'Show'; });
+    showRemoteMode();
+    showRelayButton(String(s.remote_mode ?? 'off'));
     status('');
+}
+
+function showRemoteMode() {
+    const mode = $<HTMLSelectElement>('remote-mode').value;
+    show($('remote-cloudflare'), mode === 'cloudflare');
+    show($('remote-hf'), mode === 'huggingface');
+    const url = (current?.relay_url as string | undefined)?.replace(/\/+$/, '');
+    $('relay-mcp-url').textContent = url ? `${url}/mcp` : '<relay address>/mcp';
+}
+
+async function pollJob(id: string, logEl: HTMLElement, stateEl: HTMLElement): Promise<Job> {
+    let since = 0;
+    for (;;) {
+        const job = await api.job(id, since);
+        since = job.next;
+        if (job.lines.length) {
+            logEl.textContent += job.lines.join('\n') + '\n';
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+        stateEl.textContent = job.state === 'running' ? 'working…' : job.state === 'done' ? 'done' : 'failed';
+        stateEl.className = `pill ${job.state === 'running' ? 'busy' : job.state === 'done' ? 'ok' : 'err'}`;
+        if (job.state !== 'running') {
+            if (job.error) logEl.textContent += `\nError: ${job.error}\n`;
+            return job;
+        }
+        await new Promise((r) => setTimeout(r, 700));
+    }
 }
 
 function collect(): Record<string, unknown> {
@@ -198,6 +230,37 @@ export function initSettings() {
         if (!(await confirmBox('Sign out every AI app that connected with OAuth? They can sign in again with the MCP token.', 'Sign out all'))) return;
         await api.oauthSignOut();
         void refreshInfo();
+    };
+    $('remote-mode').addEventListener('change', showRemoteMode);
+    $('relay-check').onclick = async () => {
+        const out = $('relay-check-result');
+        out.textContent = 'Checking…';
+        try {
+            const r = await api.remoteCheck();
+            out.textContent = `Relay OK (v${r.version}${r.turn ? ', video relay on' : ', no TURN key'}${r.mcp ? ', MCP on' : ''}).`;
+        } catch (e) { out.textContent = errText(e); }
+    };
+    $('cf-deploy').onclick = async () => {
+        const token = $<HTMLInputElement>('cf-token').value.trim();
+        if (!token) { $<HTMLInputElement>('cf-token').focus(); return; }
+        const btn = $<HTMLButtonElement>('cf-deploy');
+        btn.disabled = true;
+        show($('cf-job'), true);
+        $('cf-job-log').textContent = '';
+        try {
+            const { job } = await api.cloudflareSetup({ apiToken: token, accountId: $<HTMLInputElement>('cf-account').value.trim(),
+                                                        shareTts: $<HTMLInputElement>('cf-share-tts').checked });
+            const done = await pollJob(job, $('cf-job-log'), $('cf-job-state'));
+            if (done.state === 'done') {
+                $<HTMLInputElement>('cf-token').value = '';
+                await loadSettings();
+                emit(SETTINGS_CHANGED);
+            }
+        } catch (e) {
+            $('cf-job-log').textContent += errText(e);
+        } finally {
+            btn.disabled = false;
+        }
     };
     $('check-update').onclick = async () => {
         $('update-info').textContent = 'Checking…';

@@ -28,7 +28,11 @@ const json = (body: unknown, method = 'POST'): RequestInit => ({
 });
 
 export interface StudioConfig {
-    robot: { id: string; name: string; host: string; signalingPort: number; token: string | null } | null;
+    robot: {
+        id: string; name: string; host: string; signalingPort: number; token: string | null;
+        connection: 'local' | 'relay';
+        relay: { url: string | null; token: string | null; robotName: string; mode: string } | null;
+    } | null;
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
     tts: { enabled: boolean; voice: string };
@@ -95,12 +99,16 @@ export const api = {
     oauth: () => request<OAuthInfo>('/api/mcp/oauth'),
     oauthSignOut: () => request<{ ok: boolean }>('/api/mcp/oauth/signout-all', json({})),
     app: () => request<AppInfo>('/api/app'),
+    remoteCheck: () => request<{ ok: boolean; version: string; turn: boolean; mcp: boolean }>('/api/remote/check', json({})),
+    remoteRobots: () => request<{ robots: Array<{ name: string; busy: boolean; activeApp: string | null; commands: boolean }>; mode: string }>('/api/remote/robots'),
+    cloudflareSetup: (b: { apiToken: string; accountId: string; shareTts: boolean }) =>
+        request<{ job: string }>('/api/remote/cloudflare', json(b)),
     checkUpdate: () => request<UpdateInfo>('/api/app/check-update', json({})),
 };
 
 export interface Robot {
     id: string; name: string; host: string; apiPort: number; signalingPort: number;
-    tokenSet: boolean; active: boolean;
+    tokenSet: boolean; active: boolean; connection: 'local' | 'relay'; relayName: string;
 }
 export interface RobotStatus {
     reachable: boolean; authorized?: boolean; error?: string;

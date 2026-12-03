@@ -14,6 +14,9 @@ Windows, macOS and Linux, all built from this one code base by GitHub Actions.
   backup first and automatic rollback
 - **Access tokens**: creates the robot's token, lets you copy it or make a new one
 - **MCP server** so other AI apps can control the robot (standard Model Context Protocol)
+- **Use your robots from anywhere** (optional): through your own relay on Cloudflare's
+  free plan, set up from Studio in one step, or through Hugging Face. Nothing at home
+  is opened to the internet. The relay also has its own MCP server, always on.
 - Optional: stays in the tray, starts with the computer, checks GitHub for updates,
   lets your phone open Studio. Every option is off until you turn it on.
 
@@ -71,6 +74,22 @@ Studio instead. The token is written over SFTP to `~/.config/reachy_mini/access_
 never on a command line or in a log.
 
 Command line (same code): `python -m reachy_studio.daemon_swap --help`.
+
+## Use your robots from anywhere
+
+Off by default: then nothing goes to the internet. **Settings → Use your robots from
+anywhere** offers:
+
+- **My own relay on Cloudflare**: a small relay (the `worker/` folder) that Studio
+  puts on *your* Cloudflare account, on the free plan. Video, voice, moves, robot
+  commands, and an MCP server at `https://<your relay>/mcp`. Guide:
+  [docs/remote-access-cloudflare.md](docs/remote-access-cloudflare.md).
+- **Hugging Face**: Pollen's relay, with a Hugging Face account. Video, voice and moves.
+  Guide: [docs/remote-access-huggingface.md](docs/remote-access-huggingface.md).
+
+Both use the same protocol, so the robot's daemon and the browser SDK work with
+either. The robot and Studio only make outgoing connections, and the robot's
+access token is still required for every command.
 
 ## MCP server
 
@@ -132,6 +151,8 @@ Build a package for the current OS:
 | `reachy_studio/mcp_server.py`, `mcp_auth.py` | MCP server, bearer and OAuth sign-in |
 | `reachy_studio/daemon_swap.py` | SSH daemon swap with backup and rollback |
 | `reachy_studio/discovery.py` | mDNS + subnet scan |
+| `reachy_studio/cloudflare.py` | sets up your relay Worker on Cloudflare |
+| `worker/` | the relay: Hugging Face-compatible signalling, TURN, robot command link, MCP (TypeScript, `npm test`) |
 | `web/src/` | UI: `main.ts` robot page and chat, `robots.ts`, `settings.ts`, `agent.ts`, `tools.ts`, `voice.ts` |
 | `packaging/` | PyInstaller spec and icons |
 | `tests/fake_robot/setup_fake_robot.sh` | fake robot over SSH for testing the daemon swap |
