@@ -236,8 +236,9 @@
       <div id="remote-cloudflare" class="hidden">
         <div class="grid2">
           <label class="stack">Relay address <input data-setting="relay_url" type="text" placeholder="https://reachy-mini-relay.you.workers.dev"></label>
-          <label class="stack">Relay key <input data-secret="relay_key" type="password"></label>
+          <label class="stack">Relay key (paste one to replace it) <input data-secret="relay_key" type="password"></label>
         </div>
+        <p class="hint">Your relay key, to copy to your other computers:</p>
         <div class="row secret">
           <input id="relay-key" type="password" readonly placeholder="created when you set up the relay">
           <button type="button" data-secret-show="relay-key" class="secondary">Show</button>
