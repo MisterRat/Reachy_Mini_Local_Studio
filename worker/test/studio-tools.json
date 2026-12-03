@@ -1,0 +1,135 @@
+[
+  {
+    "name": "list_robots",
+    "params": [],
+    "required": [],
+    "readOnly": true
+  },
+  {
+    "name": "robot_status",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": true
+  },
+  {
+    "name": "get_pose",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": true
+  },
+  {
+    "name": "wake_up",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": false
+  },
+  {
+    "name": "go_to_sleep",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": false
+  },
+  {
+    "name": "move_head",
+    "params": [
+      "duration",
+      "pitch",
+      "robot",
+      "roll",
+      "yaw"
+    ],
+    "required": [],
+    "readOnly": false
+  },
+  {
+    "name": "move_antennas",
+    "params": [
+      "duration",
+      "left",
+      "right",
+      "robot"
+    ],
+    "required": [
+      "left",
+      "right"
+    ],
+    "readOnly": false
+  },
+  {
+    "name": "turn_body",
+    "params": [
+      "duration",
+      "robot",
+      "yaw"
+    ],
+    "required": [
+      "yaw"
+    ],
+    "readOnly": false
+  },
+  {
+    "name": "list_emotions",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": true
+  },
+  {
+    "name": "play_emotion",
+    "params": [
+      "name",
+      "robot"
+    ],
+    "required": [
+      "name"
+    ],
+    "readOnly": false
+  },
+  {
+    "name": "stop_moves",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": false
+  },
+  {
+    "name": "get_volume",
+    "params": [
+      "robot"
+    ],
+    "required": [],
+    "readOnly": true
+  },
+  {
+    "name": "set_volume",
+    "params": [
+      "robot",
+      "volume"
+    ],
+    "required": [
+      "volume"
+    ],
+    "readOnly": false
+  },
+  {
+    "name": "speak",
+    "params": [
+      "robot",
+      "text"
+    ],
+    "required": [
+      "text"
+    ],
+    "readOnly": false
+  }
+]

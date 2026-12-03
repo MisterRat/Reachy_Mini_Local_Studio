@@ -134,6 +134,11 @@ class RobotEntry:
     host: str
     api_port: int = 8000
     signaling_port: int = 8443
+    #: How Studio reaches it: "local" (its address on your network) or "relay"
+    #: (through the remote access relay, from anywhere).
+    connection: str = "local"
+    #: The robot's name on the relay (its daemon's robot name); empty = "reachy_mini".
+    relay_name: str = ""
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -179,6 +184,17 @@ class Settings:
     mcp_tls_cert: str = ""
     mcp_tls_key: str = ""
 
+    # Remote access: reach robots from anywhere through a relay.
+    #: "off", "huggingface" (Pollen's relay, Hugging Face login) or "cloudflare"
+    #: (your own relay Worker). Keys live in the secret store.
+    remote_mode: str = "off"
+    #: Your relay's address, e.g. https://reachy-mini-relay.you.workers.dev
+    relay_url: str = ""
+    #: Random id of this Studio install on the relay (each device needs its own).
+    device_id: str = ""
+    #: Your relay has a TURN key (set when Studio deployed it).
+    relay_turn: bool = False
+
     # Desktop behaviour
     close_to_tray: bool = True
     start_minimized: bool = False
@@ -202,7 +218,11 @@ class Settings:
         return cls(**values)
 
 
-SECRET_KEYS = ("llm_api_key", "stt_api_key", "tts_api_key", "mcp_token", "ui_token")
+SECRET_KEYS = ("llm_api_key", "stt_api_key", "tts_api_key", "mcp_token", "ui_token",
+               # Remote access: your relay's key, your Hugging Face token, the relay's MCP token.
+               "relay_key", "hf_token", "relay_mcp_token")
+
+HF_RELAY_URL = "https://pollen-robotics-reachy-mini-central.hf.space"
 
 
 class Config:
@@ -286,9 +306,11 @@ class Config:
             entry = self.settings.robot(robot_id)
             if entry is None:
                 raise KeyError(robot_id)
-            for k in ("name", "host"):
+            for k in ("name", "host", "relay_name"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, str(changes[k]).strip())
+            if changes.get("connection") in ("local", "relay"):
+                entry.connection = changes["connection"]
             for k in ("api_port", "signaling_port"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, int(changes[k]))
@@ -304,6 +326,42 @@ class Config:
                 self.settings.active_robot = self.settings.robots[0].id if self.settings.robots else None
         self.secrets.delete(f"robot:{robot_id}")
         self.save()
+
+    # ---------------------------------------------------------- remote access
+
+    def relay_base(self) -> str | None:
+        """The relay's address for the current remote access mode (None: off / not set up)."""
+        mode = self.settings.remote_mode
+        if mode == "huggingface":
+            return HF_RELAY_URL
+        if mode == "cloudflare" and self.settings.relay_url:
+            return self.settings.relay_url.rstrip("/")
+        return None
+
+    def _device_id(self) -> str:
+        if not self.settings.device_id:
+            with self._lock:
+                self.settings.device_id = uuid.uuid4().hex[:12]
+            self.save()
+        return self.settings.device_id
+
+    def relay_token(self, device: str | None = None) -> str | None:
+        """Bearer token for the relay: the Hugging Face token, or ``<relay key>.<device>``.
+
+        Like Hugging Face's relay, ours keeps one peer per token, so every device
+        (this Studio, each robot) signs in with its own suffix.
+        """
+        mode = self.settings.remote_mode
+        if mode == "huggingface":
+            return self.secrets.get("hf_token")
+        key = self.secrets.get("relay_key")
+        if mode != "cloudflare" or not key:
+            return None
+        return f"{key}.{device or 'studio-' + self._device_id()}"
+
+    def robot_relay_token(self, robot_id: str) -> str | None:
+        key = self.secrets.get("relay_key")
+        return f"{key}.robot-{robot_id}" if key else None
 
     def ensure_token(self, key: str) -> str:
         """Return the secret *key*, creating a random one if missing (MCP / UI tokens)."""

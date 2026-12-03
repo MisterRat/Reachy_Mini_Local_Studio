@@ -1,0 +1,304 @@
+"""Remote access: relay settings, robots through the relay, Cloudflare setup, SSH step."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from conftest import free_port, serve
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from reachy_studio import cloudflare, daemon_swap
+from reachy_studio.config import HF_RELAY_URL
+
+RELAY_KEY = "relay-key"
+
+
+def fake_relay() -> tuple[FastAPI, list]:
+    """Stands in for the relay Worker: checks the relay key, passes robot requests on."""
+    app = FastAPI()
+    seen: list = []
+
+    def ok(request: Request) -> bool:
+        auth = request.headers.get("authorization", "")
+        return auth == f"Bearer {RELAY_KEY}" or auth.startswith(f"Bearer {RELAY_KEY}.")
+
+    @app.get("/health")
+    async def health():
+        return {"ok": True, "app": "reachy-mini-relay", "version": "0.1.0", "relay": True, "mcp": True, "turn": True}
+
+    @app.get("/api/robot-status")
+    async def status(request: Request):
+        if not ok(request):
+            return JSONResponse({"detail": "Invalid token"}, 401)
+        return {"robots": [{"peerId": "p1", "robotName": "desk_bot", "busy": False, "activeApp": None,
+                            "meta": {"name": "desk_bot"}}]}
+
+    @app.get("/api/robots")
+    async def robots(request: Request):
+        return {"robots": [{"name": "desk_bot", "since": "now"}]}
+
+    @app.api_route("/robots/{name}/api/{path:path}", methods=["GET", "POST"])
+    async def forward(name: str, path: str, request: Request):
+        seen.append({"name": name, "path": path, "headers": dict(request.headers), "body": await request.body()})
+        if not ok(request):
+            return JSONResponse({"detail": "Invalid token"}, 401)
+        if name != "desk_bot":
+            return JSONResponse({"detail": f"Robot {name} is not connected to the relay"}, 502)
+        if request.headers.get("x-reachy-token") != "robot-tok":
+            return JSONResponse({"detail": "Invalid or missing access token"}, 401)
+        if path == "daemon/status":
+            return {"state": "running", "version": "1.9.0"}
+        return {"volume": 33}
+
+    return app, seen
+
+
+@pytest.fixture(scope="module")
+def relay():
+    app, seen = fake_relay()
+    port = free_port()
+    serve(app, port)
+    return f"http://127.0.0.1:{port}", seen
+
+
+def test_relay_tokens(config):
+    assert config.relay_token() is None and config.relay_base() is None
+    config.update(remote_mode="huggingface")
+    config.secrets.set("hf_token", "hf_abc")
+    assert config.relay_base() == HF_RELAY_URL and config.relay_token() == "hf_abc"
+    config.update(remote_mode="cloudflare", relay_url="https://r.example.workers.dev/")
+    config.secrets.set("relay_key", RELAY_KEY)
+    tok = config.relay_token()
+    assert tok.startswith(f"{RELAY_KEY}.studio-") and tok == config.relay_token()  # stable per install
+    entry = config.settings.robots[0]
+    assert config.robot_relay_token(entry.id) == f"{RELAY_KEY}.robot-{entry.id}"
+    assert config.relay_base() == "https://r.example.workers.dev"
+
+
+def test_robot_through_the_relay(config, state, local, relay):
+    url, seen = relay
+    entry = config.settings.robots[0]
+    config.update_robot(entry.id, connection="relay", relay_name="desk_bot")
+    # Not set up yet: a clear message, no request.
+    assert local.get(f"/api/robots/{entry.id}/status").json()["error"].startswith("Remote access isn't set up")
+    config.update(remote_mode="cloudflare", relay_url=url)
+    config.secrets.set("relay_key", RELAY_KEY)
+
+    st = local.get(f"/api/robots/{entry.id}/status").json()
+    assert st == {"reachable": True, "authorized": True, "daemon": {"state": "running", "version": "1.9.0"}}
+    assert local.get("/api/robot/volume/current").json() == {"volume": 33}
+    last = seen[-1]
+    assert last["name"] == "desk_bot" and last["headers"]["x-reachy-token"] == "robot-tok"
+    assert last["headers"]["authorization"].startswith(f"Bearer {RELAY_KEY}.studio-")
+
+    cfg = local.get("/api/config").json()["robot"]
+    assert cfg["connection"] == "relay"
+    assert cfg["relay"] == {"url": url, "token": config.relay_token(), "robotName": "desk_bot", "mode": "cloudflare"}
+
+    # A robot that isn't connected, and a wrong relay key, each get a plain message.
+    config.update_robot(entry.id, relay_name="other")
+    assert "not connected to your relay" in local.get(f"/api/robots/{entry.id}/status").json()["error"]
+    config.update_robot(entry.id, relay_name="desk_bot")
+    config.secrets.set("relay_key", "wrong")
+    assert "refused the relay key" in local.get(f"/api/robots/{entry.id}/status").json()["error"]
+
+
+def test_hugging_face_mode_has_no_robot_commands(config, local):
+    entry = config.settings.robots[0]
+    config.update_robot(entry.id, connection="relay")
+    config.update(remote_mode="huggingface")
+    config.secrets.set("hf_token", "hf_abc")
+    assert "only carries video" in local.get(f"/api/robots/{entry.id}/status").json()["error"]
+    assert local.get("/api/config").json()["robot"]["relay"]["url"] == HF_RELAY_URL
+
+
+def test_remote_robot_list_and_check(config, local, relay):
+    url, _ = relay
+    assert local.get("/api/remote/robots").status_code == 400
+    config.update(remote_mode="cloudflare", relay_url=url)
+    config.secrets.set("relay_key", RELAY_KEY)
+    assert local.get("/api/remote/robots").json() == {
+        "robots": [{"name": "desk_bot", "busy": False, "activeApp": None, "commands": True}], "mode": "cloudflare"}
+    assert local.post("/api/remote/check").json()["app"] == "reachy-mini-relay"
+    config.secrets.set("relay_key", "nope")
+    assert local.get("/api/remote/robots").status_code == 401
+
+
+def test_relay_secrets_can_be_shown_but_not_from_elsewhere(config, local, remote):
+    config.secrets.set("relay_key", RELAY_KEY)
+    assert local.get("/api/settings/secret/relay_key").json() == {"value": RELAY_KEY}
+    assert remote.get("/api/settings/secret/relay_key").status_code == 401
+    assert local.get("/api/settings/secret/hf_token").status_code == 404
+    r = local.put("/api/settings", json={"secrets": {"hf_token": "hf_x"}, "remote_mode": "huggingface"})
+    assert r.status_code == 200
+    assert config.secrets.get("hf_token") == "hf_x" and config.settings.remote_mode == "huggingface"
+
+
+# ---------------------------------------------------------------- Cloudflare setup
+
+
+class FakeCloudflare:
+    def __init__(self, existing: bool = False, turn_ok: bool = True, subdomain: str | None = "you") -> None:
+        self.calls: list = []
+        self.existing, self.turn_ok, self.subdomain = existing, turn_ok, subdomain
+        self.upload: dict = {}
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path, method = request.url.path.replace("/client/v4", ""), request.method
+        self.calls.append((method, path))
+        assert request.headers["authorization"] == "Bearer cf-token"
+        ok = lambda result: httpx.Response(200, json={"success": True, "result": result})  # noqa: E731
+        if path == "/accounts":
+            return ok([{"id": "acc1", "name": "Me"}])
+        if path.endswith("/workers/scripts/reachy-mini-relay/settings"):
+            if self.existing:
+                return ok({})
+            return httpx.Response(404, json={"success": False, "errors": [{"code": 10007, "message": "not found"}]})
+        if path.endswith("/calls/turn_keys"):
+            if not self.turn_ok:
+                return httpx.Response(403, json={"success": False, "errors": [{"message": "Authentication error"}]})
+            return ok({"uid": "turn-uid", "key": "turn-secret"})
+        if path.endswith("/workers/scripts/reachy-mini-relay") and method == "PUT":
+            body = request.read().decode("latin-1")
+            meta = body[body.index("{"):body.index("}\r\n") + 1]
+            self.upload = {"metadata": json.loads(meta), "has_code": "export" in body or "Hub" in body}
+            return ok({"id": "reachy-mini-relay"})
+        if path.endswith("/subdomain") and method == "POST":
+            return ok({})
+        if path.endswith("/workers/subdomain"):
+            return ok({"subdomain": self.subdomain} if self.subdomain else {})
+        return httpx.Response(404, json={"success": False, "errors": [{"message": f"unexpected {path}"}]})
+
+
+@pytest.fixture
+def bundle(tmp_path, monkeypatch):
+    js = tmp_path / "relay_worker.js"
+    js.write_text("export class Hub {}; export default { fetch() {} };")
+    monkeypatch.setattr(cloudflare, "worker_bundle", lambda: js)
+    return js
+
+
+def test_cloudflare_first_deploy(bundle):
+    fake = FakeCloudflare()
+    out = cloudflare.deploy("cf-token", relay_key="rk", mcp_token="mt", robot_token="rt",
+                            tts={"TTS_URL": "https://tts.example/v1", "TTS_API_KEY": ""},
+                            log=lambda m: None, transport=httpx.MockTransport(fake))
+    assert out.url == "https://reachy-mini-relay.you.workers.dev" and out.turn and out.account_id == "acc1"
+    meta = fake.upload["metadata"]
+    assert meta["main_module"] == "index.js"
+    assert meta["migrations"] == {"new_tag": "v1", "new_sqlite_classes": ["Hub"]}
+    secrets = {b["name"]: b["text"] for b in meta["bindings"] if b["type"] == "secret_text"}
+    assert secrets == {"RELAY_KEY": "rk", "MCP_TOKEN": "mt", "ROBOT_TOKEN": "rt", "TURN_KEY_ID": "turn-uid",
+                       "TURN_KEY_API_TOKEN": "turn-secret", "TTS_URL": "https://tts.example/v1"}
+    assert {"type": "durable_object_namespace", "name": "HUB", "class_name": "Hub"} in meta["bindings"]
+
+
+def test_cloudflare_update_keeps_secrets_and_turn(bundle):
+    fake = FakeCloudflare(existing=True)
+    out = cloudflare.deploy("cf-token", relay_key="rk", mcp_token="mt", create_turn=False,
+                            log=lambda m: None, transport=httpx.MockTransport(fake))
+    meta = fake.upload["metadata"]
+    assert "migrations" not in meta and meta["keep_bindings"] == ["secret_text"]
+    assert ("POST", "/accounts/acc1/calls/turn_keys") not in fake.calls
+    assert out.turn
+
+
+def test_cloudflare_without_turn_permission_or_subdomain(bundle):
+    logs: list = []
+    out = cloudflare.deploy("cf-token", relay_key="rk", mcp_token="mt", log=logs.append,
+                            transport=httpx.MockTransport(FakeCloudflare(turn_ok=False)))
+    assert not out.turn and any("No TURN key" in m for m in logs)
+    with pytest.raises(cloudflare.CloudflareError, match="workers.dev subdomain"):
+        cloudflare.deploy("cf-token", relay_key="rk", mcp_token="mt", log=lambda m: None,
+                          transport=httpx.MockTransport(FakeCloudflare(subdomain=None)))
+
+
+def test_cloudflare_bad_token(bundle):
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"success": False, "errors": [{"message": "Invalid API Token"}]})
+    with pytest.raises(cloudflare.CloudflareError, match="refused the API token"):
+        cloudflare.deploy("cf-token", relay_key="rk", mcp_token="mt", log=lambda m: None,
+                          transport=httpx.MockTransport(refuse))
+
+
+def test_worker_bundle_found_in_dev():
+    dist = Path(__file__).resolve().parent.parent / "worker" / "dist" / "index.js"
+    if dist.is_file():
+        assert cloudflare.worker_bundle() == dist
+
+
+# ---------------------------------------------------------------- SSH step on the robot
+
+
+class FakeRobot:
+    host = "127.0.0.1"
+
+    def __init__(self, fork=True, relay=True, restart_fails=False):
+        self.fork, self.relay, self.restart_fails = fork, relay, restart_fails
+        self.files: dict[str, str] = {"/home/pollen/.config/reachy_mini/access_token": "tok"}
+        self.restarts = 0
+
+    def check_is_reachy(self):
+        pass
+
+    def installed(self):
+        if self.fork:
+            return daemon_swap.Installed("1.9.0", "git", "remote-relay", "https://github.com/MisterRat/reachy_mini")
+        return daemon_swap.Installed("1.9.0", "pypi")
+
+    def supports_relay(self):
+        return self.relay
+
+    def home(self):
+        return "/home/pollen"
+
+    def read_file(self, path):
+        return self.files.get(path)
+
+    def write_private_file(self, path, content):
+        self.files[path] = content
+
+    def remove_file(self, path):
+        self.files.pop(path, None)
+
+    def restart_daemon(self):
+        self.restarts += 1
+
+
+def test_set_remote_access(monkeypatch):
+    checks: list = []
+    monkeypatch.setattr(daemon_swap, "verify", lambda robot, fork, token=None: checks.append(token))
+    r = FakeRobot()
+    daemon_swap.set_remote_access(r, "custom", "https://relay.example/", "rk.robot-1")
+    written = json.loads(r.files["/home/pollen/.config/reachy_mini/relay.json"])
+    assert written == {"provider": "custom", "url": "https://relay.example", "token": "rk.robot-1",
+                       "command_link": True}
+    assert r.restarts == 1 and checks == ["tok"]
+    daemon_swap.set_remote_access(r, "off")
+    assert json.loads(r.files["/home/pollen/.config/reachy_mini/relay.json"]) == {"provider": "off"}
+
+
+def test_set_remote_access_rolls_back(monkeypatch):
+    calls = {"n": 0}
+
+    def verify(robot, fork, token=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise daemon_swap.SwapError("daemon did not come back")
+
+    monkeypatch.setattr(daemon_swap, "verify", verify)
+    r = FakeRobot()
+    with pytest.raises(daemon_swap.SwapError, match="previous setting is back"):
+        daemon_swap.set_remote_access(r, "custom", "https://relay.example", "rk.robot-1")
+    assert "/home/pollen/.config/reachy_mini/relay.json" not in r.files and r.restarts == 2
+
+
+def test_set_remote_access_needs_a_new_enough_fork():
+    with pytest.raises(daemon_swap.SwapError, match="local-first daemon"):
+        daemon_swap.set_remote_access(FakeRobot(relay=False), "custom", "https://x", "t")
+    with pytest.raises(daemon_swap.SwapError, match="address and key"):
+        daemon_swap.set_remote_access(FakeRobot(), "custom", "", None)

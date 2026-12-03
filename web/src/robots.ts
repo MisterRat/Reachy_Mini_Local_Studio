@@ -28,6 +28,7 @@ function renderList() {
         const item = h('button', { type: 'button', className: `item${r.id === selected ? ' selected' : ''}` },
             h('strong', {}, r.name), h('span', { className: 'hint' }, ` ${r.host}`),
             r.active ? h('span', { className: 'pill ok' }, 'controlling') : '', status);
+        if (r.connection === 'relay') item.insertBefore(h('span', { className: 'pill' }, 'via relay'), status);
         item.onclick = () => { selected = r.id; renderList(); renderDetail(); };
         list.append(item);
         void api.robotStatus(r.id).then((s) => {
@@ -47,6 +48,8 @@ function renderDetail() {
     $<HTMLInputElement>('rd-host').value = r.host;
     $<HTMLInputElement>('rd-api-port').value = String(r.apiPort);
     $<HTMLInputElement>('rd-sig-port').value = String(r.signalingPort);
+    $<HTMLSelectElement>('rd-connection').value = r.connection ?? 'local';
+    $<HTMLInputElement>('rd-relay-name').value = r.relayName ?? '';
     $<HTMLButtonElement>('rd-select').disabled = r.active;
     $<HTMLButtonElement>('rd-select').textContent = r.active ? 'Controlling this robot' : 'Control this robot';
     const tok = $<HTMLInputElement>('rd-token');
@@ -135,6 +138,7 @@ const CONFIRM: Record<string, string> = {
     restore: 'Roll back to the selected backup? The robot restarts.',
     'new-token': 'Make a new access token? Other apps using the old token will need the new one.',
     'delete-backups': 'Delete all backups except the newest one?',
+    remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
 };
 
 async function runDaemon(action: string) {
@@ -206,7 +210,39 @@ function setDaemonButtons(enabled: boolean) {
 
 // ------------------------------------------------------------ wiring
 
+async function relayRobots() {
+    const note = $('discover-note');
+    const found = $('found');
+    found.innerHTML = '';
+    note.textContent = 'Asking your relay…';
+    try {
+        const { robots: online } = await api.remoteRobots();
+        note.textContent = online.length ? `${online.length} robot${online.length > 1 ? 's' : ''} online on your relay.`
+            : 'No robot is online on your relay. Set up remote access on the robot first (on your home network).';
+        for (const o of online) {
+            const known = robots.find((r) => r.connection === 'relay' && (r.relayName || 'reachy_mini') === o.name);
+            const add = h('button', { type: 'button', disabled: !!known }, known ? 'Added' : 'Add');
+            add.onclick = async () => {
+                const r = await api.addRobot({ name: o.name, host: 'relay', connection: 'relay', relayName: o.name });
+                selected = r.id;
+                emit(ROBOTS_CHANGED);
+            };
+            found.append(h('div', { className: 'item found' }, h('strong', {}, o.name),
+                h('span', { className: 'hint' }, o.busy ? ` · in use by ${o.activeApp ?? 'another app'}` : ' · free'),
+                o.commands ? '' : h('span', { className: 'hint' }, ' · video only'),
+                h('span', { className: 'spacer' }), add));
+        }
+    } catch (e) {
+        note.textContent = errText(e);
+    }
+}
+
+export function showRelayButton(mode: string) {
+    show($('relay-robots'), mode !== 'off');
+}
+
 export function initRobots() {
+    $('relay-robots').onclick = () => void relayRobots();
     $('discover').onclick = () => void discover();
     $('add-manual').onclick = () => void addManual();
     $('rd-save').onclick = async () => {
@@ -217,6 +253,8 @@ export function initRobots() {
                 host: $<HTMLInputElement>('rd-host').value.trim(),
                 apiPort: Number($<HTMLInputElement>('rd-api-port').value),
                 signalingPort: Number($<HTMLInputElement>('rd-sig-port').value),
+                connection: $<HTMLSelectElement>('rd-connection').value as 'local' | 'relay',
+                relayName: $<HTMLInputElement>('rd-relay-name').value.trim(),
             });
             await afterChange();
             $('rd-status').textContent = 'Saved.';

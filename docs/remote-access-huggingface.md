@@ -1,0 +1,32 @@
+# Use your Reachy Mini from anywhere — through Hugging Face
+
+Pollen's own way: the robot and Studio connect to Pollen's relay on Hugging
+Face, signed in with a Hugging Face account. Nothing to host yourself, but
+it ties remote access to Hugging Face. To keep everything on your own
+account instead, see [the Cloudflare guide](remote-access-cloudflare.md).
+
+What it gives you: live video, voice and moves from anywhere. Robot
+commands that go through the REST API (volume, emotions, status) and the
+relay MCP server are **not** available through Hugging Face's relay; they
+need your own relay.
+
+## Steps
+
+1. **On the robot, sign in to Hugging Face** in Pollen's robot dashboard
+   (`http://reachy-mini.local`). That is the account its relay connection
+   uses.
+2. **In Studio:** *Settings → Use your robots from anywhere → Hugging Face.*
+   Create a token at <https://huggingface.co/settings/tokens> (type **Read**,
+   the same account as the robot), paste it, **Save**.
+3. **On the robot (once, at home):** *Robots tab → your robot → Set up remote
+   access on the robot.* With the local-first daemon this turns on only the
+   Hugging Face relay and its TURN service; telemetry and the rest of offline
+   mode stay off.
+4. **When you're away:** choose **Through my relay** for that robot in the
+   Robots tab and **Save**.
+
+## Privacy
+
+Hugging Face sees who connects to which robot and when. Video and audio are
+end-to-end encrypted by WebRTC and pass through Hugging Face's TURN service
+only when a direct connection isn't possible.
