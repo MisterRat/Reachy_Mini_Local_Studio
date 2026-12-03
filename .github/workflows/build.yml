@@ -15,8 +15,7 @@ permissions:
 env:
   # The fork of reachy_mini whose JS SDK (local mode + access token) the UI uses.
   SDK_REPO: MisterRat/reachy_mini
-  # Switch to `main` once the access-token PR is merged in the fork.
-  SDK_REF: access-token
+  SDK_REF: main
 
 jobs:
   web:
