@@ -63,6 +63,7 @@ def _default_log() -> Path:
 LOG_PATH = Path(os.environ.get("REACHY_SWAP_LOG") or _default_log())
 # Where the fork's daemon reads its access token (relative to the robot user's home).
 TOKEN_PATH = ".config/reachy_mini/access_token"
+RELAY_PATH = ".config/reachy_mini/relay.json"
 # Optional callback receiving every user-visible log line (the GUI uses it).
 LOG_HOOK = None
 
@@ -183,6 +184,12 @@ class Robot:
     def supports_token(self) -> bool:
         """True if the installed daemon is a fork build with access-token support."""
         code, _ = self.run(f"ls {DAEMON_VENV}/lib/python3*/site-packages/reachy_mini/utils/access_token.py",
+                           check=False)
+        return code == 0
+
+    def supports_relay(self) -> bool:
+        """True if the installed daemon can use your own relay (fork with remote-access support)."""
+        code, _ = self.run(f"ls {DAEMON_VENV}/lib/python3*/site-packages/reachy_mini/utils/relay_config.py",
                            check=False)
         return code == 0
 
@@ -511,6 +518,50 @@ def change_token(robot: Robot) -> str:
         raise SwapError(f"{e}\n\nNothing changed: the previous token is still in use.") from e
     log("New access token is active. Update it in every app that connects to the robot.")
     return new
+
+
+def set_remote_access(robot: Robot, provider: str, url: str = "", token: str | None = None) -> None:
+    """Choose how the robot is reached from outside its network; restores the old setting on failure.
+
+    provider: ``off``, ``huggingface`` (Pollen's relay, with the robot's Hugging Face
+    login) or ``custom`` (your own relay at *url*, signed in with *token*).
+    """
+    import json as _json
+
+    robot.check_is_reachy()
+    now = robot.installed()
+    if not (now.is_fork and robot.supports_relay()):
+        raise SwapError(f"The robot runs {now.describe()}, which can't use your own relay. "
+                        "Install (or update) the local-first daemon first.")
+    if provider not in ("off", "huggingface", "custom"):
+        raise SwapError(f"Unknown remote access choice: {provider}")
+    if provider == "custom" and not (url and token):
+        raise SwapError("Your relay's address and key are needed (Settings, Remote access).")
+    path = f"{robot.home()}/{RELAY_PATH}"
+    old = robot.read_file(path)
+    settings = {"provider": provider}
+    if provider == "custom":
+        settings.update(url=url.rstrip("/"), token=token, command_link=True)
+    log({"off": "Turning remote access off …",
+         "huggingface": "Using Hugging Face's relay (the robot's Hugging Face login) …",
+         "custom": f"Using your relay at {url} …"}[provider])
+    robot.write_private_file(path, _json.dumps(settings, indent=2) + "\n")
+    access = current_token(robot)
+    try:
+        robot.restart_daemon()
+        verify(robot, True, access)
+    except (SwapError, paramiko.SSHException, OSError) as e:
+        log(f"FAILED: {e}")
+        log("Putting the previous setting back …")
+        if old is not None:
+            robot.write_private_file(path, old)
+        else:
+            robot.remove_file(path)
+        robot.restart_daemon()
+        verify(robot, True, access)
+        raise SwapError(f"{e}\n\nNothing changed: the previous setting is back.") from e
+    log("Done. The robot connects to the relay within a few seconds."
+        if provider != "off" else "Done. The robot is reachable on your network only.")
 
 
 # ---------------------------------------------------------------- console interface

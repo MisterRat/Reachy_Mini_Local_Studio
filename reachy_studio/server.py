@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from reachy_studio import __version__, daemon_swap, discovery, updates
+from reachy_studio import __version__, cloudflare, daemon_swap, discovery, updates
 from reachy_studio.config import SECRET_KEYS, Config, Settings
 from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
@@ -133,7 +133,13 @@ def create_app(state: App) -> FastAPI:
         robot = None
         if entry:
             robot = {"id": entry.id, "name": entry.name, "host": entry.host,
-                     "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id)}
+                     "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id),
+                     "connection": entry.connection, "relay": None}
+            if entry.connection == "relay":
+                # The browser SDK's relay mode: same protocol for Hugging Face and your Worker.
+                robot["relay"] = {"url": config.relay_base(), "token": config.relay_token(),
+                                  "robotName": entry.relay_name or "reachy_mini",
+                                  "mode": s().remote_mode}
         st = state.speech
         return {
             "robot": robot,
@@ -267,7 +273,8 @@ def create_app(state: App) -> FastAPI:
     def robot_json(entry: Any) -> dict[str, Any]:
         return {"id": entry.id, "name": entry.name, "host": entry.host, "apiPort": entry.api_port,
                 "signalingPort": entry.signaling_port, "tokenSet": bool(config.robot_token(entry.id)),
-                "active": entry.id == s().active_robot}
+                "active": entry.id == s().active_robot, "connection": entry.connection,
+                "relayName": entry.relay_name}
 
     def get_entry(robot_id: str) -> Any:
         entry = s().robot(robot_id)
@@ -283,10 +290,14 @@ def create_app(state: App) -> FastAPI:
     async def robots_add(request: Request) -> dict[str, Any]:
         b = await request.json()
         host = str(b.get("host", "")).strip()
-        if not host:
+        relay = b.get("connection") == "relay"
+        if not host and not relay:
             raise HTTPException(status_code=400, detail="host is required")
-        entry = config.add_robot(str(b.get("name") or host), host, int(b.get("apiPort") or 8000),
+        entry = config.add_robot(str(b.get("name") or host), host or "relay", int(b.get("apiPort") or 8000),
                                  int(b.get("signalingPort") or 8443), b.get("token") or None)
+        if relay:
+            entry = config.update_robot(entry.id, connection="relay",
+                                        relay_name=str(b.get("relayName") or b.get("name") or ""))
         return robot_json(entry)
 
     @app.put("/api/robots/{robot_id}", dependencies=auth)
@@ -294,7 +305,8 @@ def create_app(state: App) -> FastAPI:
         get_entry(robot_id)
         b = await request.json()
         changes = {"name": b.get("name"), "host": b.get("host"), "api_port": b.get("apiPort"),
-                   "signaling_port": b.get("signalingPort")}
+                   "signaling_port": b.get("signalingPort"), "connection": b.get("connection"),
+                   "relay_name": b.get("relayName")}
         if "token" in b:
             changes["token"] = b["token"]
         return robot_json(config.update_robot(robot_id, **changes))
@@ -321,6 +333,77 @@ def create_app(state: App) -> FastAPI:
         get_entry(robot_id)
         return {"token": config.robot_token(robot_id)}
 
+    # ------------------------------------------------------------ remote access
+
+    @app.get("/api/remote/robots", dependencies=auth)
+    async def remote_robots() -> dict[str, Any]:
+        """Robots online on the relay (to add or check them in the Robots tab)."""
+        base, token = config.relay_base(), config.relay_token()
+        if not base or not token:
+            raise HTTPException(status_code=400, detail="Remote access isn't set up (Settings, Remote access)")
+        try:
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.get(f"{base}/api/robot-status", headers={"Authorization": f"Bearer {token}"})
+                linked: set[str] = set()
+                if s().remote_mode == "cloudflare":
+                    rl = await c.get(f"{base}/api/robots", headers={"Authorization": f"Bearer {token}"})
+                    if rl.status_code == 200:
+                        linked = {x.get("name") for x in rl.json().get("robots", [])}
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"The relay is not reachable: {e}") from e
+        if r.status_code == 401:
+            raise HTTPException(status_code=401, detail="The relay refused the key / token")
+        if r.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"The relay answered HTTP {r.status_code}")
+        robots = [{"name": x.get("robotName") or (x.get("meta") or {}).get("name") or "reachy_mini",
+                   "busy": bool(x.get("busy")), "activeApp": x.get("activeApp"),
+                   "commands": (x.get("robotName") or "") in linked}
+                  for x in r.json().get("robots", [])]
+        return {"robots": robots, "mode": s().remote_mode}
+
+    @app.post("/api/remote/check", dependencies=auth)
+    async def remote_check() -> dict[str, Any]:
+        url = s().relay_url
+        if not url:
+            raise HTTPException(status_code=400, detail="Enter your relay's address first")
+        try:
+            return await asyncio.to_thread(cloudflare.check_relay, url)
+        except (httpx.HTTPError, cloudflare.CloudflareError) as e:
+            raise HTTPException(status_code=502, detail=f"Not reachable as a relay: {e}") from e
+
+    @app.post("/api/remote/cloudflare", dependencies=auth)
+    async def remote_cloudflare(request: Request) -> dict[str, Any]:
+        """Create / update your relay Worker on Cloudflare (runs as a job)."""
+        b = await request.json()
+        api_token = str(b.get("apiToken") or "").strip()
+        if not api_token:
+            raise HTTPException(status_code=400, detail="A Cloudflare API token is needed")
+        account_id = str(b.get("accountId") or "").strip() or None
+        share_tts = bool(b.get("shareTts"))
+
+        def run(emit) -> Any:  # type: ignore[no-untyped-def]
+            relay_key = config.ensure_token("relay_key")
+            mcp_token = config.ensure_token("relay_mcp_token")
+            entry = s().robot()
+            tts = None
+            if share_tts:
+                ep = state.speech.tts()
+                tts = {"TTS_URL": ep.base_url, "TTS_API_KEY": ep.api_key or "",
+                       "TTS_MODEL": s().tts_model, "TTS_VOICE": s().tts_voice, "TTS_FORMAT": s().tts_format}
+            result = cloudflare.deploy(api_token, relay_key=relay_key, mcp_token=mcp_token,
+                                       robot_token=config.robot_token(entry.id) if entry else None,
+                                       tts=tts, account_id=account_id, create_turn=not s().relay_turn,
+                                       log=emit)
+            config.update(remote_mode="cloudflare", relay_url=result.url, relay_turn=result.turn)
+            emit("Saved in Settings. Next: Robots tab → your robot → Set up remote access on the robot.")
+            return {"url": result.url, "turn": result.turn}
+
+        try:
+            job = state.jobs.start("Set up your relay on Cloudflare", run)
+        except RuntimeError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        return {"job": job.id}
+
     @app.post("/api/discover", dependencies=auth)
     async def discover(request: Request) -> dict[str, Any]:
         b = await request.json() if await request.body() else {}
@@ -340,7 +423,7 @@ def create_app(state: App) -> FastAPI:
         titles = {"fork": "Install the local-first daemon", "pollen": "Go back to Pollen's daemon",
                   "restore": "Roll back to a backup", "new-token": "New access token",
                   "status": "Check the robot's daemon", "backups": "List backups",
-                  "delete-backups": "Delete old backups"}
+                  "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
 
@@ -365,6 +448,12 @@ def create_app(state: App) -> FastAPI:
                                         for x in daemon_swap.list_backups(robot)]}
                 if action == "delete-backups":
                     return {"deleted": daemon_swap.delete_old_backups(robot, daemon_swap.list_backups(robot))}
+                if action == "remote":
+                    mode = s().remote_mode
+                    provider = {"cloudflare": "custom", "huggingface": "huggingface"}.get(mode, "off")
+                    daemon_swap.set_remote_access(robot, provider, config.relay_base() or "",
+                                                  config.robot_relay_token(entry.id))
+                    return {"remote": provider}
                 if action == "new-token":
                     token = daemon_swap.change_token(robot)
                     config.set_robot_token(entry.id, token)
@@ -430,7 +519,7 @@ def create_app(state: App) -> FastAPI:
 
     @app.get("/api/settings/secret/{key}", dependencies=auth)
     async def settings_secret(key: str) -> dict[str, Any]:
-        if key not in ("mcp_token", "ui_token"):
+        if key not in ("mcp_token", "ui_token", "relay_key", "relay_mcp_token"):
             raise HTTPException(status_code=404)
         return {"value": config.secrets.get(key)}
 

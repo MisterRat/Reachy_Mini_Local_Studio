@@ -90,6 +90,7 @@
       <div class="spacer"></div>
       <button id="discover">Find robots on the network</button>
       <button id="add-manual" class="secondary">Add by address</button>
+      <button id="relay-robots" class="secondary hidden">Robots on my relay</button>
     </div>
     <p id="discover-note" class="hint"></p>
     <div id="found" class="list"></div>
@@ -108,6 +109,15 @@
       <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
       <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
       <label class="stack">Video/audio port <input id="rd-sig-port" type="number" min="1" max="65535"></label>
+    </div>
+    <div class="grid2">
+      <label class="stack">Reach this robot
+        <select id="rd-connection">
+          <option value="local">On my network (its address above)</option>
+          <option value="relay">Through my relay (from anywhere)</option>
+        </select>
+      </label>
+      <label class="stack">Its name on the relay <input id="rd-relay-name" type="text" placeholder="reachy_mini"></label>
     </div>
     <div class="row"><button id="rd-save">Save</button><span id="rd-status" class="hint"></span></div>
 
@@ -131,6 +141,7 @@
       <button data-daemon="fork">Install the local-first daemon</button>
       <button data-daemon="new-token" class="secondary">New access token</button>
       <button data-daemon="pollen" class="secondary">Go back to Pollen's daemon</button>
+      <button data-daemon="remote" class="secondary">Set up remote access on the robot</button>
     </div>
     <div class="row">
       <button data-daemon="backups" class="secondary">List backups</button>
@@ -212,7 +223,67 @@
     </section>
 
     <section>
-      <h2>Remote access</h2>
+      <h2>Use your robots from anywhere</h2>
+      <p class="hint">Reach robots that are on another network: video, voice and control through a relay. Nothing at home is opened to the internet: the robot and Studio both connect out to the relay.</p>
+      <label class="stack">Relay
+        <select data-setting="remote_mode" id="remote-mode">
+          <option value="off">Off: only robots on this network</option>
+          <option value="cloudflare">My own relay on Cloudflare (free plan)</option>
+          <option value="huggingface">Hugging Face (Pollen's relay, needs a Hugging Face account)</option>
+        </select>
+      </label>
+
+      <div id="remote-cloudflare" class="hidden">
+        <div class="grid2">
+          <label class="stack">Relay address <input data-setting="relay_url" type="text" placeholder="https://reachy-mini-relay.you.workers.dev"></label>
+          <label class="stack">Relay key (paste one to replace it) <input data-secret="relay_key" type="password"></label>
+        </div>
+        <p class="hint">Your relay key, to copy to your other computers:</p>
+        <div class="row secret">
+          <input id="relay-key" type="password" readonly placeholder="created when you set up the relay">
+          <button type="button" data-secret-show="relay-key" class="secondary">Show</button>
+          <button type="button" data-secret-copy="relay-key" class="secondary">Copy</button>
+          <button type="button" id="relay-check" class="secondary">Test the relay</button>
+          <span id="relay-check-result" class="hint"></span>
+        </div>
+        <details id="cf-setup">
+          <summary>Set up my relay on Cloudflare (step by step)</summary>
+          <ol class="steps">
+            <li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a> (no credit card needed). Open <b>Workers &amp; Pages</b> once so your account gets its <code>workers.dev</code> address.</li>
+            <li>Go to <b>My Profile → API Tokens → Create Token → Create Custom Token</b>. Name it "Reachy Mini". Add these permissions, both for <b>Account</b>: <b>Workers Scripts – Edit</b> and <b>Realtime – Edit</b> (for the video relay; it may be listed as <b>Calls</b>). Create it and copy it.</li>
+            <li>Paste it here and press <b>Set up my relay</b>. Studio creates the relay on <i>your</i> account, makes its keys and fills in the address above. The Cloudflare token is used once and not kept.</li>
+            <li>Robots tab → your robot → <b>Set up remote access on the robot</b> (on your home network, once), then choose <b>Through my relay</b> for that robot when you are away.</li>
+          </ol>
+          <div class="grid2">
+            <label class="stack">Cloudflare API token <input id="cf-token" type="password" autocomplete="off"></label>
+            <label class="stack">Account ID (only if the token sees several) <input id="cf-account" type="text"></label>
+          </div>
+          <label><input id="cf-share-tts" type="checkbox"> Let the relay's MCP make the robot speak (gives the relay your text-to-speech address and key)</label>
+          <div class="row"><button type="button" id="cf-deploy">Set up my relay</button></div>
+          <div id="cf-job" class="job hidden"><div class="row"><strong>Cloudflare</strong><span id="cf-job-state" class="pill"></span></div><pre id="cf-job-log"></pre></div>
+          <p class="hint">Prefer doing it by hand? Follow <a href="https://github.com/MisterRat/Reachy_Mini_Local_Studio/blob/main/docs/remote-access-cloudflare.md" target="_blank" rel="noopener">the manual guide</a> (uses Cloudflare's <code>wrangler</code> tool).</p>
+        </details>
+        <h3>MCP on your relay</h3>
+        <p class="hint">AI apps anywhere can control your robots at <code id="relay-mcp-url">&lt;relay&gt;/mcp</code> with this token (<code>Authorization: Bearer</code>), even when this computer is off. Apps that only accept OAuth sign-in can't use it yet.</p>
+        <div class="row secret">
+          <input id="relay-mcp-token" type="password" readonly placeholder="created when you set up the relay">
+          <button type="button" data-secret-show="relay-mcp-token" class="secondary">Show</button>
+          <button type="button" data-secret-copy="relay-mcp-token" class="secondary">Copy</button>
+        </div>
+      </div>
+
+      <div id="remote-hf" class="hidden">
+        <ol class="steps">
+          <li>On the robot: sign in to Hugging Face in Pollen's robot dashboard (that is what puts it on Hugging Face's relay), then Robots tab → your robot → <b>Set up remote access on the robot</b>.</li>
+          <li>Here: create a token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a> (type <b>Read</b>, same account as the robot) and paste it below.</li>
+        </ol>
+        <label class="stack">Hugging Face token <input data-secret="hf_token" type="password"></label>
+        <p class="hint">Hugging Face's relay carries video, voice and moves. Robot settings (volume, emotions, status) and the relay MCP need your own relay.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Open Studio from other devices</h2>
       <label><input data-setting="ui_remote_access" type="checkbox"> Let phones and other computers open Studio</label>
       <div class="grid2">
         <label class="stack">Port <input data-setting="ui_port" type="number" min="1" max="65535"></label>
