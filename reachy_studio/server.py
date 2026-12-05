@@ -431,7 +431,8 @@ def create_app(state: App) -> FastAPI:
             daemon_swap.LOG_HOOK = emit
             robot = None
             try:
-                robot = daemon_swap.Robot(entry.host, user, password)
+                robot = daemon_swap.Robot(entry.host, user, password,
+                                          token=config.robot_token(entry.id))
                 robot.check_is_reachy()
                 if action == "status":
                     now = robot.installed()

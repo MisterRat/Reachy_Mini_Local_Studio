@@ -58,3 +58,64 @@ def test_wait_for_daemon_sends_token(monkeypatch):
     monkeypatch.setattr(swap, "http_json", fake)
     swap.wait_for_daemon("robot", timeout_s=5, token="tok")
     assert seen == ["tok"]
+
+
+def _status(monkeypatch, status):
+    monkeypatch.setattr(swap, "http_json", lambda url, timeout=5, token=None: status)
+
+
+def _no_ssh(monkeypatch):
+    class Boom:
+        def __init__(self):
+            raise AssertionError("SSH must not be tried")
+    monkeypatch.setattr(swap.paramiko, "SSHClient", Boom)
+
+
+def test_simulator_gets_clear_message_without_ssh(monkeypatch):
+    _no_ssh(monkeypatch)
+    for status in ({"state": "running", "simulation_enabled": True, "wireless_version": False},
+                   {"state": "running", "mockup_sim_enabled": True}):
+        _status(monkeypatch, status)
+        try:
+            swap.Robot("127.0.0.1", "pollen", "root")
+        except swap.SwapError as e:
+            assert str(e) == swap.SIMULATOR_MESSAGE
+        else:
+            raise AssertionError("expected SwapError")
+
+
+def test_lite_gets_clear_message_without_ssh(monkeypatch):
+    _no_ssh(monkeypatch)
+    _status(monkeypatch, {"state": "running", "simulation_enabled": False, "mockup_sim_enabled": False,
+                          "wireless_version": False})
+    try:
+        swap.Robot("reachy-mini.local", "pollen", "root")
+    except swap.SwapError as e:
+        assert str(e) == swap.LITE_MESSAGE
+    else:
+        raise AssertionError("expected SwapError")
+
+
+def test_wireless_or_unknown_goes_on_to_ssh(monkeypatch):
+    for status in ({"state": "running", "simulation_enabled": False, "wireless_version": True},
+                   {"state": "running"}, None):
+        _status(monkeypatch, status)
+        assert swap.not_ssh_robot_reason("reachy-mini.local") is None
+
+
+def test_local_ssh_refusal_mentions_simulator(monkeypatch):
+    _status(monkeypatch, None)
+
+    class Refused:
+        def set_missing_host_key_policy(self, p):
+            pass
+
+        def connect(self, *a, **k):
+            raise ConnectionRefusedError(111, "Connection refused")
+    monkeypatch.setattr(swap.paramiko, "SSHClient", Refused)
+    try:
+        swap.Robot("127.0.0.1", "pollen", "root")
+    except swap.SwapError as e:
+        assert "simulator" in str(e) and "port 22" not in str(e)
+    else:
+        raise AssertionError("expected SwapError")
