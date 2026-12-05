@@ -121,10 +121,40 @@ _PROBE = (
 )
 
 
+SIMULATOR_MESSAGE = (
+    "This is the Reachy Mini simulator, not a robot. The Robot software buttons change the "
+    "software on a real Reachy Mini Wireless over SSH, and the simulator has nothing to change. "
+    "Everything else in Studio works with the simulator.")
+LITE_MESSAGE = (
+    "This is a Reachy Mini Lite. Its robot software runs on the computer it is plugged into, "
+    "not on the robot, so there is nothing to change over SSH. The Robot software buttons are "
+    "for the Reachy Mini Wireless.")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
+
+
+def not_ssh_robot_reason(host: str, port: int = API_PORT, token: str | None = None) -> str | None:
+    """Why `host` can't be changed over SSH (simulator or Lite), or None if it might be.
+
+    Asks the daemon's own status first, so the user gets a clear answer instead of
+    an SSH error. Unknown or unreachable status: None (let SSH try)."""
+    status = http_json(f"http://{host}:{port}/api/daemon/status", timeout=4, token=token)
+    if not status:
+        return None
+    if status.get("simulation_enabled") or status.get("mockup_sim_enabled"):
+        return SIMULATOR_MESSAGE
+    if status.get("wireless_version") is False:
+        return LITE_MESSAGE
+    return None
+
+
 class Robot:
-    def __init__(self, host: str, user: str, password: str, port: int = 22) -> None:
+    def __init__(self, host: str, user: str, password: str, port: int = 22,
+                 token: str | None = None) -> None:
         self.host = host
         self.user = user
+        reason = not_ssh_robot_reason(host, token=token)
+        if reason:
+            raise SwapError(reason)
         self._ssh = paramiko.SSHClient()
         # Robots are reached by local name/IP and reflashing changes their key,
         # so a fixed known_hosts would only get in the way.
@@ -135,7 +165,13 @@ class Robot:
         except paramiko.AuthenticationException as e:
             raise SwapError(f"SSH login to {user}@{host} was refused (wrong password?)") from e
         except (OSError, paramiko.SSHException) as e:
-            raise SwapError(f"Cannot reach {host} over SSH: {e}") from e
+            if host.lower() in _LOCAL_HOSTS:
+                raise SwapError(f"Nothing answers SSH on {host} (this computer). If this is the "
+                                "Reachy Mini simulator, the Robot software buttons don't apply: "
+                                "they are for a real Reachy Mini Wireless.") from e
+            raise SwapError(f"Cannot reach {host} over SSH (port {port}). Check that this is a "
+                            f"Reachy Mini Wireless and that it is switched on and on your "
+                            f"network. Details: {e}") from e
 
     def close(self) -> None:
         self._ssh.close()
