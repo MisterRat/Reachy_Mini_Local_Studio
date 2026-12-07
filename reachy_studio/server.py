@@ -431,6 +431,11 @@ def create_app(state: App) -> FastAPI:
             daemon_swap.LOG_HOOK = emit
             robot = None
             try:
+                if entry.connection == "relay":
+                    raise daemon_swap.SwapError(
+                        "The Robot software buttons work over SSH on your home network. This "
+                        "robot is set to connect through your relay; add it by its address on "
+                        "your network to use them.")
                 robot = daemon_swap.Robot(entry.host, user, password,
                                           token=config.robot_token(entry.id))
                 robot.check_is_reachy()
