@@ -88,6 +88,9 @@ ROBOT_REQUESTS: list[dict] = []
 
 
 ROBOT_TOKEN: dict[str, str | None] = {"value": None}
+IDLE: dict = {"supported": True, "settings": {"enabled": False, "breathing": True, "look_around": True,
+                                              "antennas": True, "pace": "normal", "start_after_s": 30,
+                                              "time_limit_min": 0}}
 
 
 @robot_api.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
@@ -100,6 +103,13 @@ async def robot_echo(path: str, request: Request):
                            "origin": request.headers.get("origin"),
                            "auth": request.headers.get("authorization"),
                            "body": (await request.body()).decode(errors="replace")})
+    if path == "idle" and IDLE["supported"]:
+        if request.method == "PUT":
+            import json as _json
+            IDLE["settings"].update(_json.loads(await request.body() or b"{}"))
+        return {"settings": IDLE["settings"], "status": {"state": "waiting", "reason": "Starts after 30 s"}}
+    if path == "idle":
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
     if path.startswith("move/recorded-move-datasets/list/"):
         return ["happy1", "sad1"]
     canned = {

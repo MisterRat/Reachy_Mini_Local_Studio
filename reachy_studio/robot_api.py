@@ -56,8 +56,9 @@ class RobotAPI:
         """Reach the robot's API through your relay's command link (Cloudflare mode)."""
         s = self.config.settings
         if s.remote_mode == "huggingface":
-            raise RobotUnavailable("Robot commands can't go through Hugging Face's relay (it only carries "
-                                   "video). Use your own relay, or reach the robot on your network.")
+            raise RobotUnavailable("Studio's dashboard and MCP can't reach the robot through Hugging Face's "
+                                   "relay (only video, voice and chat can). Use your own relay, or reach "
+                                   "the robot on your network.")
         base, token = self.config.relay_base(), self.config.relay_token()
         if s.remote_mode != "cloudflare" or not base or not token:
             raise RobotUnavailable("Remote access isn't set up (Settings, Remote access).")

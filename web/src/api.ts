@@ -90,6 +90,8 @@ export const api = {
     discover: () => request<{ found: Found[] }>('/api/discover', json({ scan: true })),
     daemon: (id: string, body: Record<string, unknown>) =>
         request<{ job: string }>(`/api/robots/${id}/daemon`, json(body)),
+    idle: (id: string) => request<IdleInfo>(`/api/robots/${id}/idle`),
+    saveIdle: (id: string, b: Partial<IdleSettings>) => request<IdleInfo>(`/api/robots/${id}/idle`, json(b, 'PUT')),
     job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
 
     settings: () => request<Settings>('/api/settings'),
@@ -113,6 +115,14 @@ export interface Robot {
 export interface RobotStatus {
     reachable: boolean; authorized?: boolean; error?: string;
     daemon?: { state?: string; version?: string; [k: string]: unknown };
+}
+export interface IdleSettings {
+    enabled: boolean; breathing: boolean; look_around: boolean; antennas: boolean;
+    pace: 'calm' | 'normal' | 'lively'; start_after_s: number; time_limit_min: number;
+}
+export interface IdleInfo {
+    supported: boolean; reachable: boolean; detail?: string;
+    settings?: IdleSettings; status?: { state: string; reason: string };
 }
 export interface Found {
     host: string; name: string; api_port: number; access: 'open' | 'token' | 'unknown';

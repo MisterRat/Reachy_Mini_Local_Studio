@@ -130,6 +130,32 @@
       <button id="rd-token-edit" class="secondary">Paste a token…</button>
     </div>
 
+    <h3>Idle behaviours</h3>
+    <p class="hint">Small movements while nobody is using the robot: it breathes, looks around and moves its antennas. Only while it is awake (it never wakes the robot up), and it stops the moment anything else moves the robot. Saved on the robot, so it works with Studio closed. Needs the local-first daemon.</p>
+    <p id="idle-note" class="hint"></p>
+    <div id="idle-form">
+      <div class="row">
+        <label><input id="idle-enabled" type="checkbox"> Idle behaviours on</label>
+      </div>
+      <div class="row">
+        <label><input id="idle-breathing" type="checkbox"> Breathing</label>
+        <label><input id="idle-look" type="checkbox"> Looking around</label>
+        <label><input id="idle-antennas" type="checkbox"> Antennas</label>
+      </div>
+      <div class="row">
+        <label>How often
+          <select id="idle-pace">
+            <option value="calm">Calm</option>
+            <option value="normal">Normal</option>
+            <option value="lively">Lively</option>
+          </select>
+        </label>
+        <label>Start after <input id="idle-after" type="number" min="5" max="3600" size="5"> seconds without use</label>
+        <label>Stop after <input id="idle-limit" type="number" min="0" max="1440" size="5"> minutes (0: no limit)</label>
+      </div>
+      <div class="row"><button id="idle-save">Save idle settings</button><span id="idle-status" class="hint"></span></div>
+    </div>
+
     <h3>Robot software</h3>
     <p class="hint">These sign in to the robot over SSH (Wireless robots: user <code>pollen</code>, password <code>root</code> unless you changed it). Every change makes a backup first and rolls back by itself if the robot doesn't come back.</p>
     <div class="row">

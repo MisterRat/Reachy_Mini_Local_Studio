@@ -335,6 +335,47 @@ def create_app(state: App) -> FastAPI:
 
     # ------------------------------------------------------------ remote access
 
+    IDLE_MISSING = ("This robot's software has no idle behaviours. They come with the local-first daemon "
+                    "(Robot software, below): install it, or update it if it is already installed.")
+
+    @app.get("/api/robots/{robot_id}/idle", dependencies=auth)
+    async def robot_idle(robot_id: str) -> dict[str, Any]:
+        get_entry(robot_id)
+        try:
+            r = await state.robots.request("GET", "idle", robot_id=robot_id, timeout=6)
+        except RobotUnavailable as e:
+            return {"supported": False, "reachable": False, "detail": str(e)}
+        if r.status_code == 404:
+            return {"supported": False, "reachable": True, "detail": IDLE_MISSING}
+        if r.status_code == 401:
+            return {"supported": False, "reachable": True,
+                    "detail": "The robot refused the access token (set it above)."}
+        if r.status_code >= 400:
+            return {"supported": False, "reachable": True, "detail": f"Robot answered HTTP {r.status_code}"}
+        return {"supported": True, "reachable": True, **r.json()}
+
+    @app.put("/api/robots/{robot_id}/idle", dependencies=auth)
+    async def robot_idle_set(robot_id: str, request: Request) -> dict[str, Any]:
+        get_entry(robot_id)
+        b = await request.json()
+        allowed = {"enabled", "breathing", "look_around", "antennas", "pace", "start_after_s", "time_limit_min"}
+        body = {k: v for k, v in (b or {}).items() if k in allowed}
+        try:
+            r = await state.robots.request("PUT", "idle", robot_id=robot_id, json=body, timeout=8)
+        except RobotUnavailable as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        if r.status_code == 404:
+            raise HTTPException(status_code=409, detail=IDLE_MISSING)
+        if r.status_code == 401:
+            raise HTTPException(status_code=502, detail="The robot refused the access token (set it above).")
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise HTTPException(status_code=400, detail=f"The robot refused these settings: {str(detail)[:300]}")
+        return {"supported": True, "reachable": True, **r.json()}
+
     @app.get("/api/remote/robots", dependencies=auth)
     async def remote_robots() -> dict[str, Any]:
         """Robots online on the relay (to add or check them in the Robots tab)."""
