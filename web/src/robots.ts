@@ -1,6 +1,6 @@
 /** Robots tab: find robots, keep a list, manage their daemon and access token. */
 
-import { ApiError, api, type Found, type Job, type Robot } from './api.js';
+import { ApiError, api, type Found, type IdleInfo, type Job, type Robot } from './api.js';
 import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
 
 let robots: Robot[] = [];
@@ -60,6 +60,80 @@ function renderDetail() {
     show($('backup-select'), false);
     show($('restore-btn'), false);
     $('rd-status').textContent = '';
+    void loadIdle(r.id);
+}
+
+// ------------------------------------------------------------ idle behaviours
+
+let idleFor: string | null = null;
+
+function idleStateText(info: IdleInfo): string {
+    const st = info.status;
+    if (!st) return '';
+    const label: Record<string, string> = { off: 'Off', waiting: 'Waiting', moving: 'Moving', paused: 'Paused' };
+    return `Now: ${label[st.state] ?? st.state}. ${st.reason}.`.replace('..', '.');
+}
+
+async function loadIdle(id: string) {
+    idleFor = id;
+    $('idle-note').textContent = 'Asking the robot…';
+    $('idle-status').textContent = '';
+    show($('idle-form'), false);
+    let info: IdleInfo;
+    try { info = await api.idle(id); } catch (e) { info = { supported: false, reachable: false, detail: errText(e) }; }
+    if (idleFor !== id) return; // another robot was picked meanwhile
+    if (!info.supported || !info.settings) {
+        $('idle-note').textContent = info.detail ?? 'Not available on this robot.';
+        return;
+    }
+    const s = info.settings;
+    $<HTMLInputElement>('idle-enabled').checked = s.enabled;
+    $<HTMLInputElement>('idle-breathing').checked = s.breathing;
+    $<HTMLInputElement>('idle-look').checked = s.look_around;
+    $<HTMLInputElement>('idle-antennas').checked = s.antennas;
+    $<HTMLSelectElement>('idle-pace').value = s.pace;
+    $<HTMLInputElement>('idle-after').value = String(s.start_after_s);
+    $<HTMLInputElement>('idle-limit').value = String(s.time_limit_min);
+    $('idle-note').textContent = '';
+    $('idle-status').textContent = idleStateText(info);
+    show($('idle-form'), true);
+}
+
+async function saveIdle() {
+    if (!selected) return;
+    const after = Number($<HTMLInputElement>('idle-after').value);
+    const limit = Number($<HTMLInputElement>('idle-limit').value);
+    if (!Number.isInteger(after) || after < 5 || after > 3600) {
+        $('idle-status').textContent = 'Start after: enter a whole number of seconds from 5 to 3600.';
+        return;
+    }
+    if (!Number.isInteger(limit) || limit < 0 || limit > 1440) {
+        $('idle-status').textContent = 'Stop after: enter a whole number of minutes from 0 to 1440.';
+        return;
+    }
+    try {
+        await api.saveIdle(selected, {
+            enabled: $<HTMLInputElement>('idle-enabled').checked,
+            breathing: $<HTMLInputElement>('idle-breathing').checked,
+            look_around: $<HTMLInputElement>('idle-look').checked,
+            antennas: $<HTMLInputElement>('idle-antennas').checked,
+            pace: $<HTMLSelectElement>('idle-pace').value as 'calm' | 'normal' | 'lively',
+            start_after_s: after,
+            time_limit_min: limit,
+        });
+        $('idle-status').textContent = 'Saved.';
+        // The robot applies new settings on its next step (about a second), so ask again then.
+        const id = selected;
+        setTimeout(() => void refreshIdleStatus(id), 1500);
+    } catch (e) { $('idle-status').textContent = errText(e); }
+}
+
+async function refreshIdleStatus(id: string) {
+    if (idleFor !== id) return;
+    try {
+        const info = await api.idle(id);
+        if (idleFor === id && info.supported) $('idle-status').textContent = `Saved. ${idleStateText(info)}`;
+    } catch { /* keep "Saved." */ }
 }
 
 async function tokenValue(): Promise<string | null> {
@@ -244,6 +318,7 @@ export function showRelayButton(mode: string) {
 export function initRobots() {
     $('relay-robots').onclick = () => void relayRobots();
     $('discover').onclick = () => void discover();
+    $('idle-save').onclick = () => void saveIdle();
     $('add-manual').onclick = () => void addManual();
     $('rd-save').onclick = async () => {
         if (!selected) return;
