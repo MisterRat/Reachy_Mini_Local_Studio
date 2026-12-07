@@ -106,7 +106,7 @@ def test_probe_identifies_robots(fakes):
 
 def test_daemon_job_stores_the_new_token(local, config, monkeypatch):
     class FakeRobot:
-        def __init__(self, host, user, password):
+        def __init__(self, host, user, password, token=None):
             assert (user, password) == ("pollen", "secret")
         def check_is_reachy(self):
             pass
@@ -150,6 +150,21 @@ def test_idle_settings_round_trip(local, config):
     finally:
         fs.IDLE["supported"] = True
         fs.IDLE["settings"]["enabled"] = False
+
+
+def test_daemon_job_on_simulator_explains(local, config, monkeypatch):
+    monkeypatch.setattr(daemon_swap, "http_json",
+                        lambda url, timeout=5, token=None: {"state": "running", "simulation_enabled": True})
+    rid = config.settings.robots[0].id
+    job = local.post(f"/api/robots/{rid}/daemon", json={"action": "status"}).json()["job"]
+    import time
+    for _ in range(100):
+        j = local.get(f"/api/jobs/{job}").json()
+        if j["state"] != "running":
+            break
+        time.sleep(0.02)
+    assert j["state"] == "failed" and any("simulator" in x for x in j["lines"]), j
+    assert not any("port 22" in x or "SSH:" in x for x in j["lines"])
 
 
 def test_ui_served(local):
