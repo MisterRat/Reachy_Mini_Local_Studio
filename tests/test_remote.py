@@ -112,7 +112,7 @@ def test_hugging_face_mode_has_no_robot_commands(config, local):
     config.update_robot(entry.id, connection="relay")
     config.update(remote_mode="huggingface")
     config.secrets.set("hf_token", "hf_abc")
-    assert "only carries video" in local.get(f"/api/robots/{entry.id}/status").json()["error"]
+    assert "only video, voice and chat" in local.get(f"/api/robots/{entry.id}/status").json()["error"]
     assert local.get("/api/config").json()["robot"]["relay"]["url"] == HF_RELAY_URL
 
 
