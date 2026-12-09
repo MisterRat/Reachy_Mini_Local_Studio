@@ -48,6 +48,7 @@ jobs:
         with:
           name: web-dist
           path: web/dist
+          retention-days: 1 # only the builds below use it, in the same run
 
   worker:
     name: Relay Worker
@@ -72,6 +73,7 @@ jobs:
         with:
           name: relay-worker
           path: worker/dist/index.js
+          retention-days: 1 # only the builds below use it, in the same run
 
   build:
     name: ${{ matrix.name }}
@@ -141,6 +143,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: out/*
+          retention-days: 3 # Actions storage is billed by the hour: keep a build a few days, not 90 (tagged versions go to Releases)
 
   release:
     name: Release
