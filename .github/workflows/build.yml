@@ -14,8 +14,8 @@ permissions:
 
 env:
   # The fork of reachy_mini whose JS SDK (local mode + access token) the UI uses.
+  # Which version: reachy_studio/fork_version.py (the same one Studio installs on the robot).
   SDK_REPO: MisterRat/reachy_mini
-  SDK_REF: main
 
 jobs:
   web:
@@ -23,6 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Which fork version
+        run: |
+          ref=$(python3 -c "import runpy; print(runpy.run_path('reachy_studio/fork_version.py')['FORK_REF'])")
+          echo "SDK_REF=$ref" >> "$GITHUB_ENV"
+          echo "Building against the fork at **$ref**" >> "$GITHUB_STEP_SUMMARY"
       # The UI expects the fork next to this repo (../reachy_mini), as in local development.
       - uses: actions/checkout@v4
         with:
