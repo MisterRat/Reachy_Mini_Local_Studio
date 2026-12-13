@@ -12,4 +12,4 @@ when the fork publishes a release (``vX.Y.Z-local``, Pollen's release plus
 the fork's changes), that workflow opens a pull request changing this line.
 """
 
-FORK_REF = "main"
+FORK_REF = "v1.16.0-local"
