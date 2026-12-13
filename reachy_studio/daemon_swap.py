@@ -36,10 +36,13 @@ from pathlib import Path
 
 import paramiko
 
+from reachy_studio.fork_version import FORK_REF as _FORK_VERSION
+
 __version__ = "1.0.0"
 
 FORK_REPO = os.environ.get("REACHY_SWAP_FORK_REPO", "https://github.com/MisterRat/reachy_mini.git")
-FORK_REF = "main"
+# The fork version this Studio was built and tested with (see fork_version.py).
+FORK_REF = os.environ.get("REACHY_SWAP_FORK_REF") or _FORK_VERSION
 DAEMON_VENV = "/venvs/mini_daemon"
 APPS_VENV = "/venvs/apps_venv"
 SERVICE = "reachy-mini-daemon"
