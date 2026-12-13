@@ -119,3 +119,17 @@ def test_local_ssh_refusal_mentions_simulator(monkeypatch):
         assert "simulator" in str(e) and "port 22" not in str(e)
     else:
         raise AssertionError("expected SwapError")
+
+
+def test_installs_the_fork_version_studio_was_built_with(monkeypatch):
+    """The robot gets the fork version in fork_version.py (the one the UI's SDK comes from)."""
+    import importlib
+
+    from reachy_studio import fork_version
+
+    monkeypatch.delenv("REACHY_SWAP_FORK_REF", raising=False)
+    assert importlib.reload(swap).FORK_REF == fork_version.FORK_REF
+    monkeypatch.setenv("REACHY_SWAP_FORK_REF", "v1.2.3-local")
+    assert importlib.reload(swap).FORK_REF == "v1.2.3-local"
+    monkeypatch.delenv("REACHY_SWAP_FORK_REF")
+    importlib.reload(swap)
