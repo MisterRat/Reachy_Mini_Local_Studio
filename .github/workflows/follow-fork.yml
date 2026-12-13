@@ -1,0 +1,114 @@
+# Follow the fork: when the local-first fork publishes a release
+# (vX.Y.Z-local, Pollen's release + the fork's changes), open a pull request
+# that switches Studio to it (reachy_studio/fork_version.py).
+#
+# The pull request runs the normal build: web UI against that version's SDK,
+# tests, and the built app's self-test on Windows, macOS and Linux. All green:
+# click Merge. The next Studio release then installs that version on robots.
+#
+# Starts when the fork announces a release, every day anyway, or now with
+# Actions -> "Follow the fork" -> Run workflow.
+#
+# Needs the repository secret SYNC_TOKEN, the same token as in the fork (see
+# the fork's fork/README.md): pull requests opened with GitHub's built-in token
+# don't start the build.
+name: Follow the fork
+
+on:
+  repository_dispatch:
+    types: [fork-release]
+  schedule:
+    - cron: "53 16 * * *"  # every day 16:53 UTC (10:53 in Chicago), after the fork's release job
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: follow-fork
+
+env:
+  FORK_URL: https://github.com/MisterRat/reachy_mini.git
+  BRANCH: follow/fork
+  VERSION_FILE: reachy_studio/fork_version.py
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the one-time setup
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            {
+              echo "### One-time setup needed"
+              echo "Add the repository secret **SYNC_TOKEN**: the same token as in the fork"
+              echo "(fork repository, fork/README.md, section *One-time setup*)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Newest fork release
+        id: newest
+        run: |
+          current=$(python3 -c "import runpy; print(runpy.run_path('$VERSION_FILE')['FORK_REF'])")
+          newest=$(git ls-remote --tags --refs "$FORK_URL" 'v*-local*' | python3 -c '
+          import re, sys
+          best = None
+          for line in sys.stdin:
+              tag = line.split("refs/tags/")[-1].strip()
+              m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)-local(?:\.(\d+))?", tag)
+              if m:
+                  key = (int(m[1]), int(m[2]), int(m[3]), int(m[4] or 1))
+                  if best is None or key > best[0]:
+                      best = (key, tag)
+          print(best[1] if best else "")
+          ')
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          if [ -z "$newest" ]; then
+            echo "The fork has no release yet; Studio stays on **$current**." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$newest" = "$current" ]; then
+            echo "Studio already uses the newest fork release, **$current**." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "New fork release **$newest** (Studio uses **$current**)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Open the pull request
+        if: steps.newest.outputs.newest != '' && steps.newest.outputs.newest != steps.newest.outputs.current
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          NEWEST: ${{ steps.newest.outputs.newest }}
+          CURRENT: ${{ steps.newest.outputs.current }}
+        run: |
+          git config user.name "follow-fork"
+          git config user.email "follow-fork@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          sed -i -E "s/^FORK_REF = \".*\"$/FORK_REF = \"$NEWEST\"/" "$VERSION_FILE"
+          grep -q "^FORK_REF = \"$NEWEST\"$" "$VERSION_FILE" || { echo "Couldn't update $VERSION_FILE"; exit 1; }
+          git commit -q -am "Use the fork's release $NEWEST"
+          git push --force --quiet origin "$BRANCH"
+          {
+            echo "The fork published **$NEWEST** (Pollen's release + the fork's changes, every fork check passed):"
+            echo "https://github.com/MisterRat/reachy_mini/releases/tag/$NEWEST"
+            echo
+            echo "This switches Studio from \`$CURRENT\` to \`$NEWEST\`:"
+            echo "- *Install the local-first daemon* puts $NEWEST on the robot,"
+            echo "- the web UI is built against $NEWEST's JavaScript SDK."
+            echo
+            echo "**What to do:** wait for the build (Windows, macOS, Linux, with the app's self-test)."
+            echo "All green: click *Merge pull request*. Robots get it with the next Studio release."
+          } > pr.md
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "Use the fork's release $NEWEST" --body-file pr.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "Use the fork's release $NEWEST" --body-file pr.md
+          fi
