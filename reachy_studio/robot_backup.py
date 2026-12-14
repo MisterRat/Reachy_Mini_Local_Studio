@@ -173,7 +173,7 @@ def check_archive(path: Path) -> list[dict[str, Any]]:
                     f = tar.extractfile(m)
                     assert f is not None
                     size = 0
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                    while chunk := f.read(1 << 20):
                         h.update(chunk)
                         size += len(chunk)
                     if size != m.size:
