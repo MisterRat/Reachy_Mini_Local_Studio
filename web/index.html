@@ -88,8 +88,7 @@
     <div class="row">
       <h2>Your robots</h2>
       <div class="spacer"></div>
-      <button id="discover">Find robots on the network</button>
-      <button id="add-manual" class="secondary">Add by address</button>
+      <button id="setup-robot">Set up a robot</button>
       <button id="relay-robots" class="secondary hidden">Robots on my relay</button>
     </div>
     <p id="discover-note" class="hint"></p>
@@ -104,22 +103,25 @@
       <button id="rd-select" class="secondary">Control this robot</button>
       <button id="rd-remove" class="secondary danger">Remove</button>
     </div>
-    <div class="grid2">
-      <label class="stack">Name <input id="rd-name" type="text"></label>
-      <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
-      <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
-      <label class="stack">Video/audio port <input id="rd-sig-port" type="number" min="1" max="65535"></label>
-    </div>
-    <div class="grid2">
-      <label class="stack">Reach this robot
-        <select id="rd-connection">
-          <option value="local">On my network (its address above)</option>
-          <option value="relay">Through my relay (from anywhere)</option>
-        </select>
-      </label>
-      <label class="stack">Its name on the relay <input id="rd-relay-name" type="text" placeholder="reachy_mini"></label>
-    </div>
-    <div class="row"><button id="rd-save">Save</button><span id="rd-status" class="hint"></span></div>
+    <details class="more">
+      <summary>More settings (name, address, ports, relay)</summary>
+      <div class="grid2">
+        <label class="stack">Name <input id="rd-name" type="text"></label>
+        <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
+        <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
+        <label class="stack">Video/audio port <input id="rd-sig-port" type="number" min="1" max="65535"></label>
+      </div>
+      <div class="grid2">
+        <label class="stack">Reach this robot
+          <select id="rd-connection">
+            <option value="local">On my network (its address above)</option>
+            <option value="relay">Through my relay (from anywhere)</option>
+          </select>
+        </label>
+        <label class="stack">Its name on the relay <input id="rd-relay-name" type="text" placeholder="reachy_mini"></label>
+      </div>
+      <div class="row"><button id="rd-save">Save</button><span id="rd-status" class="hint"></span></div>
+    </details>
 
     <h3>Access token</h3>
     <p class="hint">With the local-first daemon, other computers need this token to use the robot. Studio keeps it for you.</p>
@@ -342,6 +344,8 @@
       <label><input data-setting="check_updates" type="checkbox"> Check GitHub for new versions</label>
       <div class="row"><button type="button" id="check-update" class="secondary">Check now</button><span id="update-info" class="hint"></span></div>
       <p id="app-info" class="hint"></p>
+      <div class="row"><button type="button" id="rerun-wizard" class="secondary">Run the setup wizard again</button>
+        <span class="hint">Find a robot, connect to it and back it up. Nothing you set up is lost.</span></div>
     </section>
 
     <div class="savebar">
