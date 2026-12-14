@@ -73,6 +73,8 @@ class App:
         self.mcp_state: dict[str, Any] = {"running": False}
         #: Set by the desktop shell: bring the window to the front.
         self.on_show: Any = None
+        #: Set by the desktop shell when it has a window: pick_folder(start) -> path or None.
+        self.pick_folder: Any = None
 
 
 def create_app(state: App) -> FastAPI:
@@ -456,14 +458,16 @@ def create_app(state: App) -> FastAPI:
 
     # ------------------------------------------------------------ full backups (on this computer)
 
-    backups_root = config.folder / "backups"
+    def backups_root() -> Path:
+        chosen = s().backup_folder.strip()
+        return Path(chosen).expanduser() if chosen else config.folder / "backups"
     NEED_BACKUP = ("Studio changes nothing on a robot until a verified backup of it is on this "
                    "computer. Press \"Back up now\" (Robots tab, Backups on this computer) first.")
 
     def require_backup(entry: Any) -> None:
         # Robots reached through a relay can't be backed up (no SSH); they were
         # backed up on the home network before the relay was set up.
-        if entry.connection != "relay" and not robot_backup.has_verified(backups_root, entry.id):
+        if entry.connection != "relay" and not robot_backup.has_verified(backups_root(), entry.id):
             raise HTTPException(status_code=409, detail=NEED_BACKUP)
 
     async def nothing_to_back_up(entry: Any) -> bool:
@@ -476,10 +480,21 @@ def create_app(state: App) -> FastAPI:
     @app.get("/api/robots/{robot_id}/backups", dependencies=auth)
     async def robot_backups(robot_id: str) -> dict[str, Any]:
         entry = get_entry(robot_id)
-        items = [b.to_json() for b in robot_backup.list_local(backups_root, entry.id)]
+        items = [b.to_json() for b in robot_backup.list_local(backups_root(), entry.id)]
         required = entry.connection != "relay" and not await nothing_to_back_up(entry)
         return {"backups": items, "verified": any(b["verified"] for b in items),
-                "folder": str(robot_backup.robot_folder(backups_root, entry.id)), "required": required}
+                "folder": str(robot_backup.robot_folder(backups_root(), entry.id)),
+                "root": str(backups_root()), "required": required}
+
+    @app.post("/api/pick-folder", dependencies=auth)
+    async def pick_folder(request: Request) -> dict[str, Any]:
+        """Open the system's folder picker (desktop window only)."""
+        b = await request.json()
+        picker = getattr(state, "pick_folder", None)
+        if picker is None:
+            return {"supported": False, "path": None}
+        path = await asyncio.to_thread(picker, str(b.get("start") or backups_root()))
+        return {"supported": True, "path": path}
 
     @app.delete("/api/robots/{robot_id}/backups/{name}", dependencies=auth)
     async def robot_backup_delete(robot_id: str, name: str) -> dict[str, Any]:
@@ -487,7 +502,7 @@ def create_app(state: App) -> FastAPI:
         if state.jobs.busy:
             raise HTTPException(status_code=409, detail="Wait for the current robot task to finish.")
         try:
-            robot_backup.delete_local(backups_root, entry.id, name)
+            robot_backup.delete_local(backups_root(), entry.id, name)
         except daemon_swap.SwapError as e:
             raise HTTPException(status_code=404, detail=str(e)) from e
         return {"ok": True}
@@ -506,6 +521,7 @@ def create_app(state: App) -> FastAPI:
                   "status": "Check the robot's daemon", "backups": "List backups",
                   "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot",
                   "backup": "Back up the robot to this computer",
+                  "backup-check": "Check the robot is ready for a backup",
                   "restore-full": "Restore the robot from a backup on this computer"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
@@ -515,7 +531,7 @@ def create_app(state: App) -> FastAPI:
             require_backup(entry)
         if action == "restore-full":
             try:
-                chosen = robot_backup.find_local(backups_root, entry.id, str(b.get("backup") or ""))
+                chosen = robot_backup.find_local(backups_root(), entry.id, str(b.get("backup") or ""))
             except daemon_swap.SwapError as e:
                 raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -533,7 +549,7 @@ def create_app(state: App) -> FastAPI:
                 robot.check_is_reachy()
 
                 def backup() -> robot_backup.LocalBackup:
-                    return robot_backup.make_backup(robot, backups_root, entry.id, entry.name, emit)
+                    return robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
 
                 if action == "status":
                     now = robot.installed()
@@ -543,13 +559,18 @@ def create_app(state: App) -> FastAPI:
                         config.set_robot_token(entry.id, token)
                     emit(f"Installed: {now.describe()}")
                     made = None
-                    if not robot_backup.has_verified(backups_root, entry.id):
+                    if b.get("autoBackup", True) and not robot_backup.has_verified(backups_root(), entry.id):
                         emit("There is no backup of this robot on this computer yet: making one now.")
                         made = backup().name
                     return {"installed": now.describe(), "fork": now.is_fork, "tokenSupport": tokens,
                             "tokenSet": bool(token), "backup": made}
                 if action == "backup":
                     return {"backup": backup().name}
+                if action == "backup-check":
+                    checks = robot_backup.preflight(robot, backups_root())
+                    for c in checks:
+                        emit(f"{'OK  ' if c['ok'] else 'FIX '} {c['name']}: {c['detail']}")
+                    return {"checks": checks, "ok": all(c["ok"] for c in checks)}
                 if action == "restore-full":
                     try:
                         emit("First, a fresh backup of the robot as it is now …")

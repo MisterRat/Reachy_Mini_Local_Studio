@@ -195,6 +195,12 @@ class Settings:
     #: Your relay has a TURN key (set when Studio deployed it).
     relay_turn: bool = False
 
+    # Backups of robots (full copies made before any change to a robot).
+    #: Folder they are saved in; empty = "backups" in Studio's settings folder.
+    backup_folder: str = ""
+    #: The setup wizard has been completed once (it opens by itself until then).
+    setup_done: bool = False
+
     # Desktop behaviour
     close_to_tray: bool = True
     start_minimized: bool = False

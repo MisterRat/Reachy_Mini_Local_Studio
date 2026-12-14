@@ -251,10 +251,7 @@ def _facts(robot: Robot) -> dict[str, Any]:
     return {"robot": facts, "software": software}
 
 
-def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
-                progress: Callable[[str], None] | None = None) -> LocalBackup:
-    """Back the robot up to this computer and verify the copy. Raises SwapError on failure."""
-    say = progress or log
+def _paths(robot: Robot) -> tuple[str, list[str], list[str]]:
     home = robot.home()
     include = _expand(INCLUDE, home)
     exclude = _expand(EXCLUDE, home)
@@ -264,6 +261,58 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
     paths = [p for p in present_out.split() if p in include]
     if "venvs" not in paths:
         raise SwapError(f"{robot.host} does not look like a Reachy Mini Wireless (no /venvs).")
+    return home, paths, exclude
+
+
+def _used_kb(robot: Robot, paths: list[str], exclude: list[str]) -> int:
+    _, used = _sudo(robot, "du -sk " + " ".join(f"--exclude={shlex.quote(e)}" for e in exclude)
+                    + " " + " ".join(shlex.quote(f"{ROOT.rstrip('/')}/{p}") for p in paths)
+                    + " | awk '{s+=$1} END {print s}'")
+    try:
+        return int(used.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return 0
+
+
+def preflight(robot: Robot, root: Path) -> list[dict[str, Any]]:
+    """Checks before a backup, each {name, ok, detail}: sign-in, root rights, space."""
+    checks: list[dict[str, Any]] = [{"name": "Signed in to the robot", "ok": True,
+                                     "detail": f"{robot.user}@{robot.host}"}]
+    code, out = _sudo(robot, "true", timeout=60)
+    checks.append({"name": "Can read the robot's root-only files (Wi-Fi networks, system settings)",
+                   "ok": code == 0,
+                   "detail": "" if code == 0 else "sudo refused: " + out.strip()[-200:]})
+    if code != 0:
+        return checks
+    home, paths, exclude = _paths(robot)
+    used_kb = _used_kb(robot, paths, exclude)
+    need_robot = int(used_kb * 0.7 + 100_000)
+    free_robot = robot.free_kb(home)
+    checks.append({"name": "Room on the robot to pack the backup", "ok": free_robot >= need_robot,
+                   "detail": f"{free_robot // 1024} MB free, about {need_robot // 1024} MB needed"})
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        probe = root / ".studio-write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        free_pc = shutil.disk_usage(root).free
+        need_pc = int(used_kb * 1024 * 0.7 + 200_000_000)
+        checks.append({"name": "Room in the backup folder on this computer", "ok": free_pc >= need_pc,
+                       "detail": f"{free_pc // 1_000_000} MB free in {root}, about "
+                                 f"{need_pc // 1_000_000} MB needed"})
+    except OSError as e:
+        checks.append({"name": "Room in the backup folder on this computer", "ok": False,
+                       "detail": f"Can't write to {root}: {e}"})
+    checks.append({"name": "Size of the backup", "ok": True,
+                   "detail": f"about {used_kb // 1024} MB of files, packed to roughly a third"})
+    return checks
+
+
+def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
+                progress: Callable[[str], None] | None = None) -> LocalBackup:
+    """Back the robot up to this computer and verify the copy. Raises SwapError on failure."""
+    say = progress or log
+    home, paths, exclude = _paths(robot)
 
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     folder = robot_folder(root, robot_id) / stamp
@@ -275,13 +324,7 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
         say(f"Backing up {robot_name} to this computer: {', '.join('/' + p for p in paths)}")
         facts = _facts(robot)
         # Room on the robot for the packed file (it is compressed: a fraction of this).
-        _, used = _sudo(robot, "du -sk " + " ".join(f"--exclude={shlex.quote(e)}" for e in exclude)
-                        + " " + " ".join(shlex.quote(f"{ROOT.rstrip('/')}/{p}") for p in paths)
-                        + " | awk '{s+=$1} END {print s}'")
-        try:
-            used_kb = int(used.strip().splitlines()[-1])
-        except (ValueError, IndexError):
-            used_kb = 0
+        used_kb = _used_kb(robot, paths, exclude)
         robot.run(f"mkdir -p {shlex.quote(work)} && rm -f {shlex.quote(remote)}")
         free_kb = robot.free_kb(work)
         if used_kb and free_kb < used_kb * 0.7 + 100_000:

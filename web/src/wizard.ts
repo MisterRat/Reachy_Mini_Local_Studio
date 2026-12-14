@@ -1,0 +1,297 @@
+/**
+ * Setup wizard: find the robot, connect to it, back it up. Opens by itself until
+ * it has been finished once; "Set up a robot" (Robots tab) and "Run the setup
+ * wizard again" (Settings) open it again. Nothing on the robot changes here
+ * except reading it for the backup.
+ */
+
+import { ApiError, api, type BackupList, type Found, type Job, type Robot } from './api.js';
+import { ROBOTS_CHANGED, emit, errText, h, showTab } from './ui.js';
+
+type Check = { name: string; ok: boolean; detail: string };
+
+const STEPS = ['Find your robot', 'Connect', 'Back up'];
+
+let dlg: HTMLDialogElement | null = null;
+let body: HTMLElement;
+let stepLabel: HTMLElement;
+let robot: Robot | null = null;
+let sshUser = 'pollen';
+let sshPass = 'root';
+
+export function openWizard() {
+    if (dlg) return;
+    robot = null;
+    dlg = h('dialog', { className: 'wizard' });
+    stepLabel = h('p', { className: 'hint wz-step' });
+    body = h('div', { className: 'wz-body' });
+    const close = h('button', { type: 'button', className: 'secondary wz-close', title: 'Close' }, 'Close');
+    close.onclick = () => closeWizard();
+    dlg.append(h('div', { className: 'card' }, h('div', { className: 'row' }, stepLabel, h('span', { className: 'spacer' }), close), body));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); closeWizard(); });
+    document.body.append(dlg);
+    dlg.showModal();
+    void stepFind();
+}
+
+function closeWizard() {
+    dlg?.close();
+    dlg?.remove();
+    dlg = null;
+    emit(ROBOTS_CHANGED);
+}
+
+function setStep(n: number, ...content: Array<Node | string>) {
+    stepLabel.textContent = `Step ${n} of ${STEPS.length} · ${STEPS[n - 1]}`;
+    body.replaceChildren(...content);
+}
+
+const p = (text: string, cls = '') => h('p', { className: cls }, text);
+const btn = (label: string, onclick: () => void, secondary = false) => {
+    const b = h('button', { type: 'button', className: secondary ? 'secondary' : '' }, label);
+    b.onclick = onclick;
+    return b;
+};
+
+// ------------------------------------------------------------ 1. find
+
+async function stepFind() {
+    const status = p('Looking for Reachy Minis on your network…', 'hint');
+    const list = h('div', { className: 'wz-list' });
+    const manual = h('div', { className: 'stack hidden' });
+    const address = h('input', { type: 'text', placeholder: 'reachy-mini.local or 192.168.1.50', autocomplete: 'off' });
+    manual.append(p("Type the robot's address:", 'hint'),
+        h('div', { className: 'row' }, address, btn('Use this address', () => {
+            const host = address.value.trim();
+            if (host) void choose({ host, name: host, api_port: 8000 });
+        })));
+    const again = btn('Search again', () => void search(), true);
+    const notListed = btn("My robot isn't listed", () => { manual.classList.remove('hidden'); address.focus(); }, true);
+    setStep(1,
+        h('h2', {}, 'Find your robot'),
+        p('Switch Reachy Mini on and wait until it has started (about a minute). This computer and the robot need to be on the same Wi-Fi.'),
+        status, list, h('div', { className: 'row' }, again, notListed), manual);
+
+    async function search() {
+        again.disabled = true;
+        status.textContent = 'Looking for Reachy Minis on your network…';
+        list.replaceChildren();
+        try {
+            const { found } = await api.discover();
+            status.textContent = found.length
+                ? (found.length === 1 ? 'Found your robot:' : `Found ${found.length} robots. Pick yours:`)
+                : 'No robot found yet. Check that it is switched on and on the same Wi-Fi, then search again. Or type its address.';
+            for (const f of found) {
+                const card = h('button', { type: 'button', className: 'secondary wz-card' },
+                    h('strong', {}, f.name), h('span', { className: 'hint' }, f.host + (f.version ? ` · software ${f.version}` : '')));
+                card.onclick = () => void choose(f);
+                list.append(card);
+            }
+        } catch (e) {
+            status.textContent = `The search failed: ${errText(e)}`;
+        } finally {
+            again.disabled = false;
+        }
+    }
+    await search();
+}
+
+async function choose(f: Pick<Found, 'host' | 'name' | 'api_port'>) {
+    try {
+        const { robots } = await api.robots();
+        robot = robots.find((r) => r.host === f.host && r.connection !== 'relay')
+            ?? await api.addRobot({ name: f.name, host: f.host, apiPort: f.api_port });
+        await api.selectRobot(robot.id);
+        void stepConnect();
+    } catch (e) {
+        body.append(p(`Could not add it: ${errText(e)}`, 'error'));
+    }
+}
+
+// ------------------------------------------------------------ 2. connect
+
+async function stepConnect() {
+    const r = robot!;
+    const list = h('ul', { className: 'wz-checks' });
+    const next = h('div', { className: 'row' });
+    setStep(2, h('h2', {}, `Connect to ${r.name}`), list, next);
+    const line = (text: string) => {
+        const li = h('li', { className: 'busy' }, text);
+        list.append(li);
+        return {
+            ok: (t?: string) => { li.className = 'ok'; if (t) li.textContent = t; },
+            fail: (t: string) => { li.className = 'fail'; li.textContent = t; },
+        };
+    };
+
+    const reach = line('Reaching the robot…');
+    let st = await api.robotStatus(r.id).catch(() => ({ reachable: false } as { reachable: boolean; authorized?: boolean }));
+    if (!st.reachable) {
+        reach.fail(`Can't reach ${r.host}. Is it switched on, and on the same Wi-Fi as this computer?`);
+        next.append(btn('Try again', () => void stepConnect()), btn('Back', () => void stepFind(), true));
+        return;
+    }
+    reach.ok(`The robot answers at ${r.host}.`);
+
+    const info: BackupList = await api.backups(r.id);
+    if (!info.required) {
+        // Simulator or Lite: nothing to sign in to or back up.
+        line('').ok(st.authorized === false
+            ? 'Connected, but it asks for an access token: paste it on the Robots tab.'
+            : 'Connected. This is the simulator or a Reachy Mini Lite: it has nothing to back up.');
+        next.append(btn('Finish', () => void finish()));
+        return;
+    }
+
+    const sign = line(`Signing in to the robot as ${sshUser}…`);
+    const job = await runJob(r.id, { action: 'status', autoBackup: false }, () => {});
+    if (job.state !== 'done') {
+        const refused = /refused|password/i.test(job.error ?? '');
+        sign.fail(refused
+            ? `The robot didn't accept the password for "${sshUser}". If you changed it, type it here:`
+            : `Signing in failed: ${firstLine(job.error)}`);
+        next.append(credentials(() => void stepConnect()), btn('Back', () => void stepFind(), true));
+        return;
+    }
+    sign.ok(`Signed in. The robot runs ${String(job.result?.installed ?? 'its software')}.`);
+    st = await api.robotStatus(r.id);
+    if (st.authorized === false) line('').fail('The robot asks for an access token Studio does not have. Paste it on the Robots tab.');
+    else line('').ok('Studio can control the robot.');
+    next.append(btn('Next: back it up', () => void stepBackup()));
+}
+
+function credentials(retry: () => void): HTMLElement {
+    const user = h('input', { type: 'text', value: sshUser, size: 10 });
+    const pass = h('input', { type: 'password', value: '', size: 14, placeholder: 'password' });
+    return h('div', { className: 'row' },
+        h('label', {}, 'User ', user), h('label', {}, 'Password ', pass),
+        btn('Try again', () => { sshUser = user.value.trim() || 'pollen'; sshPass = pass.value || sshPass; retry(); }));
+}
+
+// ------------------------------------------------------------ 3. back up
+
+async function stepBackup() {
+    const r = robot!;
+    const info = await api.backups(r.id);
+    const folder = h('input', { type: 'text', value: info.root, className: 'wz-folder' });
+    const pick = btn('Choose…', async () => {
+        const res = await api.pickFolder(folder.value);
+        if (!res.supported) { pick.classList.add('hidden'); folder.focus(); return; }
+        if (res.path) folder.value = res.path;
+    }, true);
+    const area = h('div', { className: 'stack' });
+    const start = btn(info.verified ? 'Make a new backup' : 'Start the backup', () => void run());
+    const existing = info.backups.find((b) => b.verified);
+    setStep(3,
+        h('h2', {}, `Back up ${r.name}`),
+        p('Before Studio changes anything on your robot, it saves a complete copy on this computer, so you can always put the robot back exactly as it was.'),
+        h('ul', {},
+            h('li', {}, 'its software (the robot program and its apps)'),
+            h('li', {}, 'its settings, files and the voice app\'s memory'),
+            h('li', {}, 'its Wi-Fi networks and system settings')),
+        h('label', { className: 'stack' }, 'Save backups in', h('div', { className: 'row' }, folder, pick)),
+        p('For example a backup drive or a folder on your NAS. Backups already made stay where they are.', 'hint'),
+        existing ? p(`This robot already has a verified backup from ${fmtDate(existing.created)}.`, 'hint') : '',
+        h('div', { className: 'row' }, start, ...(existing ? [btn('Finish', () => void finish(), true)] : [])),
+        area);
+
+    async function run() {
+        start.disabled = true;
+        area.replaceChildren();
+        const chosen = folder.value.trim();
+        if (chosen !== info.root) {
+            try { await api.saveSettings({ backup_folder: chosen }); } catch (e) {
+                area.append(p(`Could not use that folder: ${errText(e)}`, 'error'));
+                start.disabled = false;
+                return;
+            }
+        }
+        area.append(p('Checking everything is ready…', 'hint'));
+        const check = await runJob(r.id, { action: 'backup-check' }, () => {});
+        area.replaceChildren();
+        const checks = (check.result?.checks as Check[] | undefined) ?? [];
+        const ul = h('ul', { className: 'wz-checks' });
+        for (const c of checks) ul.append(h('li', { className: c.ok ? 'ok' : 'fail' }, c.detail ? `${c.name}: ${c.detail}` : c.name));
+        area.append(ul);
+        if (check.state !== 'done' || !check.result?.ok) {
+            if (check.error) area.append(p(firstLine(check.error), 'error'));
+            area.append(p('Fix what is marked, then press Start again.', 'hint'));
+            start.disabled = false;
+            return;
+        }
+        const stages = ['Packing on the robot', 'Copying to this computer', 'Checking every file'];
+        const bar = h('div', { className: 'wz-stages' }, ...stages.map((s) => h('span', {}, s)));
+        const now = p('Starting…', 'hint');
+        const log = h('pre', { className: 'job' });
+        area.append(bar, now, h('details', {}, h('summary', {}, 'Details'), log));
+        const mark = (i: number) => bar.querySelectorAll('span').forEach((s, k) => {
+            s.className = k < i ? 'done' : k === i ? 'busy' : '';
+        });
+        mark(0);
+        const job = await runJob(r.id, { action: 'backup' }, (lineText) => {
+            log.textContent += lineText + '\n';
+            if (/Packing/.test(lineText)) mark(0);
+            if (/Copying/.test(lineText)) mark(1);
+            if (/Reading it back|matches the robot/.test(lineText)) mark(2);
+            const mb = /(\d+) of (\d+) MB/.exec(lineText);
+            now.textContent = mb ? `${mb[1]} of ${mb[2]} MB copied` : lineText.replace(/^\d\d:\d\d:\d\d\s+/, '');
+        });
+        if (job.state !== 'done') {
+            now.textContent = '';
+            area.append(p(`The backup did not finish: ${firstLine(job.error)}`, 'error'),
+                p('Nothing on the robot was changed. Press Start to try again.', 'hint'));
+            start.disabled = false;
+            return;
+        }
+        mark(3);
+        void stepDone(String(job.result?.backup ?? ''));
+    }
+}
+
+async function stepDone(name: string) {
+    const info = await api.backups(robot!.id);
+    const b = info.backups.find((x) => x.name === name) ?? info.backups[0];
+    setStep(3,
+        h('h2', {}, 'Your robot is backed up'),
+        h('ul', { className: 'wz-checks' },
+            h('li', { className: 'ok' }, `Backup verified: ${b?.files?.toLocaleString() ?? '?'} items, ${b?.bytes ? (b.bytes / 1e6).toFixed(0) : '?'} MB`),
+            h('li', { className: 'ok' }, `Saved in ${b?.folder ?? info.folder}`)),
+        p('Studio can now make changes to the robot. It makes a fresh backup before every software change, and never deletes backups by itself.'),
+        p('Next you can talk to Reachy on the Robot tab, connect your own AI in Settings, or install the private robot software on the Robots tab.', 'hint'),
+        h('div', { className: 'row' }, btn('Finish', () => void finish())));
+}
+
+async function finish() {
+    try { await api.saveSettings({ setup_done: true }); } catch { /* the wizard opens again next time */ }
+    closeWizard();
+    showTab('robot');
+}
+
+// ------------------------------------------------------------ helpers
+
+async function runJob(robotId: string, extra: Record<string, unknown>, onLine: (l: string) => void): Promise<Job> {
+    let id: string;
+    try {
+        id = (await api.daemon(robotId, { sshUser, sshPassword: sshPass, ...extra })).job;
+    } catch (e) {
+        const msg = e instanceof ApiError && e.status === 409 && !/backup/i.test(errText(e))
+            ? 'Another robot task is still running; wait for it and try again.' : errText(e);
+        return { id: '', title: '', state: 'failed', lines: [], next: 0, result: null, error: msg };
+    }
+    let since = 0;
+    for (;;) {
+        const job = await api.job(id, since);
+        since = job.next;
+        job.lines.forEach(onLine);
+        if (job.state !== 'running') return job;
+        await new Promise((r) => setTimeout(r, 700));
+    }
+}
+
+function firstLine(text: string | null | undefined): string {
+    return (text ?? "unknown error").split("\n")[0] ?? "";
+}
+
+function fmtDate(iso: string | null): string {
+    return iso ? iso.replace('T', ' ').slice(0, 16) : 'an earlier date';
+}

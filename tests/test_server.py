@@ -252,3 +252,49 @@ def test_daemon_job_on_simulator_explains(local, config, monkeypatch):
 
 def test_ui_served(local):
     assert "Reachy Mini Local Studio" in local.get("/").text
+
+
+def test_backup_folder_setting_and_picker(local, config, tmp_path):
+    rid = config.settings.robots[0].id
+    other = tmp_path / "nas-backups"
+    assert local.get(f"/api/robots/{rid}/backups").json()["root"] == str(config.folder / "backups")
+    local.put("/api/settings", json={"backup_folder": str(other)})
+    info = local.get(f"/api/robots/{rid}/backups").json()
+    assert info["root"] == str(other) and info["folder"].startswith(str(other))
+    # Backups are looked for in the chosen folder.
+    folder = robot_backup.robot_folder(other, rid) / "2026-12-14_120000"
+    folder.mkdir(parents=True)
+    (folder / robot_backup.ARCHIVE).write_bytes(b"a")
+    (folder / robot_backup.MANIFEST).write_text(json.dumps({"created": "2026-12-14T12:00:00", "verified": True,
+                                                            "archive": {"bytes": 1, "sha256": "x"}}))
+    assert local.get(f"/api/robots/{rid}/backups").json()["verified"]
+    # No desktop window in tests: the picker says so.
+    assert local.post("/api/pick-folder", json={}).json() == {"supported": False, "path": None}
+
+
+def test_wizard_connect_and_preflight(local, config, monkeypatch):
+    class FakeRobot:
+        def __init__(self, host, user, password, token=None):
+            pass
+        def check_is_reachy(self):
+            pass
+        def installed(self):
+            return daemon_swap.Installed("1.16.0", "pypi")
+        def close(self):
+            pass
+
+    made = []
+    monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
+    monkeypatch.setattr(robot_backup, "make_backup", lambda *a, **k: made.append(1))
+    monkeypatch.setattr(robot_backup, "preflight",
+                        lambda robot, root: [{"name": "Room", "ok": False, "detail": "full"}])
+    rid = config.settings.robots[0].id
+    # The wizard's connect step signs in without making a backup yet.
+    body = {"action": "status", "autoBackup": False}
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json=body).json()["job"])
+    assert j["state"] == "done" and j["result"]["backup"] is None and made == []
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "backup-check"}).json()["job"])
+    assert j["result"] == {"checks": [{"name": "Room", "ok": False, "detail": "full"}], "ok": False}
+    assert config.settings.setup_done is False
+    local.put("/api/settings", json={"setup_done": True})
+    assert config.settings.setup_done is True

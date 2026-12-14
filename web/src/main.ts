@@ -3,6 +3,7 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initRobots, refreshRobots } from './robots.js';
+import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
 import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, on, show, showTab } from './ui.js';
@@ -325,6 +326,11 @@ async function start() {
     void connect();
     startDashboard();
     if (!config.robot) showTab('robots');
+    // First start (or setup never finished): walk the user through it.
+    try {
+        const settings = await api.settings();
+        if (!settings.setup_done) openWizard();
+    } catch { /* Settings unavailable: the Robots tab still works */ }
 }
 
 async function boot() {
@@ -349,6 +355,7 @@ async function boot() {
 
 initRobots();
 initSettings();
+document.getElementById('rerun-wizard')!.onclick = () => openWizard();
 document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => { t.onclick = () => showTab(t.dataset.tab!); });
 document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
     a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.goto!); };

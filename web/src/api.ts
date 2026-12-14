@@ -93,6 +93,8 @@ export const api = {
     idle: (id: string) => request<IdleInfo>(`/api/robots/${id}/idle`),
     saveIdle: (id: string, b: Partial<IdleSettings>) => request<IdleInfo>(`/api/robots/${id}/idle`, json(b, 'PUT')),
     job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
+    pickFolder: (start: string) =>
+        request<{ supported: boolean; path: string | null }>('/api/pick-folder', json({ start })),
     backups: (id: string) => request<BackupList>(`/api/robots/${id}/backups`),
     deleteBackup: (id: string, name: string) =>
         request<{ ok: boolean }>(`/api/robots/${id}/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
@@ -135,7 +137,7 @@ export interface Backup {
     name: string; created: string | null; verified: boolean; bytes: number | null; files: number | null;
     software: string | null; hostname: string | null; folder: string;
 }
-export interface BackupList { backups: Backup[]; verified: boolean; folder: string; required: boolean }
+export interface BackupList { backups: Backup[]; verified: boolean; folder: string; root: string; required: boolean }
 export interface Job {
     id: string; title: string; state: 'running' | 'done' | 'failed'; lines: string[]; next: number;
     result: Record<string, unknown> | null; error: string | null;
