@@ -130,6 +130,21 @@
       <button id="rd-token-edit" class="secondary">Paste a token…</button>
     </div>
 
+    <h3>Backups on this computer</h3>
+    <p class="hint">A complete copy of the robot: both software environments, its settings and files, its Wi-Fi networks and system settings, saved on this computer and checked file by file. Studio changes nothing on the robot until a backup exists, and makes a fresh one before every software change. Backups are never deleted automatically.</p>
+    <div class="row">
+      <label>SSH user <input id="ssh-user" type="text" value="pollen" size="10"></label>
+      <label>Password <input id="ssh-pass" type="password" value="root" size="10"></label>
+      <span class="hint">Wireless robots: user <code>pollen</code>, password <code>root</code> unless you changed it.</span>
+    </div>
+    <p id="bk-note" class="hint"></p>
+    <div class="row">
+      <button data-daemon="backup">Back up now</button>
+      <select id="bk-select" class="hidden"></select>
+      <button data-daemon="restore-full" id="bk-restore" class="secondary hidden">Restore this backup</button>
+      <button id="bk-delete" class="secondary hidden">Delete this backup</button>
+    </div>
+
     <h3>Idle behaviours</h3>
     <p class="hint">Small movements while nobody is using the robot: it breathes, looks around and moves its antennas. Only while it is awake (it never wakes the robot up), and it stops the moment anything else moves the robot. Saved on the robot, so it works with Studio closed. Needs the local-first daemon.</p>
     <p id="idle-note" class="hint"></p>
@@ -157,11 +172,7 @@
     </div>
 
     <h3>Robot software</h3>
-    <p class="hint">These sign in to the robot over SSH (Wireless robots: user <code>pollen</code>, password <code>root</code> unless you changed it). Every change makes a backup first and rolls back by itself if the robot doesn't come back.</p>
-    <div class="row">
-      <label>SSH user <input id="ssh-user" type="text" value="pollen" size="10"></label>
-      <label>Password <input id="ssh-pass" type="password" value="root" size="10"></label>
-    </div>
+    <p class="hint">These sign in to the robot over SSH with the user and password under <em>Backups on this computer</em>. Every change makes a fresh full backup first and rolls back by itself if the robot doesn't come back.</p>
     <div class="row">
       <button data-daemon="status" class="secondary">Check what's installed</button>
       <button data-daemon="fork">Install the local-first daemon</button>
@@ -170,10 +181,10 @@
       <button data-daemon="remote" class="secondary">Set up remote access on the robot</button>
     </div>
     <div class="row">
-      <button data-daemon="backups" class="secondary">List backups</button>
+      <button data-daemon="backups" class="secondary">List daemon copies on the robot</button>
       <select id="backup-select" class="hidden"></select>
-      <button data-daemon="restore" class="secondary hidden" id="restore-btn">Roll back to this backup</button>
-      <button data-daemon="delete-backups" class="secondary">Delete old backups</button>
+      <button data-daemon="restore" class="secondary hidden" id="restore-btn">Roll back to this daemon copy</button>
+      <button data-daemon="delete-backups" class="secondary">Delete old daemon copies</button>
     </div>
     <div id="job" class="job hidden">
       <div class="row"><strong id="job-title"></strong><span id="job-state" class="pill"></span></div>

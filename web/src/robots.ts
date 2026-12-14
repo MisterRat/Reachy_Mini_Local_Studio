@@ -1,11 +1,14 @@
 /** Robots tab: find robots, keep a list, manage their daemon and access token. */
 
-import { ApiError, api, type Found, type IdleInfo, type Job, type Robot } from './api.js';
+import { ApiError, api, type BackupList, type Found, type IdleInfo, type Job, type Robot } from './api.js';
 import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
 
 let robots: Robot[] = [];
 let selected: string | null = null; // robot shown in the detail panel
 let jobRunning = false;
+// Backups of the robot shown in the detail panel; changes stay blocked until one is verified.
+let backupInfo: BackupList | null = null;
+const CHANGES = new Set(['fork', 'pollen', 'restore', 'new-token', 'remote', 'delete-backups', 'restore-full']);
 
 export async function refreshRobots(): Promise<Robot[]> {
     const data = await api.robots();
@@ -61,6 +64,52 @@ function renderDetail() {
     show($('restore-btn'), false);
     $('rd-status').textContent = '';
     void loadIdle(r.id);
+    void loadBackups(r.id);
+}
+
+// ------------------------------------------------------------ backups on this computer
+
+function backupsReady(): boolean {
+    return !!backupInfo && (!backupInfo.required || backupInfo.verified);
+}
+
+async function loadBackups(id: string) {
+    backupInfo = null;
+    $('bk-note').textContent = 'Looking for backups…';
+    let info: BackupList;
+    try { info = await api.backups(id); } catch (e) { $('bk-note').textContent = errText(e); return; }
+    if (selected !== id) return;
+    backupInfo = info;
+    const sel = $<HTMLSelectElement>('bk-select');
+    sel.innerHTML = '';
+    for (const b of info.backups) {
+        const when = b.created ? b.created.replace('T', ' ').slice(0, 16) : b.name;
+        const size = b.bytes ? ` · ${(b.bytes / 1e6).toFixed(0)} MB` : '';
+        sel.add(new Option(`${when}${size}${b.verified ? '' : ' · NOT verified'}${b.software ? ` · ${b.software}` : ''}`, b.name));
+    }
+    const any = info.backups.length > 0;
+    show(sel, any);
+    show($('bk-restore'), any);
+    show($('bk-delete'), any);
+    const newest = info.backups.find((b) => b.verified);
+    $('bk-note').textContent = !info.required
+        ? 'Nothing to back up here: this is the simulator, a Reachy Mini Lite, or a robot reached through your relay (back it up on your home network).'
+        : newest
+            ? `Last verified backup: ${newest.created?.replace('T', ' ').slice(0, 16)}. Saved in ${info.folder}`
+            : 'No backup of this robot on this computer yet. Press "Back up now": nothing else that changes the robot is allowed until it is done. (Takes a few minutes.)';
+    setDaemonButtons(!jobRunning);
+    $<HTMLButtonElement>('idle-save').disabled = !backupsReady();
+}
+
+async function deleteBackup() {
+    const name = $<HTMLSelectElement>('bk-select').value;
+    if (!selected || !name) return;
+    const last = (backupInfo?.backups.filter((b) => b.verified).length ?? 0) <= 1;
+    const msg = `Delete the backup ${name} from this computer? It can't be undone.`
+        + (last ? '\n\nIt is the only verified backup: Studio will block changes to the robot until you make a new one.' : '');
+    if (!(await confirmBox(msg, 'Delete'))) return;
+    try { await api.deleteBackup(selected, name); } catch (e) { void alertBox(errText(e)); }
+    await loadBackups(selected);
 }
 
 // ------------------------------------------------------------ idle behaviours
@@ -211,7 +260,8 @@ const CONFIRM: Record<string, string> = {
     pollen: "Go back to Pollen's official daemon? (A backup of the current one is made first.)",
     restore: 'Roll back to the selected backup? The robot restarts.',
     'new-token': 'Make a new access token? Other apps using the old token will need the new one.',
-    'delete-backups': 'Delete all backups except the newest one?',
+    'delete-backups': 'Delete all daemon copies on the robot except the newest one? (Backups on this computer are kept.)',
+    'restore-full': 'Restore the robot exactly as it was in the selected backup?\n\nA fresh backup of the robot as it is now is made first. Its software, settings, files and Wi-Fi networks are replaced, and its daemon restarts (a few minutes).',
     remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
 };
 
@@ -222,11 +272,13 @@ async function runDaemon(action: string) {
         action, sshUser: $<HTMLInputElement>('ssh-user').value, sshPassword: $<HTMLInputElement>('ssh-pass').value,
     };
     if (action === 'restore') body.backup = $<HTMLSelectElement>('backup-select').value;
+    if (action === 'restore-full') body.backup = $<HTMLSelectElement>('bk-select').value;
     let jobId: string;
     try {
         jobId = (await api.daemon(selected, body)).job;
     } catch (e) {
-        void alertBox(e instanceof ApiError && e.status === 409 ? 'Another robot task is still running.' : errText(e));
+        void alertBox(e instanceof ApiError && e.status === 409 && !/backup/i.test(errText(e))
+            ? 'Another robot task is still running.' : errText(e));
         return;
     }
     jobRunning = true;
@@ -256,6 +308,7 @@ async function runDaemon(action: string) {
     } finally {
         jobRunning = false;
         setDaemonButtons(true);
+        if (selected) await loadBackups(selected);
         await afterChange();
     }
 }
@@ -269,7 +322,10 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
         for (const b of backups) sel.add(new Option(`${b.name} — ${b.installed}`, b.path));
         show(sel, backups.length > 0);
         show($('restore-btn'), backups.length > 0);
-        if (!backups.length) $('job-log').textContent += 'No backups on the robot.\n';
+        if (!backups.length) $('job-log').textContent += 'No daemon copies on the robot.\n';
+    }
+    if (typeof result.backup === 'string') {
+        $('job-log').textContent += `\nBackup ${result.backup} is saved on this computer and verified.\n`;
     }
     if (typeof result.token === 'string') {
         $('job-log').textContent += result.new
@@ -279,7 +335,12 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
 }
 
 function setDaemonButtons(enabled: boolean) {
-    document.querySelectorAll<HTMLButtonElement>('[data-daemon]').forEach((b) => { b.disabled = !enabled; });
+    const ready = backupsReady();
+    document.querySelectorAll<HTMLButtonElement>('[data-daemon]').forEach((b) => {
+        const blocked = CHANGES.has(b.dataset.daemon!) && b.dataset.daemon !== 'restore-full' && !ready;
+        b.disabled = !enabled || blocked;
+        b.title = blocked ? 'Back up the robot first (Backups on this computer)' : '';
+    });
 }
 
 // ------------------------------------------------------------ wiring
@@ -319,6 +380,7 @@ export function initRobots() {
     $('relay-robots').onclick = () => void relayRobots();
     $('discover').onclick = () => void discover();
     $('idle-save').onclick = () => void saveIdle();
+    $('bk-delete').onclick = () => void deleteBackup();
     $('add-manual').onclick = () => void addManual();
     $('rd-save').onclick = async () => {
         if (!selected) return;
