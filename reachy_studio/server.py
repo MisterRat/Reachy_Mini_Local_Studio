@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from reachy_studio import __version__, cloudflare, daemon_swap, discovery, updates
+from reachy_studio import __version__, cloudflare, daemon_swap, discovery, robot_backup, updates
 from reachy_studio.config import SECRET_KEYS, Config, Settings
 from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
@@ -356,7 +356,9 @@ def create_app(state: App) -> FastAPI:
 
     @app.put("/api/robots/{robot_id}/idle", dependencies=auth)
     async def robot_idle_set(robot_id: str, request: Request) -> dict[str, Any]:
-        get_entry(robot_id)
+        entry = get_entry(robot_id)
+        if not await nothing_to_back_up(entry):
+            require_backup(entry)
         b = await request.json()
         allowed = {"enabled", "breathing", "look_around", "antennas", "pace", "start_after_s", "time_limit_min"}
         body = {k: v for k, v in (b or {}).items() if k in allowed}
@@ -452,6 +454,44 @@ def create_app(state: App) -> FastAPI:
         known = {r.host for r in s().robots}
         return {"found": [{**f.to_json(), "known": f.host in known} for f in found]}
 
+    # ------------------------------------------------------------ full backups (on this computer)
+
+    backups_root = config.folder / "backups"
+    NEED_BACKUP = ("Studio changes nothing on a robot until a verified backup of it is on this "
+                   "computer. Press \"Back up now\" (Robots tab, Backups on this computer) first.")
+
+    def require_backup(entry: Any) -> None:
+        # Robots reached through a relay can't be backed up (no SSH); they were
+        # backed up on the home network before the relay was set up.
+        if entry.connection != "relay" and not robot_backup.has_verified(backups_root, entry.id):
+            raise HTTPException(status_code=409, detail=NEED_BACKUP)
+
+    async def nothing_to_back_up(entry: Any) -> bool:
+        """True for the simulator and a Lite: no robot computer to back up."""
+        st = await state.robots.status(entry.id)
+        d = st.get("daemon") or {}
+        return bool(d.get("simulation_enabled") or d.get("mockup_sim_enabled")
+                    or d.get("wireless_version") is False)
+
+    @app.get("/api/robots/{robot_id}/backups", dependencies=auth)
+    async def robot_backups(robot_id: str) -> dict[str, Any]:
+        entry = get_entry(robot_id)
+        items = [b.to_json() for b in robot_backup.list_local(backups_root, entry.id)]
+        required = entry.connection != "relay" and not await nothing_to_back_up(entry)
+        return {"backups": items, "verified": any(b["verified"] for b in items),
+                "folder": str(robot_backup.robot_folder(backups_root, entry.id)), "required": required}
+
+    @app.delete("/api/robots/{robot_id}/backups/{name}", dependencies=auth)
+    async def robot_backup_delete(robot_id: str, name: str) -> dict[str, Any]:
+        entry = get_entry(robot_id)
+        if state.jobs.busy:
+            raise HTTPException(status_code=409, detail="Wait for the current robot task to finish.")
+        try:
+            robot_backup.delete_local(backups_root, entry.id, name)
+        except daemon_swap.SwapError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        return {"ok": True}
+
     # ------------------------------------------------------------ daemon management (SSH)
 
     @app.post("/api/robots/{robot_id}/daemon", dependencies=auth)
@@ -464,9 +504,20 @@ def create_app(state: App) -> FastAPI:
         titles = {"fork": "Install the local-first daemon", "pollen": "Go back to Pollen's daemon",
                   "restore": "Roll back to a backup", "new-token": "New access token",
                   "status": "Check the robot's daemon", "backups": "List backups",
-                  "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot"}
+                  "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot",
+                  "backup": "Back up the robot to this computer",
+                  "restore-full": "Restore the robot from a backup on this computer"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
+        # Anything that changes the robot needs a verified backup on this computer first.
+        changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full"}
+        if action in changes:
+            require_backup(entry)
+        if action == "restore-full":
+            try:
+                chosen = robot_backup.find_local(backups_root, entry.id, str(b.get("backup") or ""))
+            except daemon_swap.SwapError as e:
+                raise HTTPException(status_code=404, detail=str(e)) from e
 
         def run(emit) -> Any:  # type: ignore[no-untyped-def]
             daemon_swap.LOG_HOOK = emit
@@ -480,6 +531,10 @@ def create_app(state: App) -> FastAPI:
                 robot = daemon_swap.Robot(entry.host, user, password,
                                           token=config.robot_token(entry.id))
                 robot.check_is_reachy()
+
+                def backup() -> robot_backup.LocalBackup:
+                    return robot_backup.make_backup(robot, backups_root, entry.id, entry.name, emit)
+
                 if action == "status":
                     now = robot.installed()
                     tokens = now.is_fork and robot.supports_token()
@@ -487,8 +542,29 @@ def create_app(state: App) -> FastAPI:
                     if token:
                         config.set_robot_token(entry.id, token)
                     emit(f"Installed: {now.describe()}")
+                    made = None
+                    if not robot_backup.has_verified(backups_root, entry.id):
+                        emit("There is no backup of this robot on this computer yet: making one now.")
+                        made = backup().name
                     return {"installed": now.describe(), "fork": now.is_fork, "tokenSupport": tokens,
-                            "tokenSet": bool(token)}
+                            "tokenSet": bool(token), "backup": made}
+                if action == "backup":
+                    return {"backup": backup().name}
+                if action == "restore-full":
+                    try:
+                        emit("First, a fresh backup of the robot as it is now …")
+                        backup()
+                    except daemon_swap.SwapError as e:
+                        emit(f"The fresh backup failed ({str(e).splitlines()[0]}). Restoring anyway, "
+                             "since the robot may need it.")
+                    robot_backup.restore(robot, chosen, emit)
+                    token = daemon_swap.current_token(robot)
+                    daemon_swap.wait_for_daemon(entry.host, token=token)
+                    config.set_robot_token(entry.id, token)
+                    return {"restored": chosen.name, "token": token}
+                if action in ("fork", "pollen", "restore", "new-token", "remote"):
+                    emit("First, a fresh backup of the robot to this computer …")
+                    backup()
                 if action == "backups":
                     return {"backups": [{"path": x.path, "name": x.path.rsplit("/", 1)[-1],
                                          "installed": x.installed.describe()}

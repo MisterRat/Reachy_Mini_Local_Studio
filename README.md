@@ -12,6 +12,9 @@ Windows, macOS and Linux, all built from this one code base by GitHub Actions.
 - **Swaps the robot's software** between Pollen's daemon and the local-first fork
   ([MisterRat/reachy_mini](https://github.com/MisterRat/reachy_mini)), with a
   backup first and automatic rollback
+- **Full backups on this computer**: a complete, verified copy of the robot (software,
+  settings, files, Wi-Fi networks). Nothing that changes the robot runs until one
+  exists, and every software change makes a fresh one first. One-button restore.
 - **Access tokens**: creates the robot's token, lets you copy it or make a new one
 - **MCP server** so other AI apps can control the robot (standard Model Context Protocol)
 - **Use your robots from anywhere** (optional): through your own relay on Cloudflare's
@@ -54,6 +57,32 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 | speaches (Whisper + Kokoro/Piper) | — | `http://<host>:8000/v1` |
 | Kokoro-FastAPI | — | speech URL `http://<host>:8880/v1`, model `kokoro`, voice `af_heart` |
 
+## Backups on this computer
+
+On the **Robots** tab, *Backups on this computer* makes a complete copy of a Reachy Mini
+Wireless over SSH and keeps it in Studio's settings folder, `backups/<robot>/<date>/`:
+
+- **What's in it:** `/venvs` (the daemon and the apps), the robot user's home folder
+  (settings, access token, relay settings, the conversation app's memory and
+  personalities; caches left out), the saved Wi-Fi networks with their passwords,
+  the robot's name and hosts file, its system services and sudo rules, Pollen's
+  Bluetooth setup scripts and the boot settings. On a stock robot: about 26,000 items,
+  625 MB, packed to about 200 MB.
+- **How it's checked:** `tar` packs it on the robot as root (through `sudo`, with the
+  SSH password) and `sha256sum` fingerprints the file; the copy on this computer must
+  have the same fingerprint; then it is read back completely and every file is listed
+  with its SHA-256 (`files.json.gz`). `manifest.json` records the robot, its software
+  and `"verified": true`. Only verified backups count.
+- **The rule:** nothing that changes the robot (installing or removing software,
+  tokens, remote access, idle behaviours, deleting daemon copies) is allowed until a
+  verified backup of it is on this computer. *Check what's installed* makes the first
+  one by itself. Every software change makes a fresh backup first.
+- **Restore** puts every file back. The software environments are swapped whole (no
+  leftover files); if unpacking fails, the previous ones are put back. A fresh backup
+  of the robot as it is now is made first. A changed robot name or boot setting takes
+  effect at the robot's next restart.
+- Backups are never deleted automatically: *Delete this backup* removes one.
+
 ## Robot software (daemon swap)
 
 On the **Robots** tab, Studio signs in to a Reachy Mini Wireless over SSH (Pollen's
@@ -66,7 +95,8 @@ defaults `pollen` / `root` are filled in) and can:
   fork's changes). The *Follow the fork* workflow opens a pull request when the fork
   publishes a newer one.
 - **New access token** without changing anything else (the old one stops working)
-- **Go back to Pollen's daemon**, **Roll back** to any backup, **Delete old backups**
+- **Go back to Pollen's daemon**, **Roll back** to an earlier daemon copy on the robot,
+  **Delete old daemon copies**
 
 Every change: checks it's a Reachy Mini and has space and internet, **backs up**
 `/venvs/mini_daemon` to `~/daemon-swap/` on the robot, installs the same way the
@@ -156,6 +186,7 @@ Build a package for the current OS:
 | `reachy_studio/server.py` | the app's local API and the web UI |
 | `reachy_studio/mcp_server.py`, `mcp_auth.py` | MCP server, bearer and OAuth sign-in |
 | `reachy_studio/daemon_swap.py` | SSH daemon swap with backup and rollback |
+| `reachy_studio/robot_backup.py` | full backups to this computer: make, verify, restore |
 | `reachy_studio/discovery.py` | mDNS + subnet scan |
 | `reachy_studio/cloudflare.py` | sets up your relay Worker on Cloudflare |
 | `worker/` | the relay: Hugging Face-compatible signalling, TURN, robot command link, MCP (TypeScript, `npm test`) |
