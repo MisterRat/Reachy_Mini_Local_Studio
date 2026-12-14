@@ -1,6 +1,7 @@
 /** Robots tab: find robots, keep a list, manage their daemon and access token. */
 
-import { ApiError, api, type BackupList, type Found, type IdleInfo, type Job, type Robot } from './api.js';
+import { ApiError, api, type BackupList, type IdleInfo, type Job, type Robot } from './api.js';
+import { openWizard } from './wizard.js';
 import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
 
 let robots: Robot[] = [];
@@ -23,7 +24,7 @@ function renderList() {
     const list = $('robot-list');
     list.innerHTML = '';
     if (!robots.length) {
-        list.append(h('p', { className: 'hint' }, 'No robots yet. Use "Find robots on the network", or add one by its address.'));
+        list.append(h('p', { className: 'hint' }, 'No robots yet. Press "Set up a robot": Studio finds it, connects and backs it up.'));
         return;
     }
     for (const r of robots) {
@@ -194,61 +195,6 @@ async function tokenValue(): Promise<string | null> {
     return tok.value || null;
 }
 
-// ------------------------------------------------------------ discovery
-
-async function discover() {
-    const btn = $<HTMLButtonElement>('discover');
-    btn.disabled = true;
-    btn.textContent = 'Searching…';
-    $('discover-note').textContent = 'Looking for Reachy Minis on your network (takes a few seconds)…';
-    const found = $('found');
-    found.innerHTML = '';
-    try {
-        const { found: hits } = await api.discover();
-        $('discover-note').textContent = hits.length
-            ? `Found ${hits.length} robot${hits.length > 1 ? 's' : ''}.`
-            : 'No robot found. Check it is switched on and on the same network, or add it by its address.';
-        for (const f of hits) found.append(foundItem(f));
-    } catch (e) {
-        $('discover-note').textContent = `Search failed: ${errText(e)}`;
-    } finally {
-        btn.disabled = false;
-        btn.textContent = 'Find robots on the network';
-    }
-}
-
-function foundItem(f: Found): HTMLElement {
-    const access = f.access === 'token' ? 'protected by a token' : f.access === 'open' ? 'open (no token)' : '';
-    const add = h('button', { type: 'button', disabled: f.known }, f.known ? 'Added' : 'Add');
-    add.onclick = async () => {
-        let token: string | undefined;
-        if (f.access === 'token') {
-            token = (await ask(`${f.name} needs its access token. Paste it here (or leave empty and add it later):`)) || undefined;
-        }
-        try {
-            const r = await api.addRobot({ name: f.name, host: f.host, apiPort: f.api_port, ...(token ? { token } : {}) });
-            add.disabled = true;
-            add.textContent = 'Added';
-            selected = r.id;
-            await afterChange();
-        } catch (e) { void alertBox(errText(e)); }
-    };
-    return h('div', { className: 'item found' },
-        h('strong', {}, f.name), h('span', { className: 'hint' }, ` ${f.host}`),
-        f.version ? h('span', { className: 'hint' }, ` · v${f.version}`) : '',
-        access ? h('span', { className: 'hint' }, ` · ${access}`) : '', h('span', { className: 'spacer' }), add);
-}
-
-async function addManual() {
-    const host = (await ask('Robot address (IP or hostname, e.g. 192.168.1.42 or reachy-mini.local):'))?.trim();
-    if (!host) return;
-    try {
-        const r = await api.addRobot({ host, name: host });
-        selected = r.id;
-        await afterChange();
-    } catch (e) { void alertBox(errText(e)); }
-}
-
 async function afterChange() {
     emit(ROBOTS_CHANGED); // this tab refreshes too (listener below)
 }
@@ -378,10 +324,9 @@ export function showRelayButton(mode: string) {
 
 export function initRobots() {
     $('relay-robots').onclick = () => void relayRobots();
-    $('discover').onclick = () => void discover();
+    $('setup-robot').onclick = () => openWizard();
     $('idle-save').onclick = () => void saveIdle();
     $('bk-delete').onclick = () => void deleteBackup();
-    $('add-manual').onclick = () => void addManual();
     $('rd-save').onclick = async () => {
         if (!selected) return;
         try {
