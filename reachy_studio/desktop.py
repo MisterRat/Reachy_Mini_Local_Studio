@@ -167,6 +167,20 @@ class Studio:
                 pass
         webbrowser.open(self.ui_url)
 
+    def _pick_folder(self, webview: Any, start: str) -> str | None:
+        """The system's folder picker, over the Studio window."""
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None)
+        if kind is None:
+            kind = getattr(webview, "FOLDER_DIALOG", 20)
+        try:
+            chosen = self.window.create_file_dialog(kind, directory=start if os.path.isdir(start) else "")
+        except Exception as e:  # noqa: BLE001
+            log.warning("folder picker failed: %s", e)
+            return None
+        if not chosen:
+            return None
+        return str(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
+
     def quit(self) -> None:
         self._quit.set()
         if self.tray is not None:
@@ -251,6 +265,7 @@ class Studio:
                 self.window = webview.create_window(TITLE, self.ui_url, width=1280, height=860,
                                                     min_size=(820, 600), hidden=start_hidden)
                 self.window.events.closing += self._on_closing
+                self.state.pick_folder = lambda start: self._pick_folder(webview, start)
                 webview.start(private_mode=False, storage_path=str(data_dir() / "webview"))
                 self.shutdown()
                 return 0

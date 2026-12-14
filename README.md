@@ -57,10 +57,27 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 | speaches (Whisper + Kokoro/Piper) | — | `http://<host>:8000/v1` |
 | Kokoro-FastAPI | — | speech URL `http://<host>:8880/v1`, model `kokoro`, voice `af_heart` |
 
+## Setup wizard
+
+The first time Studio opens, a three-step wizard walks you through it:
+
+1. **Find your robot:** Studio searches your network and shows what it finds; if your
+   robot isn't listed, type its address.
+2. **Connect:** Studio checks it can reach the robot, signs in (Pollen's defaults are
+   tried first; it asks for the password only if you changed it) and reads its token.
+3. **Back up:** choose where backups go (a backup drive or NAS folder is fine), then
+   Studio checks the robot and this computer are ready and makes the first verified
+   backup, with progress for packing, copying and checking.
+
+The simulator and a Reachy Mini Lite skip the backup (nothing to back up). Run it again
+any time: *Set up a robot* on the Robots tab, or Settings → *Run the setup wizard again*.
+Nothing you've set up is lost.
+
 ## Backups on this computer
 
 On the **Robots** tab, *Backups on this computer* makes a complete copy of a Reachy Mini
-Wireless over SSH and keeps it in Studio's settings folder, `backups/<robot>/<date>/`:
+Wireless over SSH and keeps it in the folder you chose (default: `backups` in Studio's
+settings folder), as `<robot>/<date>/`:
 
 - **What's in it:** `/venvs` (the daemon and the apps), the robot user's home folder
   (settings, access token, relay settings, the conversation app's memory and
