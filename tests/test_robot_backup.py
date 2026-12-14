@@ -9,12 +9,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 from reachy_studio import daemon_swap, robot_backup as rb
 
 HOME = "/home/pollen"
+# The fake robot runs the robot's commands (GNU tar, stat, sha256sum) on this
+# machine; a real Reachy Mini is always Linux.
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the robot's commands are Linux commands")
 
 
 class LocalRobot(daemon_swap.Robot):
