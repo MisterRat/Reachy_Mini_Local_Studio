@@ -155,6 +155,8 @@ class Robot:
                  token: str | None = None) -> None:
         self.host = host
         self.user = user
+        # Kept for `sudo -S` (backups read root-only files such as saved Wi-Fi networks).
+        self.password = password
         reason = not_ssh_robot_reason(host, token=token)
         if reason:
             raise SwapError(reason)
@@ -198,6 +200,52 @@ class Robot:
             tail = "\n".join(out.strip().splitlines()[-15:])
             raise SwapError(f"Command failed on the robot (exit {code}): {cmd}\n{tail}")
         return code, out
+
+    def exec_stream(self, cmd: str, out, *, stdin_text: str | None = None, timeout: float = 3600,
+                    on_bytes=None) -> tuple[int, str]:
+        """Run *cmd* (bash) and copy its stdout, as bytes, into the file object *out*.
+
+        stderr is returned separately (as text), so a binary stream stays clean.
+        *stdin_text* (e.g. the sudo password) is written first; *on_bytes(n)* is
+        called with the running total.
+        """
+        log(f"$ {cmd}", quiet=True)
+        chan = self._ssh.get_transport().open_session(timeout=30)
+        chan.settimeout(timeout)
+        chan.exec_command(f"bash -lc {shlex.quote(ENV_PREFIX + cmd)}")
+        if stdin_text is not None:
+            chan.sendall(stdin_text.encode())
+        chan.shutdown_write()
+        err = bytearray()
+        total = 0
+        try:
+            while True:
+                got = False
+                if chan.recv_ready():
+                    data = chan.recv(1 << 16)
+                    if data:
+                        out.write(data)
+                        total += len(data)
+                        if on_bytes:
+                            on_bytes(total)
+                        got = True
+                if chan.recv_stderr_ready():
+                    err += chan.recv_stderr(1 << 16)
+                    got = True
+                if not got:
+                    if chan.exit_status_ready() and not chan.recv_ready() and not chan.recv_stderr_ready():
+                        break
+                    time.sleep(0.02)
+        except TimeoutError as e:
+            raise SwapError(f"Timed out after {timeout:.0f}s: {cmd}") from e
+        code = chan.recv_exit_status()
+        chan.close()
+        return code, err.decode("utf-8", "replace")
+
+    def upload(self, local: str, remote: str, on_bytes=None) -> None:
+        """Copy a file to the robot over SFTP."""
+        with self._ssh.open_sftp() as sftp:
+            sftp.put(local, remote, callback=(lambda done, _total: on_bytes(done)) if on_bytes else None)
 
     # ------------------------------------------------------------ queries
 

@@ -1,6 +1,30 @@
 from __future__ import annotations
 
-from reachy_studio import daemon_swap, discovery
+import json
+
+from reachy_studio import daemon_swap, discovery, robot_backup
+
+
+def _verified_backup(config, rid, name="2026-12-14_120000"):
+    """Put a verified backup of robot *rid* in Studio's backup folder."""
+    folder = robot_backup.robot_folder(config.folder / "backups", rid) / name
+    folder.mkdir(parents=True)
+    (folder / robot_backup.ARCHIVE).write_bytes(b"archive")
+    (folder / robot_backup.MANIFEST).write_text(json.dumps({
+        "created": "2026-12-14T12:00:00", "verified": True,
+        "archive": {"bytes": 7, "sha256": robot_backup.sha256_file(folder / robot_backup.ARCHIVE)},
+        "software": {"daemon": "Pollen official 1.16.0 (PyPI)"}, "files": 3}))
+    return folder
+
+
+def _wait(local, job):
+    import time
+    for _ in range(200):
+        j = local.get(f"/api/jobs/{job}").json()
+        if j["state"] != "running":
+            return j
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
 
 
 def test_window_needs_no_login_but_lan_does(local, remote, config):
@@ -120,7 +144,10 @@ def test_daemon_job_stores_the_new_token(local, config, monkeypatch):
 
     monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
     monkeypatch.setattr(daemon_swap, "change", fake_change)
+    fresh = []
+    monkeypatch.setattr(robot_backup, "make_backup", lambda *a, **k: fresh.append(a[2]))
     rid = config.settings.robots[0].id
+    _verified_backup(config, rid)
     job = local.post(f"/api/robots/{rid}/daemon", json={"action": "fork", "sshPassword": "secret"}).json()["job"]
     import time
     for _ in range(100):
@@ -131,12 +158,68 @@ def test_daemon_job_stores_the_new_token(local, config, monkeypatch):
     assert j["state"] == "done", j
     assert j["result"]["token"] == "fresh-token" and any("installing" in x for x in j["lines"])
     assert config.robot_token(rid) == "fresh-token"
+    assert fresh == [rid]  # a fresh full backup before the change
     assert local.post(f"/api/robots/{rid}/daemon", json={"action": "nope"}).status_code == 400
+
+
+def test_no_change_without_a_verified_backup(local, config, monkeypatch):
+    rid = config.settings.robots[0].id
+    for action in ("fork", "pollen", "restore", "new-token", "remote", "delete-backups"):
+        r = local.post(f"/api/robots/{rid}/daemon", json={"action": action})
+        assert r.status_code == 409 and "backup" in r.json()["detail"], action
+    assert local.put(f"/api/robots/{rid}/idle", json={"enabled": True}).status_code == 409
+    info = local.get(f"/api/robots/{rid}/backups").json()
+    assert info == {**info, "backups": [], "verified": False, "required": True}
+    # An unverified (half-made) backup doesn't count.
+    folder = _verified_backup(config, rid)
+    m = json.loads((folder / robot_backup.MANIFEST).read_text())
+    (folder / robot_backup.MANIFEST).write_text(json.dumps({**m, "verified": False}))
+    assert local.put(f"/api/robots/{rid}/idle", json={"enabled": True}).status_code == 409
+
+
+def test_backups_listed_and_deleted(local, config):
+    rid = config.settings.robots[0].id
+    _verified_backup(config, rid, "2026-12-14_120000")
+    info = local.get(f"/api/robots/{rid}/backups").json()
+    assert info["verified"] and info["backups"][0]["name"] == "2026-12-14_120000"
+    assert info["backups"][0]["software"].startswith("Pollen")
+    assert local.delete(f"/api/robots/{rid}/backups/nope").status_code == 404
+    assert local.delete(f"/api/robots/{rid}/backups/2026-12-14_120000").json() == {"ok": True}
+    assert not local.get(f"/api/robots/{rid}/backups").json()["verified"]
+
+
+def test_check_makes_the_first_backup(local, config, monkeypatch):
+    class FakeRobot:
+        def __init__(self, host, user, password, token=None):
+            pass
+        def check_is_reachy(self):
+            pass
+        def installed(self):
+            return daemon_swap.Installed("1.16.0", "pypi")
+        def close(self):
+            pass
+
+    made = []
+
+    def fake_backup(robot, root, robot_id, name, progress=None):
+        made.append(robot_id)
+        return type("B", (), {"name": "2026-12-14_130000"})()
+
+    monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
+    monkeypatch.setattr(robot_backup, "make_backup", fake_backup)
+    rid = config.settings.robots[0].id
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "status"}).json()["job"])
+    assert j["state"] == "done" and j["result"]["backup"] == "2026-12-14_130000" and made == [rid]
+    # With a backup already there, checking doesn't make another.
+    _verified_backup(config, rid)
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "status"}).json()["job"])
+    assert j["result"]["backup"] is None and made == [rid]
 
 
 def test_idle_settings_round_trip(local, config):
     import fake_services as fs
     rid = config.settings.robots[0].id
+    _verified_backup(config, rid)
     got = local.get(f"/api/robots/{rid}/idle").json()
     assert got["supported"] and got["settings"]["enabled"] is False
     saved = local.put(f"/api/robots/{rid}/idle", json={"enabled": True, "pace": "calm", "junk": 1}).json()
