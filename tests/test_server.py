@@ -298,3 +298,23 @@ def test_wizard_connect_and_preflight(local, config, monkeypatch):
     assert config.settings.setup_done is False
     local.put("/api/settings", json={"setup_done": True})
     assert config.settings.setup_done is True
+
+
+def test_ai_self_test(local, config):
+    import base64
+
+    config.update(stt_enabled=True, tts_enabled=True)
+    r = local.post("/api/test-ai")
+    assert r.status_code == 200
+    res = r.json()
+    by = {c["name"]: c for c in res["checks"]}
+    assert by["AI model answers"]["ok"] is True
+    assert by["Speech (the robot talks)"]["ok"] is True
+    assert by["Speech recognition"]["ok"] is True and "hello robot" in by["Speech recognition"]["detail"]
+    assert res["audioType"] == "audio/wav" and base64.b64decode(res["audio"])[:4] == b"RIFF"
+
+
+def test_ai_self_test_wrong_model(local, config):
+    config.update(llm_model="no-such-model")
+    by = {c["name"]: c for c in local.post("/api/test-ai").json()["checks"]}
+    assert by["AI model server"]["ok"] is False and "no-such-model" in by["AI model server"]["detail"]

@@ -8,6 +8,7 @@ requests from this computer never need it.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import ipaddress
 import logging
@@ -208,6 +209,14 @@ def create_app(state: App) -> FastAPI:
         if r.status_code >= 400:
             return await _upstream_error(r)
         return r.json()
+
+    @app.post("/api/test-ai", dependencies=auth)
+    async def test_ai() -> dict[str, Any]:
+        """Settings → Test: try the AI model, speech and speech recognition once."""
+        result = await state.speech.self_test()
+        audio = result.pop("audio")
+        result["audio"] = base64.b64encode(audio).decode() if audio else None
+        return result
 
     @app.post("/api/stt", dependencies=auth)
     async def stt(request: Request) -> Any:
