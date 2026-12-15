@@ -197,6 +197,12 @@ Build a package for the current OS:
 `python packaging/make_icons.py && pyinstaller packaging/studio.spec`.
 `--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).
 
+**Releases are automatic.** Every merge to `main` is built and tested on Windows, macOS and
+Linux; when all pass, GitHub publishes the next release with the three apps attached. The
+version is `reachy_studio/__init__.py`'s if that has no release yet (raise it there for a
+bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last number
+(`0.2.0` → `0.2.1`). A commit with `[skip ci]` in its message is neither built nor released.
+
 | path | what |
 |---|---|
 | `reachy_studio/desktop.py` | window, tray, single instance, starts the servers |

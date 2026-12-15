@@ -1,5 +1,7 @@
 # One code base, built for Windows, macOS and Linux on every push.
-# Tag a version (e.g. `git tag v0.1.0 && git push --tags`) to publish a GitHub release.
+# Every merge to main is built, tested on all three systems and, if everything passes,
+# published as the next release (see .github/scripts/next_version.py). A pushed `v*` tag
+# publishes that version.
 name: build
 
 on:
@@ -8,6 +10,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+# Runs on main wait for each other, so two merges in a row get two different versions.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -80,9 +87,22 @@ jobs:
           path: worker/dist/index.js
           retention-days: 1 # only the builds below use it, in the same run
 
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: python3 .github/scripts/next_version.py | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
-    needs: [web, worker]
+    needs: [web, worker, version]
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +128,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
+      - name: Set the version
+        run: python .github/scripts/set_version.py ${{ needs.version.outputs.version }}
       - name: Install
         run: python -m pip install -r requirements-dev.txt
       - name: Lint
@@ -152,8 +174,8 @@ jobs:
 
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    if: needs.version.outputs.release == 'true'
+    needs: [build, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,5 +189,8 @@ jobs:
         run: mv out/ReachyMiniLocalStudio.exe "out/ReachyMiniLocalStudio-windows-x64.exe"
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: v${{ needs.version.outputs.version }}
           files: out/*
           generate_release_notes: true
