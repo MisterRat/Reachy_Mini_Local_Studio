@@ -117,3 +117,21 @@ def test_release_without_wheel():
         return httpx.Response(200, json={"assets": []})
     with pytest.raises(daemon_swap.SwapError, match="no installable file"):
         rc.release_wheel("v1-local", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_completion_from_streamed_tool_calls():
+    from reachy_studio.speech import completion_from
+
+    import json as _json
+
+    chunks = [
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1",
+                                                "function": {"name": "look", "arguments": '{"a"'}}]}}]},
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": ":1}"}}]},
+                      "finish_reason": "tool_calls"}]},
+    ]
+    body = "".join(f"data: {_json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    msg = completion_from(httpx.Response(200, text=body, headers={"content-type": "text/event-stream"}))["choices"][0]
+    assert msg["finish_reason"] == "tool_calls"
+    assert msg["message"]["tool_calls"] == [{"id": "c1", "type": "function",
+                                             "function": {"name": "look", "arguments": '{"a":1}'}}]

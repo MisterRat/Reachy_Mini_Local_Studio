@@ -75,6 +75,15 @@ async def webpage_chat():
     return Response("<!doctype html><html><body>App</body></html>", media_type="text/html")
 
 
+@llm.post("/streamy/chat/completions")
+async def streamy_chat(request: Request):
+    # A server that streams even when asked not to (stream: false).
+    parts = [{"choices": [{"delta": {"role": "assistant", "content": "Hello "}}]},
+             {"choices": [{"delta": {"content": "there."}, "finish_reason": "stop"}]}]
+    body = "".join(f"data: {json.dumps(p)}\n\n" for p in parts) + "data: [DONE]\n\n"
+    return Response(body, media_type="text/event-stream")
+
+
 @llm.post("/v1/audio/transcriptions")
 async def transcriptions(request: Request):
     form = await request.form()

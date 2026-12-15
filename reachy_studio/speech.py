@@ -4,6 +4,7 @@ configured in the app's Settings. API keys stay in this process."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -29,6 +30,57 @@ class Endpoint:
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+
+def completion_from(r: httpx.Response) -> dict[str, Any]:
+    """A chat completion from a server's reply: JSON, or a streamed reply (some servers,
+    e.g. Open WebUI on its /api/v1 address, stream even when asked not to) put back
+    together. Raises ValueError saying what came back when it is neither."""
+    text = r.text
+    kind = r.headers.get("content-type", "").split(";")[0]
+    stripped = text.lstrip()
+    if stripped.startswith("data:") or kind == "text/event-stream":
+        content: list[str] = []
+        calls: dict[int, dict[str, Any]] = {}
+        finish = None
+        for line in text.splitlines():
+            line = line.strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                chunk = json.loads(payload)
+            except ValueError:
+                continue
+            for ch in chunk.get("choices") or []:
+                delta = ch.get("delta") or ch.get("message") or {}
+                if delta.get("content"):
+                    content.append(str(delta["content"]))
+                for tc in delta.get("tool_calls") or []:
+                    slot = calls.setdefault(int(tc.get("index", len(calls))),
+                                            {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
+                    if tc.get("id"):
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    slot["function"]["name"] += fn.get("name") or ""
+                    slot["function"]["arguments"] += fn.get("arguments") or ""
+                finish = ch.get("finish_reason") or finish
+        message: dict[str, Any] = {"role": "assistant", "content": "".join(content) or None}
+        if calls:
+            message["tool_calls"] = [calls[i] for i in sorted(calls)]
+        return {"choices": [{"index": 0, "message": message, "finish_reason": finish or "stop"}]}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        shown = " ".join(text.split())[:120] or "(empty)"
+        hint = " It looks like a web page." if "html" in kind else ""
+        raise ValueError(f"The server answered HTTP {r.status_code} with {kind or 'nothing'}, "
+                         f"not an AI answer: {shown}.{hint}") from None
+    if not isinstance(data, dict):
+        raise ValueError("The server's answer isn't a chat completion.")
+    return data
 
 
 class Speech:
@@ -114,13 +166,6 @@ class Speech:
         def http_error(r: httpx.Response) -> str:
             return f"HTTP {r.status_code}: {r.text.strip()[:200]}"
 
-        def not_json(r: httpx.Response) -> str:
-            kind = r.headers.get("content-type", "nothing").split(";")[0]
-            text = " ".join(r.text.split())[:120] or "(empty)"
-            hint = (" It looks like a web page: is this the AI server's API address?"
-                    if "html" in kind else "")
-            return f"The server answered HTTP {r.status_code} with {kind}, not an AI answer: {text}.{hint}"
-
         if part != "voice":
             llm = self.llm()
             if not llm.enabled:
@@ -154,10 +199,7 @@ class Speech:
                         if r.status_code >= 400:
                             add("AI model answers", False, http_error(r))
                         else:
-                            try:
-                                data = r.json()
-                            except ValueError:
-                                raise ValueError(not_json(r)) from None
+                            data = completion_from(r)
                             msg = (data.get("choices") or [{}])[0].get("message") or {}
                             reply = str(msg.get("content") or "").strip()
                             add("AI model answers", bool(reply),
