@@ -114,3 +114,9 @@ dialog.wizard { width: min(720px, 94vw); }
 .wz-stages span.done { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
 details.more { margin: 4px 0 8px; }
 details.more > summary { margin-bottom: 8px; }
+.checks { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.checks li.ok strong { color: var(--ok); }
+.checks li.err { color: var(--err); }
+.checks li.skip { color: var(--muted); }
+#ai-test-audio { display: block; margin-top: 8px; width: 100%; max-width: 420px; }
+#ai-test-audio.hidden { display: none; }

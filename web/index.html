@@ -239,6 +239,14 @@
         </label>
         <label class="stack">API key <input data-secret="tts_api_key" type="password"></label>
       </div>
+      <h3>Test</h3>
+      <p class="hint">Saves these settings, asks the AI model for a sentence, makes a test sentence with the voice (play it below), and has speech recognition listen to it. No microphone or robot needed.</p>
+      <div class="row">
+        <button type="button" id="ai-test">Test AI model &amp; voice</button>
+        <span id="ai-test-status" class="hint"></span>
+      </div>
+      <ul id="ai-test-results" class="checks hidden"></ul>
+      <audio id="ai-test-audio" controls class="hidden"></audio>
     </section>
 
     <section>

@@ -4,6 +4,7 @@ configured in the app's Settings. API keys stay in this process."""
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -85,6 +86,106 @@ class Speech:
         ctype = r.headers.get("content-type", "")
         ext = "wav" if "wav" in ctype else "ogg" if "ogg" in ctype else "flac" if "flac" in ctype else fmt
         return r.content, ext
+
+    async def self_test(self) -> dict[str, Any]:
+        """Try each configured service once with the saved settings (Settings → Test).
+
+        Returns {"checks": [{name, ok (True/False/None = skipped), detail}], "audio",
+        "audioType"}: the speech made by the test, so the page can play it. The speech
+        is also sent to speech recognition, so no microphone is needed.
+        """
+        checks: list[dict[str, Any]] = []
+
+        def add(name: str, ok: bool | None, detail: str) -> None:
+            checks.append({"name": name, "ok": ok, "detail": detail})
+
+        def took(t0: float) -> str:
+            return f"{time.monotonic() - t0:.1f} s"
+
+        def http_error(r: httpx.Response) -> str:
+            return f"HTTP {r.status_code}: {r.text.strip()[:200]}"
+
+        llm = self.llm()
+        if not llm.enabled:
+            add("AI model", False, "No server URL set.")
+        else:
+            t0 = time.monotonic()
+            try:
+                r = await self.client().get(f"{llm.base_url}/models", headers=llm.headers(), timeout=20)
+                if r.status_code >= 400:
+                    add("AI model server", False, f"{llm.base_url} answered {http_error(r)}"
+                        + (" (wrong or missing API key?)" if r.status_code in (401, 403) else ""))
+                else:
+                    ids = [str(m.get("id")) for m in (r.json().get("data") or []) if isinstance(m, dict)]
+                    if not llm.model:
+                        add("AI model server", False, f"Reachable, {len(ids)} models, but no model is set.")
+                    elif ids and llm.model not in ids:
+                        near = ", ".join(i for i in ids if llm.model.lower() in i.lower())[:200]
+                        add("AI model server", False, f"Reachable, but it has no model named "
+                            f"'{llm.model}'" + (f" (did you mean {near}?)" if near else f" ({len(ids)} models)."))
+                    else:
+                        add("AI model server", True, f"Reachable in {took(t0)}, model '{llm.model}' found.")
+            except (httpx.HTTPError, ValueError) as e:
+                add("AI model server", False, f"Can't reach {llm.base_url}: {e or type(e).__name__}")
+            if llm.model:
+                t0 = time.monotonic()
+                try:
+                    r = await self.client().post(
+                        f"{llm.base_url}/chat/completions", headers=llm.headers(), timeout=120,
+                        json={"model": llm.model, "stream": False, "max_tokens": 40,
+                              "messages": [{"role": "user", "content": "Reply with one short friendly sentence."}]})
+                    if r.status_code >= 400:
+                        add("AI model answers", False, http_error(r))
+                    else:
+                        msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+                        reply = str(msg.get("content") or "").strip()
+                        add("AI model answers", bool(reply),
+                            f"“{reply[:160]}” ({took(t0)})" if reply else "It answered with no text.")
+                except (httpx.HTTPError, ValueError) as e:
+                    add("AI model answers", False, f"No answer: {e or type(e).__name__}")
+
+        audio: bytes | None = None
+        ctype = ""
+        tts = self.tts()
+        if not tts.enabled:
+            add("Speech (the robot talks)", None, "Turned off.")
+        else:
+            t0 = time.monotonic()
+            try:
+                audio, ext = await self.synthesize("Hello! I'm Reachy, and my voice works.")
+                ctype = {"wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac", "opus": "audio/ogg",
+                         "aac": "audio/aac"}.get(ext, "audio/mpeg")
+                add("Speech (the robot talks)", bool(audio),
+                    f"{len(audio) // 1024} KB of {ext} in {took(t0)}: press play to hear it.")
+            except SpeechError as e:
+                add("Speech (the robot talks)", False, str(e))
+
+        stt = self.stt()
+        if not stt.enabled:
+            add("Speech recognition", None, "Turned off.")
+        elif not audio:
+            add("Speech recognition", None, "Needs the test speech, which didn't work.")
+        else:
+            t0 = time.monotonic()
+            ext = ctype.split("/")[-1].replace("mpeg", "mp3")
+            try:
+                r = await self.client().post(
+                    f"{stt.base_url}/audio/transcriptions", headers=stt.headers(), timeout=120,
+                    files={"file": (f"test.{ext}", audio, ctype)}, data={"model": stt.model})
+                if r.status_code >= 400:
+                    add("Speech recognition", False, http_error(r))
+                else:
+                    try:
+                        text = str(r.json().get("text", "")).strip()
+                    except ValueError:
+                        text = r.text.strip()
+                    add("Speech recognition", bool(text),
+                        f"Heard the test speech as “{text[:160]}” ({took(t0)})" if text
+                        else "It heard nothing in the test speech.")
+            except httpx.HTTPError as e:
+                add("Speech recognition", False, f"Can't reach {stt.base_url}: {e or type(e).__name__}")
+
+        return {"checks": checks, "audio": audio, "audioType": ctype}
 
     async def close(self) -> None:
         for c in list(self._clients.values()):

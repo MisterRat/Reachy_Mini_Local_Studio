@@ -102,6 +102,10 @@ export const api = {
 
     settings: () => request<Settings>('/api/settings'),
     saveSettings: (s: Record<string, unknown>) => request<Settings>('/api/settings', json(s, 'PUT')),
+    testAi: () => request<{
+        checks: Array<{ name: string; ok: boolean | null; detail: string }>;
+        audio: string | null; audioType: string;
+    }>('/api/test-ai', { method: 'POST' }),
     secret: (key: string) => request<{ value: string | null }>(`/api/settings/secret/${key}`),
     newSecret: (key: string) => request<{ value: string }>(`/api/settings/secret/${key}/regenerate`, json({})),
     oauth: () => request<OAuthInfo>('/api/mcp/oauth'),
