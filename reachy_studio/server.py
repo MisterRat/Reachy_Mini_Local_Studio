@@ -13,6 +13,7 @@ import hmac
 import ipaddress
 import logging
 import platform
+import socket
 import sys
 from pathlib import Path
 from typing import Any
@@ -398,6 +399,32 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=400, detail=f"The robot refused these settings: {str(detail)[:300]}")
         return {"supported": True, "reachable": True, **r.json()}
 
+    @app.post("/api/robots/{robot_id}/wifi", dependencies=auth)
+    async def robot_wifi_now(robot_id: str, request: Request) -> dict[str, Any]:
+        """The robot's Wi-Fi now (network, power saving as applied) and the networks it sees."""
+        entry = get_entry(robot_id)
+        b = await request.json() if (await request.body()) else {}
+        if entry.connection == "relay":
+            return {"supported": False, "detail": "Wi-Fi settings need the robot on your network (SSH)."}
+        if state.jobs.busy:
+            return {"supported": False, "busy": True, "detail": "Another robot task is running."}
+
+        def read() -> dict[str, Any]:
+            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
+                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            try:
+                return {"supported": True, "wifi": robot_wifi.status(robot),
+                        "networks": robot_wifi.networks(robot, rescan=bool(b.get("rescan")))}
+            finally:
+                robot.close()
+
+        try:
+            return await asyncio.to_thread(read)
+        except daemon_swap.SwapError as e:
+            return {"supported": False, "detail": str(e)}
+        except Exception as e:  # noqa: BLE001 - SSH failures are shown, not raised
+            return {"supported": False, "detail": f"Couldn't reach the robot over SSH: {e}"}
+
     # ------------------------------------------------------------ conversation app (on the robot)
 
     CONV = robot_conversation.APP
@@ -616,6 +643,7 @@ def create_app(state: App) -> FastAPI:
                   "wifi": "Check the robot's Wi-Fi",
                   "wifi-powersave-off": "Turn Wi-Fi power saving off",
                   "wifi-powersave-on": "Turn Wi-Fi power saving on",
+                  "wifi-join": "Move the robot to another Wi-Fi network",
                   "conversation": "Check the conversation app on the robot",
                   "conversation-install": "Install our conversation app on the robot",
                   "conversation-settings": "Save the conversation settings on the robot"}
@@ -625,7 +653,7 @@ def create_app(state: App) -> FastAPI:
         # Wi-Fi power saving is the exception: one network setting, easy to switch
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
-                   "conversation-install", "conversation-settings"}
+                   "conversation-install", "conversation-settings", "wifi-join"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -718,6 +746,47 @@ def create_app(state: App) -> FastAPI:
                     st = robot_wifi.status(robot)
                     emit(robot_wifi.describe(st))
                     return {"wifi": st}
+                if action == "wifi-join":
+                    _, mid = robot.run("cat /etc/machine-id", check=False)
+                    _, hn = robot.run("hostname", check=False)
+                    machine_id, hostname = mid.strip(), hn.strip()
+
+                    def find_robot(_hint: str | None) -> daemon_swap.Robot:
+                        """Sign in to this robot again, wherever it is now (same machine id)."""
+                        hosts = [entry.host]
+                        if hostname:
+                            try:
+                                hosts.append(socket.gethostbyname(f"{hostname}.local"))
+                            except OSError:
+                                pass
+                        for h in dict.fromkeys(hosts):
+                            try:
+                                r = daemon_swap.Robot(h, user, password, token=config.robot_token(entry.id))
+                            except Exception:  # noqa: BLE001, S112 - try the next address
+                                continue
+                            _, got = r.run("cat /etc/machine-id", check=False)
+                            if got.strip() == machine_id:
+                                if h != entry.host:
+                                    config.update_robot(entry.id, host=h)
+                                    emit(f"The robot's address is now {h}; Studio updated it.")
+                                return r
+                            r.close()
+                        raise daemon_swap.SwapError("not found yet")
+
+                    result = robot_wifi.switch_network(robot, str(b.get("ssid") or ""),
+                                                       str(b.get("wifiPassword") or ""), emit, find_robot)
+                    new_robot = result.pop("robot", None)
+                    if new_robot is not None:
+                        try:
+                            result["wifi"] = robot_wifi.status(new_robot)
+                        finally:
+                            new_robot.close()
+                    if not result.get("ok"):
+                        raise daemon_swap.SwapError(
+                            f"The robot couldn't use {b.get('ssid')}"
+                            + (f"; it's back on {result.get('old')}." if result.get("back") else ".")
+                            + " Check the password, or pick a stronger network.")
+                    return result
                 if action in ("wifi-powersave-off", "wifi-powersave-on"):
                     return {"wifi": robot_wifi.set_power_save(robot, action.endswith("-on"), emit)}
                 if action == "backup-check":

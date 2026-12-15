@@ -1,6 +1,6 @@
 /** Robots tab: find robots, keep a list, manage their daemon and access token. */
 
-import { ApiError, api, type BackupList, type IdleInfo, type Job, type Robot } from './api.js';
+import { ApiError, api, type BackupList, type IdleInfo, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
 import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
 
@@ -48,7 +48,7 @@ function renderDetail() {
     show($('robot-detail'), !!r);
     if (!r) return;
     $('rd-title').textContent = r.name;
-    $('wifi-note').textContent = '';
+    if (wifiLoaded.id !== r.id || Date.now() - wifiLoaded.at > 60_000) void loadWifi(r);
     $<HTMLInputElement>('rd-name').value = r.name;
     $<HTMLInputElement>('rd-host').value = r.host;
     $<HTMLInputElement>('rd-api-port').value = String(r.apiPort);
@@ -73,6 +73,63 @@ function renderDetail() {
 
 function backupsReady(): boolean {
     return !!backupInfo && (!backupInfo.required || backupInfo.verified);
+}
+
+// ------------------------------------------------------------ Wi-Fi
+
+// Reading the Wi-Fi signs in over SSH: not on every redraw.
+let wifiLoaded = { id: '', at: 0 };
+
+function renderWifi(w: WifiStatus) {
+    const band = w.frequency ? (parseInt(w.frequency, 10) >= 5000 ? '5 GHz' : '2.4 GHz') : '';
+    $('wifi-now').textContent = `On ${w.network}${w.signal != null ? `, signal ${w.signal}%` : ''}`
+        + `${w.channel ? `, channel ${w.channel}` : ''}${band ? ` (${band})` : ''}.`;
+    const ps = $<HTMLInputElement>('wifi-ps');
+    ps.checked = w.powerSave;
+    ps.disabled = jobRunning;
+    $('wifi-ps-note').textContent = w.powerSave ? 'on' + (w.driver === null ? '' : ' (as the Wi-Fi driver reports)')
+        : 'off' + (w.driver === null ? '' : ' (as the Wi-Fi driver reports)');
+}
+
+async function loadWifi(r: Robot, rescan = false) {
+    const ps = $<HTMLInputElement>('wifi-ps');
+    ps.disabled = true;
+    $('wifi-ps-note').textContent = '';
+    if (r.connection === 'relay') {
+        $('wifi-now').textContent = 'Wi-Fi settings need the robot on your network.';
+        return;
+    }
+    $('wifi-now').textContent = rescan ? $('wifi-now').textContent : "Checking the robot's Wi-Fi…";
+    if (rescan) $('wifi-scan-note').textContent = 'Looking (a few seconds)…';
+    let now;
+    try {
+        now = await api.robotWifi(r.id, {
+            sshUser: $<HTMLInputElement>('ssh-user').value, sshPassword: $<HTMLInputElement>('ssh-pass').value, rescan,
+        });
+    } catch (e) {
+        $('wifi-now').textContent = errText(e);
+        return;
+    }
+    if (selected !== r.id) return;
+    $('wifi-scan-note').textContent = '';
+    if (!now.supported || !now.wifi) {
+        $('wifi-now').textContent = now.detail ?? "Couldn't read the robot's Wi-Fi.";
+        return;
+    }
+    wifiLoaded = { id: r.id, at: Date.now() };
+    renderWifi(now.wifi);
+    const list = $('wifi-list');
+    list.innerHTML = '';
+    for (const n of now.networks ?? []) {
+        const item = h('button', { type: 'button', className: `item${n.inUse ? ' selected' : ''}` },
+            h('strong', {}, n.ssid), h('span', { className: 'hint' }, ` ${n.band}, channel ${n.channel}`),
+            h('span', { className: `pill ${n.signal >= 60 ? 'ok' : n.signal >= 35 ? 'busy' : 'err'}` }, `${n.signal}%`),
+            n.inUse ? h('span', { className: 'pill' }, 'now') : '',
+            /WPA3/.test(n.security) && !/WPA2/.test(n.security)
+                ? h('span', { className: 'hint' }, ' WPA3 only: may not work with the robot\'s Wi-Fi chip') : '');
+        item.onclick = () => { $<HTMLInputElement>('wifi-ssid').value = n.ssid; $<HTMLInputElement>('wifi-pass').focus(); };
+        list.append(item);
+    }
 }
 
 async function loadBackups(id: string) {
@@ -209,6 +266,7 @@ const CONFIRM: Record<string, string> = {
     'new-token': 'Make a new access token? Other apps using the old token will need the new one.',
     'delete-backups': 'Delete all daemon copies on the robot except the newest one? (Backups on this computer are kept.)',
     'restore-full': 'Restore the robot exactly as it was in the selected backup?\n\nA fresh backup of the robot as it is now is made first. Its software, settings, files and Wi-Fi networks are replaced, and its daemon restarts (a few minutes).',
+    'wifi-join': 'Move this robot to the Wi-Fi network you chose?\n\nIt drops off for up to a minute while it switches. If the new network doesn\'t work, it goes back to its current one by itself.',
     'wifi-powersave-off': "Turn Wi-Fi power saving off on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
     'wifi-powersave-on': "Turn Wi-Fi power saving back on on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
     remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
@@ -222,6 +280,10 @@ async function runDaemon(action: string) {
     };
     if (action === 'restore') body.backup = $<HTMLSelectElement>('backup-select').value;
     if (action === 'restore-full') body.backup = $<HTMLSelectElement>('bk-select').value;
+    if (action === 'wifi-join') {
+        body.ssid = $<HTMLInputElement>('wifi-ssid').value.trim();
+        body.wifiPassword = $<HTMLInputElement>('wifi-pass').value;
+    }
     let jobId: string;
     try {
         jobId = (await api.daemon(selected, body)).job;
@@ -299,11 +361,9 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
         show($('restore-btn'), backups.length > 0);
         if (!backups.length) $('job-log').textContent += 'No daemon copies on the robot.\n';
     }
-    const wifi = result.wifi as { network: string; powerSave: boolean; signal: number | null; channel: string | null } | undefined;
-    if (wifi) {
-        $('wifi-note').textContent = `${wifi.network}${wifi.signal != null ? `, signal ${wifi.signal}%` : ''}`
-            + `${wifi.channel ? `, channel ${wifi.channel}` : ''}. Power saving is ${wifi.powerSave ? 'on' : 'off'}.`;
-    }
+    const wifi = result.wifi as WifiStatus | undefined;
+    if (wifi) renderWifi(wifi);
+    if (action === 'wifi-join') { $<HTMLInputElement>('wifi-pass').value = ''; void refreshRobots(); }
     if (typeof result.backup === 'string') {
         $('job-log').textContent += `\nBackup ${result.backup} is saved on this computer and verified.\n`;
     }
@@ -414,6 +474,19 @@ export function initRobots() {
         b.onclick = () => void runDaemon(b.dataset.daemon!);
     });
     on(ROBOTS_CHANGED, () => { if (!jobRunning) void refreshRobots(); });
+    const ps = $<HTMLInputElement>('wifi-ps');
+    ps.onchange = async () => {
+        const want = ps.checked;
+        ps.checked = !want; // shows the real state until the robot confirms
+        await runDaemon(want ? 'wifi-powersave-on' : 'wifi-powersave-off');
+        const r = robots.find((x) => x.id === selected);
+        if (r) await loadWifi(r);
+    };
+    $('wifi-scan').onclick = () => { const r = robots.find((x) => x.id === selected); if (r) void loadWifi(r, true); };
+    $('wifi-join').onclick = () => {
+        if (!$<HTMLInputElement>('wifi-ssid').value.trim()) { void alertBox('Choose a network first (Look for networks).'); return; }
+        void runDaemon('wifi-join');
+    };
     // A backup started in the setup wizard keeps going when the wizard is closed:
     // show it (and any other robot task) here.
     setInterval(() => void watchForJobs(), 3000);
