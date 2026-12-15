@@ -86,6 +86,8 @@ ROOT = "/"
 SUDO = "sudo -S -p ''"
 TAR_FLAGS = "--numeric-owner --acls --xattrs"
 WORK = ".studio-backup"
+# Times a dropped copy is picked up again from where it stopped.
+COPY_RETRIES = 5
 RESTORE_WORK = ".studio-restore"
 
 
@@ -366,14 +368,34 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
                 say(f"  {done / 1e6:.0f} of {size / 1e6:.0f} MB")
 
         h = hashlib.sha256()
+        done = 0
+        tries = 0
         with open(part, "wb") as f:
-            class _Tee:
-                def write(self, data: bytes) -> None:
-                    f.write(data)
-                    h.update(data)
-            code, err = robot.exec_stream(f"cat {shlex.quote(remote)}", _Tee(), on_bytes=tick)
-        if code != 0:
-            raise SwapError(f"Copying the backup failed: {err.strip()[-300:]}")
+            def write(chunk: bytes) -> None:
+                nonlocal done
+                f.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                tick(done)
+
+            while done < size:
+                try:
+                    robot.download(remote, done, write)
+                    if done < size:
+                        raise ConnectionError(f"the copy stopped at {done} of {size} bytes")
+                except ConnectionError as e:
+                    tries += 1
+                    if tries > COPY_RETRIES:
+                        raise SwapError(f"The connection to the robot kept dropping while copying the "
+                                        f"backup ({done / 1e6:.0f} of {size / 1e6:.0f} MB copied; last "
+                                        f"error: {e}). Check the robot's Wi-Fi and try again.") from e
+                    say(f"  The connection dropped at {done / 1e6:.0f} MB ({e}); reconnecting and "
+                        f"carrying on ({tries} of {COPY_RETRIES}) …")
+                    time.sleep(3)
+                    try:
+                        robot.reconnect()
+                    except Exception as e2:  # noqa: BLE001 - counted as another try
+                        say(f"  Reconnecting failed: {e2}")
         got = part.stat().st_size
         if got != size or h.hexdigest() != robot_sha:
             raise SwapError(f"The copy doesn't match the robot's file ({got} of {size} bytes, "
