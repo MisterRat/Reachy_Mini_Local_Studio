@@ -147,6 +147,15 @@
       <button id="bk-delete" class="secondary hidden">Delete this backup</button>
     </div>
 
+    <h3>Wi-Fi</h3>
+    <p class="hint">Wi-Fi power saving lets the robot's Wi-Fi chip nap between packets. On the robot's Raspberry Pi it often causes lag, dropped video and stalled backups, so turning it off is recommended. Studio changes this one setting even before a backup exists, because it is easy to switch back and is often what lets a backup finish. The robot reconnects to its network to apply it (a few seconds without Wi-Fi).</p>
+    <p id="wifi-note" class="hint"></p>
+    <div class="row">
+      <button data-daemon="wifi" class="secondary">Check Wi-Fi</button>
+      <button data-daemon="wifi-powersave-off">Turn power saving off</button>
+      <button data-daemon="wifi-powersave-on" class="secondary">Turn power saving on</button>
+    </div>
+
     <h3>Idle behaviours</h3>
     <p class="hint">Small movements while nobody is using the robot: it breathes, looks around and moves its antennas. Only while it is awake (it never wakes the robot up), and it stops the moment anything else moves the robot. Saved on the robot, so it works with Studio closed. Needs the local-first daemon.</p>
     <p id="idle-note" class="hint"></p>
