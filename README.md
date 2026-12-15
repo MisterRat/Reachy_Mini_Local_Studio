@@ -125,6 +125,21 @@ settings folder), as `<robot>/<date>/`:
   effect at the robot's next restart.
 - Backups are never deleted automatically: *Delete this backup* removes one.
 
+## Wi-Fi
+
+**Robots → Wi-Fi** shows the robot's network, signal, channel and band, and:
+
+- **Wi-Fi power saving**: one switch showing what the Wi-Fi driver actually applied. Off is
+  recommended (lag, dropped video, stalled backups otherwise). The robot reconnects to apply it.
+  The one change allowed before a backup exists.
+- **Change Wi-Fi network**: *Look for networks* lists what the robot sees (strongest first, one
+  line per name and band). Pick one, type its password, *Move the robot to this network*. The
+  change runs on the robot by itself (the robot drops off for up to a minute); if the new network
+  doesn't connect or its router doesn't answer, the robot goes back to its current network, which
+  stays saved as a fallback. Studio then finds the robot again (same machine id; by its old
+  address or its `.local` name) and updates its address. The password goes straight to the robot
+  over SSH and isn't kept by Studio or written to any log.
+
 ## Robot software (daemon swap)
 
 On the **Robots** tab, under *Robot software*, Studio signs in to a Reachy Mini Wireless

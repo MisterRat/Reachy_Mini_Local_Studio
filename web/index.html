@@ -149,13 +149,23 @@
     </div>
 
     <h3>Wi-Fi</h3>
-    <p class="hint">Wi-Fi power saving lets the robot's Wi-Fi chip nap between packets. On the robot's Raspberry Pi it often causes lag, dropped video and stalled backups, so turning it off is recommended. Studio changes this one setting even before a backup exists, because it is easy to switch back and is often what lets a backup finish. The robot reconnects to its network to apply it (a few seconds without Wi-Fi).</p>
-    <p id="wifi-note" class="hint"></p>
-    <div class="row">
-      <button data-daemon="wifi" class="secondary">Check Wi-Fi</button>
-      <button data-daemon="wifi-powersave-off">Turn power saving off</button>
-      <button data-daemon="wifi-powersave-on" class="secondary">Turn power saving on</button>
-    </div>
+    <p id="wifi-now" class="hint">Checking the robot's Wi-Fi…</p>
+    <label class="row"><input id="wifi-ps" type="checkbox" disabled> Wi-Fi power saving <span id="wifi-ps-note" class="hint"></span></label>
+    <p class="hint">Power saving lets the robot's Wi-Fi chip nap between packets; on its Raspberry Pi that often means lag, dropped video and stalled backups, so off is recommended. Changing it reconnects the robot to its network (a few seconds). Allowed before a backup exists, since it's easy to switch back.</p>
+    <details id="wifi-change">
+      <summary>Change Wi-Fi network</summary>
+      <div class="row">
+        <button id="wifi-scan" class="secondary" type="button">Look for networks</button>
+        <span id="wifi-scan-note" class="hint"></span>
+      </div>
+      <div id="wifi-list" class="list"></div>
+      <div class="grid2">
+        <label class="stack">Network <input id="wifi-ssid" type="text" autocomplete="off"></label>
+        <label class="stack">Password <input id="wifi-pass" type="password" autocomplete="new-password"></label>
+      </div>
+      <div class="row"><button id="wifi-join" type="button">Move the robot to this network</button></div>
+      <p class="hint">The robot drops off for up to a minute while it switches. Its current network stays saved: if the new one doesn't work, the robot goes back to it by itself. The password goes straight to the robot and isn't kept by Studio.</p>
+    </details>
 
     <h3>Idle behaviours</h3>
     <p class="hint">Small movements while nobody is using the robot: it breathes, looks around and moves its antennas. Only while it is awake (it never wakes the robot up), and it stops the moment anything else moves the robot. Saved on the robot, so it works with Studio closed. Needs the local-first daemon.</p>

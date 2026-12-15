@@ -100,6 +100,7 @@ export const api = {
     pickFolder: (start: string) =>
         request<{ supported: boolean; path: string | null }>('/api/pick-folder', json({ start })),
     backups: (id: string) => request<BackupList>(`/api/robots/${id}/backups`),
+    robotWifi: (id: string, body: Record<string, unknown>) => request<WifiNow>(`/api/robots/${id}/wifi`, json(body)),
     deleteBackup: (id: string, name: string) =>
         request<{ ok: boolean }>(`/api/robots/${id}/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 
@@ -155,6 +156,12 @@ export interface Backup {
     name: string; created: string | null; verified: boolean; bytes: number | null; files: number | null;
     software: string | null; hostname: string | null; folder: string;
 }
+export interface WifiStatus {
+    network: string; powerSave: boolean; setting: string; driver: boolean | null;
+    signal: number | null; channel: string | null; frequency: string | null;
+}
+export interface WifiNetwork { ssid: string; channel: string; band: string; signal: number; security: string; inUse: boolean }
+export interface WifiNow { supported: boolean; detail?: string; busy?: boolean; wifi?: WifiStatus; networks?: WifiNetwork[] }
 export interface BackupList { backups: Backup[]; verified: boolean; folder: string; root: string; required: boolean }
 export interface Job {
     id: string; title: string; state: 'running' | 'done' | 'failed'; lines: string[]; next: number;

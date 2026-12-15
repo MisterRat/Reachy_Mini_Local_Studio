@@ -50,23 +50,67 @@ def _global_default(robot: Any) -> str | None:
     return {"2": "disable", "3": "enable"}.get(value)
 
 
+def _driver_power_save(robot: Any) -> bool | None:
+    """What the Wi-Fi driver last applied (its kernel log line), or None if not logged."""
+    _, out = robot.run("dmesg 2>/dev/null | grep -o 'set_power_mgmt: power save [a-z]*' | tail -1", check=False)
+    out = out.strip()
+    if out.endswith("enabled"):
+        return True
+    if out.endswith("disabled"):
+        return False
+    return None
+
+
+def _split(line: str) -> list[str]:
+    """Fields of a terse nmcli line (':' inside values is escaped as '\\:')."""
+    return [p.replace("\0", ":") for p in line.replace("\\:", "\0").split(":")]
+
+
+def networks(robot: Any, rescan: bool = False) -> list[dict[str, Any]]:
+    """Networks the robot can see, strongest first, one entry per name and band."""
+    _, out = robot.run("nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list "
+                       f"--rescan {'yes' if rescan else 'no'}", check=False, timeout=60)
+    best: dict[tuple[str, str], dict[str, Any]] = {}
+    for line in out.splitlines():
+        parts = _split(line)
+        if len(parts) < 6 or not parts[1]:
+            continue  # hidden networks have no name
+        try:
+            signal = int(parts[4])
+        except ValueError:
+            continue
+        mhz = int("".join(c for c in parts[3] if c.isdigit()) or 0)
+        band = "5 GHz" if mhz >= 5000 else "2.4 GHz"
+        net = {"ssid": parts[1], "channel": parts[2], "band": band, "signal": signal,
+               "security": parts[5] or "open", "inUse": parts[0] == "*"}
+        key = (parts[1], band)
+        old = best.get(key)
+        if old is None or net["inUse"] or (signal > old["signal"] and not old["inUse"]):
+            if old is not None and old["inUse"]:
+                net["inUse"] = True
+            best[key] = net
+    return sorted(best.values(), key=lambda n: (not n["inUse"], -n["signal"]))
+
+
 def status(robot: Any) -> dict[str, Any]:
-    """The Wi-Fi network, signal and whether power saving is on."""
+    """The Wi-Fi network, signal and whether power saving is on (as the driver applied it)."""
     name, device = _active_wifi(robot)
     setting = _powersave_setting(robot, name)
     effective = setting if setting in ("enable", "disable") else (_global_default(robot) or "enable")
+    driver = _driver_power_save(robot)
     _, out = robot.run("nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL dev wifi list --rescan no", check=False)
     signal = channel = freq = None
     for line in out.splitlines():
-        parts = line.replace("\\:", "\0").split(":")
+        parts = _split(line)
         if len(parts) >= 5 and parts[0] == "*":
             channel, freq = parts[2], parts[3]
             try:
                 signal = int(parts[4])
             except ValueError:
                 signal = None
-    return {"network": name, "device": device, "powerSave": effective == "enable",
-            "setting": setting, "signal": signal, "channel": channel, "frequency": freq}
+    return {"network": name, "device": device,
+            "powerSave": driver if driver is not None else effective == "enable",
+            "setting": setting, "driver": driver, "signal": signal, "channel": channel, "frequency": freq}
 
 
 def describe(st: dict[str, Any]) -> str:
@@ -121,3 +165,143 @@ def set_power_save(robot: Any, on: bool, emit: Callable[[str], None], *,
         emit("The setting is saved, but the robot still reports the old state: restart the robot "
              "to be sure it applies.")
     return st
+
+
+# ------------------------------------------------------------------ change network
+
+RESULT_FILE = ".studio-wifi-result.json"  # in the robot user's home
+NEW_PRIORITY = 10  # above the old network's, so the robot prefers the new one
+
+# Runs on the robot (system python3), detached: switching networks drops this SSH
+# link. Reads {"ssid", "password", "old", "keyMgmt", "home"} on stdin; never logs the
+# password; writes the outcome (no password) to RESULT_FILE.
+_SWITCH = r"""
+import json, os, subprocess, sys, time
+req = json.load(sys.stdin)
+result_path = os.path.join(req["home"], req["result"])
+try:
+    os.remove(result_path)
+except OSError:
+    pass
+if os.fork():
+    print("started"); sys.stdout.flush(); os._exit(0)
+os.setsid()
+if os.fork():
+    os._exit(0)
+devnull = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(devnull, fd)
+
+def nm(*args, timeout=60):
+    p = subprocess.run(["sudo", "-n", "nmcli", *args], capture_output=True, text=True, timeout=timeout)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+def online():
+    gw = subprocess.run("ip route | awk '/^default/{print $3; exit}'", shell=True,
+                        capture_output=True, text=True).stdout.strip()
+    if not gw:
+        return False
+    return subprocess.run(["ping", "-c", "3", "-W", "2", gw], capture_output=True).returncode == 0
+
+out = {"ssid": req["ssid"], "old": req["old"], "ok": False, "steps": []}
+name = "studio-" + req["ssid"]
+time.sleep(1)
+nm("con", "delete", name)
+args = ["con", "add", "type", "wifi", "ifname", "wlan0", "con-name", name, "ssid", req["ssid"],
+        "connection.autoconnect-priority", str(req["priority"]), "802-11-wireless.powersave", "2"]
+if req.get("password"):
+    args += ["wifi-sec.key-mgmt", req["keyMgmt"], "wifi-sec.psk", req["password"]]
+code, msg = nm(*args)
+out["steps"].append(f"add: {code} {msg[:200]}")
+if code == 0:
+    code, msg = nm("--wait", "45", "con", "up", name, "ifname", "wlan0", timeout=90)
+    out["steps"].append(f"up: {code} {msg[:300]}")
+    if code == 0:
+        time.sleep(3)
+        out["ok"] = online()
+        if not out["ok"]:
+            out["steps"].append("connected but the router doesn't answer")
+if not out["ok"]:
+    # Back to the network that worked; don't let the new one take over later.
+    nm("con", "mod", name, "connection.autoconnect", "no")
+    if req["old"]:
+        code, msg = nm("--wait", "45", "con", "up", req["old"], "ifname", "wlan0", timeout=90)
+        out["steps"].append(f"back to {req['old']}: {code} {msg[:200]}")
+        out["back"] = code == 0
+ip = subprocess.run("ip -4 -o addr show wlan0 | awk '{print $4}' | cut -d/ -f1 | head -1",
+                    shell=True, capture_output=True, text=True).stdout.strip()
+out["ip"] = ip
+out["active"] = nm("-t", "-f", "NAME,DEVICE", "con", "show", "--active")[1]
+with open(result_path, "w") as f:
+    json.dump(out, f)
+"""
+
+
+def key_mgmt(security: str) -> str:
+    """NetworkManager's key management for a scan's SECURITY field."""
+    sec = security.upper()
+    if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec:
+        return "sae"
+    return "wpa-psk"
+
+
+def switch_network(robot: Any, ssid: str, password: str, emit: Callable[[str], None],
+                   find_robot: Callable[[str | None], Any], *, wait: float = 120,
+                   settle: float = 15) -> dict[str, Any]:
+    """Move the robot to Wi-Fi network *ssid*; it goes back to its current one if that fails.
+
+    *find_robot(ip_hint)* signs in to the robot again wherever it is now and returns
+    the new Robot (raising while it can't be found yet).
+    """
+    import io
+    import json
+
+    ssid = ssid.strip()
+    if not ssid:
+        raise daemon_swap.SwapError("Choose a network.")
+    old, _device = _active_wifi(robot)
+    seen = {n["ssid"]: n for n in networks(robot)}
+    if ssid not in seen:
+        raise daemon_swap.SwapError(f"The robot can't see a network called '{ssid}'. Press "
+                                    "'Look for networks' and pick one from the list.")
+    secured = seen[ssid]["security"] not in ("", "open", "--")
+    if secured and len(password) < 8:
+        raise daemon_swap.SwapError("This network needs its password (8 characters or more).")
+    if ssid == old:
+        raise daemon_swap.SwapError(f"The robot is already on {ssid}.")
+    req = {"ssid": ssid, "password": password if secured else "", "old": old,
+           "keyMgmt": key_mgmt(seen[ssid]["security"]), "priority": NEW_PRIORITY,
+           "home": robot.home(), "result": RESULT_FILE}
+    emit(f"Moving the robot from {old} to {ssid} ({seen[ssid]['band']}, signal {seen[ssid]['signal']}%). "
+         f"If {ssid} doesn't work, it goes back to {old} by itself.")
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"python3 -c {shlex.quote(_SWITCH)}", buf, stdin_text=json.dumps(req), timeout=60)
+    if code != 0 or b"started" not in buf.getvalue():
+        raise daemon_swap.SwapError(f"Couldn't start the change on the robot: {err[-300:]}")
+    emit("The robot is changing networks (it drops off for up to a minute) …")
+    time.sleep(settle)
+    deadline = time.monotonic() + wait
+    new_robot = None
+    last: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            new_robot = find_robot(None)
+            _, out = new_robot.run(f"cat {shlex.quote(robot.home() + '/' + RESULT_FILE)} 2>/dev/null", check=False)
+            if out.strip().startswith("{"):
+                break
+        except Exception as e:  # noqa: BLE001 - still switching
+            last = e
+        time.sleep(5)
+    else:
+        raise daemon_swap.SwapError(
+            "Studio can't find the robot yet. It goes back to its old network by itself if the new one "
+            f"failed; give it a minute and press Check again. ({last})")
+    result = json.loads(out.strip().splitlines()[-1])
+    if result.get("ok"):
+        emit(f"The robot is on {ssid} now (address {result.get('ip')}). {old} stays saved as a fallback.")
+    elif result.get("back"):
+        emit(f"{ssid} didn't work, so the robot went back to {old}. Details: " + "; ".join(result["steps"][-2:]))
+    else:
+        emit("The change didn't work. Details: " + "; ".join(result.get("steps", [])[-3:]))
+    result["robot"] = new_robot
+    return result
