@@ -1,0 +1,176 @@
+diff --git a/ts/lib/local-signaling.test.ts b/ts/lib/local-signaling.test.ts
+index 20d7e40..a375336 100644
+--- a/ts/lib/local-signaling.test.ts
++++ b/ts/lib/local-signaling.test.ts
+@@ -120,6 +120,30 @@ describe('LocalSignaling', () => {
+         expect(onClose2).not.toHaveBeenCalled();
+     });
+ 
++    it('flags the late reply to a timed-out startSession instead of giving it to the next one', async () => {
++        const seen: Array<Record<string, unknown>> = [];
++        const sig = new LocalSignaling('ws://x:8443', (m) => seen.push({ ...m }), () => {});
++        await sig.open(1000);
++        const sock = FakeServerSocket.instances[0]!;
++        sock.send = (raw: string) => { sock.sent.push(JSON.parse(raw)); }; // slow robot: answer by hand
++        vi.useFakeTimers();
++        try {
++            const first = sig.send({ type: 'startSession', peerId: 'robot-1' });
++            await vi.advanceTimersByTimeAsync(8001);
++            expect(await first).toBeNull();
++            const second = sig.send({ type: 'startSession', peerId: 'robot-1' });
++            sock.push({ type: 'sessionStarted', peerId: 'robot-1', sessionId: 'late-1' });
++            sock.push({ type: 'sessionStarted', peerId: 'robot-1', sessionId: 'own-2' });
++            expect((await second)?.sessionId).toBe('own-2');
++            expect(seen.filter((m) => m.type === 'sessionStarted')).toEqual([
++                { type: 'sessionStarted', peerId: 'robot-1', sessionId: 'late-1', orphan: true },
++                { type: 'sessionStarted', peerId: 'robot-1', sessionId: 'own-2' },
++            ]);
++        } finally {
++            vi.useRealTimers();
++        }
++    });
++
+     it('rejects when no welcome arrives', async () => {
+         class Silent extends FakeServerSocket {
+             constructor(url: string) {
+@@ -164,6 +188,22 @@ describe('ReachyMini in local mode', () => {
+         robot.disconnect();
+     });
+ 
++    it('ends a session the robot started for a dial nobody waits for any more', async () => {
++        const robot = new ReachyMini({ signalingUrl: 'ws://robot:8443' });
++        await robot.connect();
++        const sock = FakeServerSocket.instances[0]!;
++        // The late reply of a timed-out dial, and a session already retired.
++        sock.push({ type: 'sessionStarted', peerId: 'robot-1', sessionId: 'orphan-1', orphan: true });
++        (robot as unknown as { _retiredSessionIds: Set<string> })._retiredSessionIds.add('old-2');
++        sock.push({ type: 'sessionStarted', peerId: 'robot-1', sessionId: 'old-2' });
++        await vi.waitFor(() => expect(sock.sent.filter((m) => m.type === 'endSession')).toEqual([
++            { type: 'endSession', sessionId: 'orphan-1' },
++            { type: 'endSession', sessionId: 'old-2' },
++        ]));
++        expect((robot as unknown as { _sessionId: string | null })._sessionId).toBeNull();
++        robot.disconnect();
++    });
++
+     it('uses no public STUN server by default', () => {
+         const robot = new ReachyMini({ signalingUrl: 'ws://robot:8443' }) as unknown as { _iceServers: unknown[] };
+         expect(robot._iceServers).toEqual([]);
+diff --git a/ts/lib/local-signaling.ts b/ts/lib/local-signaling.ts
+index 52cd3f6..89ef2ab 100644
+--- a/ts/lib/local-signaling.ts
++++ b/ts/lib/local-signaling.ts
+@@ -59,6 +59,13 @@ const REPLIES: Record<string, string[]> = {
+ 
+ const REPLY_TIMEOUT_MS = 8000;
+ 
++/**
++ * Replies that settle a startSession. The server answers requests in order
++ * on the one socket, so a reply arriving after its waiter timed out is the
++ * LATE answer to that old request, never the answer to a newer one.
++ */
++const SESSION_REPLIES = REPLIES.startSession!;
++
+ interface Waiter {
+     types: string[];
+     resolve: (msg: SignalingMessage | null) => void;
+@@ -71,6 +78,8 @@ export class LocalSignaling {
+     private _ws: WebSocket | null = null;
+     private _waiters: Waiter[] = [];
+     private _closed = false;
++    /** startSession requests that timed out and whose reply is still owed. */
++    private _owedSessionReplies = 0;
+ 
+     constructor(
+         private readonly _url: string,
+@@ -174,6 +183,10 @@ export class LocalSignaling {
+             ? new Promise<SignalingMessage | null>((resolve) => {
+                 const timer = setTimeout(() => {
+                     this._waiters = this._waiters.filter((w) => w.resolve !== resolve);
++                    // The reply may still come: it must not settle a newer
++                    // startSession (it would hand that dial a session the robot
++                    // made for the old one), and the robot will be streaming it.
++                    if (type === 'startSession') this._owedSessionReplies++;
+                     resolve(null);
+                 }, REPLY_TIMEOUT_MS);
+                 this._waiters.push({ types: replyTypes, resolve, timer });
+@@ -200,6 +213,13 @@ export class LocalSignaling {
+ 
+     private _settleWaiters(msg: SignalingMessage): void {
+         const type = msg.type ?? '';
++        if (this._owedSessionReplies > 0 && SESSION_REPLIES.includes(type)) {
++            // The late reply to a startSession we gave up on: flag it so the
++            // client ends that session on the robot instead of adopting it.
++            this._owedSessionReplies--;
++            msg.orphan = true;
++            return;
++        }
+         const idx = this._waiters.findIndex((w) => w.types.includes(type));
+         if (idx < 0) return;
+         const [w] = this._waiters.splice(idx, 1);
+@@ -208,6 +228,8 @@ export class LocalSignaling {
+     }
+ 
+     private _flushWaiters(): void {
++        // A closed socket owes nothing: a new one starts a fresh conversation.
++        this._owedSessionReplies = 0;
+         const waiters = this._waiters;
+         this._waiters = [];
+         for (const w of waiters) {
+diff --git a/ts/lib/reachy-mini.ts b/ts/lib/reachy-mini.ts
+index d875468..55a0ab6 100644
+--- a/ts/lib/reachy-mini.ts
++++ b/ts/lib/reachy-mini.ts
+@@ -893,7 +893,9 @@ export class ReachyMini extends EventTarget implements ReachyMiniInstance {
+         // A new dial owns no session id until central's reply: anything
+         // left over from an earlier attempt is retired, so its late
+         // endSession cannot end this one, nor make us drop this one's own.
+-        this._retireSession(this._sessionId);
++        // A session id still held here belongs to no dial: end it on the
++        // robot too, or it keeps streaming.
++        if (this._sessionId) this._abandonSession(this._sessionId);
+         this._sessionId = null;
+         this._retireSession(this._staleSessionId);
+         this._staleSessionId = null;
+@@ -1155,6 +1157,16 @@ export class ReachyMini extends EventTarget implements ReachyMiniInstance {
+         return sessionId;
+     }
+ 
++    /** Retire a session we no longer want and tell the robot to end it. */
++    private _abandonSession(sessionId: string): void {
++        if (this._sessionId === sessionId) this._sessionId = null;
++        this._retireSession(sessionId);
++        if (this._token || this._local) {
++            log.info(`ending abandoned session ${sessionId}`);
++            void this._sendToServer({ type: 'endSession', sessionId, reason: 'client_redial' });
++        }
++    }
++
+     private _retireSession(sessionId: string | null): void {
+         if (!sessionId) return;
+         this._retiredSessionIds.add(sessionId);
+@@ -2439,10 +2451,21 @@ export class ReachyMini extends EventTarget implements ReachyMiniInstance {
+                 }
+                 break;
+             }
+-            case 'sessionStarted':
+-                if (msg.sessionId && this._retiredSessionIds.has(msg.sessionId)) break;
+-                this._sessionId = msg.sessionId ?? null;
++            case 'sessionStarted': {
++                const id = msg.sessionId ?? null;
++                // A session nobody is dialing any more: the late reply to a
++                // startSession that timed out (local mode flags it), or one we
++                // already retired. The robot streams it until told otherwise,
++                // and on a slow link each re-dial would add one more stream:
++                // end it now.
++                if (id && (msg.orphan === true || this._retiredSessionIds.has(id))) {
++                    this._abandonSession(id);
++                    break;
++                }
++                if (msg.orphan === true) break;
++                this._sessionId = id;
+                 break;
++            }
+             case 'sessionRejected':
+                 this._failSessionRejected(msg);
+                 break;
