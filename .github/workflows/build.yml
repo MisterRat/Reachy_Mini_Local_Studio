@@ -42,6 +42,14 @@ jobs:
           ref: ${{ env.SDK_REF }}
           path: _sdk
           sparse-checkout: ts
+      - name: Apply Studio's SDK fixes (web/sdk-patches) not yet in a fork release
+        working-directory: _sdk
+        run: |
+          shopt -s nullglob
+          for p in "$GITHUB_WORKSPACE"/web/sdk-patches/*.patch; do
+            echo "applying $(basename "$p")"
+            git apply --exclude='*.test.ts' "$p"
+          done
       - name: Put the SDK next to the repo
         run: ln -s "$GITHUB_WORKSPACE/_sdk" "$GITHUB_WORKSPACE/../reachy_mini"
       - uses: actions/setup-node@v4
