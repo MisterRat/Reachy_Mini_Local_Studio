@@ -52,10 +52,10 @@ current figures.
    kept. Press **Save**.
 4. **On the robot (once, at home):** *Robots tab → your robot → Set up remote
    access on the robot.* Studio writes the relay settings to the robot over
-   SSH and restarts its daemon (backup and roll-back included). The robot
+   SSH and restarts its daemon (a fresh full backup first, roll-back included). The robot
    connects out to your relay and stays connected.
-5. **When you're away:** choose **Through my relay** for that robot in the
-   Robots tab (its name on the relay is `reachy_mini` unless you renamed it),
+5. **When you're away:** on the Robots tab, open that robot's *More settings*,
+   choose **Through my relay** (its name on the relay is `reachy_mini` unless you renamed it),
    press **Save**, and use it as usual. *Robots on my relay* lists the robots
    your relay can see.
 

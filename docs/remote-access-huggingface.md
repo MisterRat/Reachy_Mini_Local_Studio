@@ -22,8 +22,8 @@ need your own relay.
    access on the robot.* With the local-first daemon this turns on only the
    Hugging Face relay and its TURN service; telemetry and the rest of offline
    mode stay off.
-4. **When you're away:** choose **Through my relay** for that robot in the
-   Robots tab and **Save**.
+4. **When you're away:** on the Robots tab, open that robot's *More settings*,
+   choose **Through my relay** and **Save**.
 
 ## Privacy
 

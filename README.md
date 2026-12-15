@@ -3,7 +3,8 @@
 One desktop app for your Reachy Mini, with **no cloud, no accounts and no telemetry**.
 Windows, macOS and Linux, all built from this one code base by GitHub Actions.
 
-- **Finds your robots** on the network, and keeps a list if you have several
+- **Setup wizard**: finds your robot on the network, connects to it and makes its first
+  backup. Keeps a list if you have several
 - **Robot page**: live camera, status, volume, wake/sleep, manual control
 - **Chat with the robot** through any OpenAI-compatible AI you host (Open WebUI,
   Ollama, LM Studio, vLLM, llama.cpp…). Hold to talk through the robot's microphone;
@@ -41,8 +42,9 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 
 ## Using it
 
-1. **Robots → Find robots on the network**, then **Add**. If it isn't found, use
-   **Add by address** with its IP.
+1. The **setup wizard** opens the first time: it finds your robot, connects to it and
+   backs it up (see [Setup wizard](#setup-wizard)). Add another robot later with
+   **Robots → Set up a robot**.
 2. **Settings → AI model**: the address of your AI server and a model. Pick a model
    that supports **tool calling**; for the camera, one that also takes **images**
    (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3…).
@@ -102,8 +104,9 @@ settings folder), as `<robot>/<date>/`:
 
 ## Robot software (daemon swap)
 
-On the **Robots** tab, Studio signs in to a Reachy Mini Wireless over SSH (Pollen's
-defaults `pollen` / `root` are filled in) and can:
+On the **Robots** tab, under *Robot software*, Studio signs in to a Reachy Mini Wireless
+over SSH (with the user and password under *Backups on this computer*; Pollen's defaults
+`pollen` / `root` are filled in) and can:
 
 - **Install the local-first daemon**: the fork, with offline mode on and an
   **access token** that other devices need. Apps running on the robot itself don't.
@@ -115,11 +118,13 @@ defaults `pollen` / `root` are filled in) and can:
 - **Go back to Pollen's daemon**, **Roll back** to an earlier daemon copy on the robot,
   **Delete old daemon copies**
 
-Every change: checks it's a Reachy Mini and has space and internet, **backs up**
-`/venvs/mini_daemon` to `~/daemon-swap/` on the robot, installs the same way the
-robot's updater does, restarts, **verifies** (for the fork: requests without the
-token are refused), and **restores the backup by itself** if anything fails. The
-factory recovery partition is never touched. With the fork installed, the robot's own
+None of these run until a verified full backup of the robot is on this computer
+(see [Backups on this computer](#backups-on-this-computer)). Every change then: makes a
+**fresh full backup** to this computer, checks it's a Reachy Mini and has space and
+internet, keeps a quick copy of `/venvs/mini_daemon` in `~/daemon-swap/` on the robot,
+installs the same way the robot's updater does, restarts, **verifies** (for the fork:
+requests without the token are refused), and **puts the quick copy back by itself** if
+anything fails. Pollen's factory copies in `/restore` are never touched. With the fork installed, the robot's own
 *Update* button is blocked (it would silently put Pollen's daemon back): switch with
 Studio instead. The token is written over SFTP to `~/.config/reachy_mini/access_token`,
 never on a command line or in a log.
@@ -213,8 +218,9 @@ bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last nu
 | `reachy_studio/discovery.py` | mDNS + subnet scan |
 | `reachy_studio/cloudflare.py` | sets up your relay Worker on Cloudflare |
 | `worker/` | the relay: Hugging Face-compatible signalling, TURN, robot command link, MCP (TypeScript, `npm test`) |
-| `web/src/` | UI: `main.ts` robot page and chat, `robots.ts`, `settings.ts`, `agent.ts`, `tools.ts`, `voice.ts` |
+| `web/src/` | UI: `main.ts` robot page and chat, `wizard.ts` setup wizard, `robots.ts`, `settings.ts`, `agent.ts`, `tools.ts`, `voice.ts` |
 | `packaging/` | PyInstaller spec and icons |
+| `.github/scripts/next_version.py` | which version a merge to `main` is released as |
 | `tests/fake_robot/setup_fake_robot.sh` | fake robot over SSH for testing the daemon swap |
 
 ## License
