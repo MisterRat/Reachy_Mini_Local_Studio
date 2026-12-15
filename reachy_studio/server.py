@@ -639,10 +639,16 @@ def create_app(state: App) -> FastAPI:
                     robot.close()
 
         try:
-            job = state.jobs.start(titles[action], run)
+            job = state.jobs.start(titles[action], run, robot=entry.id, action=action)
         except RuntimeError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
         return {"job": job.id}
+
+    @app.get("/api/jobs/current", dependencies=auth)
+    async def job_current() -> dict[str, Any]:
+        """The robot task running now, so a screen opened later can follow it."""
+        job = state.jobs.current()
+        return {"job": job.to_json() if job else None}
 
     @app.get("/api/jobs/{job_id}", dependencies=auth)
     async def job_status(job_id: str, since: int = 0) -> dict[str, Any]:
