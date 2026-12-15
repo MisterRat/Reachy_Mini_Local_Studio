@@ -64,6 +64,17 @@ async def chat(request: Request):
     return {"choices": [{"message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}]}
 
 
+@llm.get("/webpage/models")
+def webpage_models():
+    return {"object": "list", "data": [{"id": "fake-vision"}]}
+
+
+@llm.post("/webpage/chat/completions")
+async def webpage_chat():
+    # Some servers answer an unknown address with their web page (HTTP 200).
+    return Response("<!doctype html><html><body>App</body></html>", media_type="text/html")
+
+
 @llm.post("/v1/audio/transcriptions")
 async def transcriptions(request: Request):
     form = await request.form()

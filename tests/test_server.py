@@ -374,3 +374,26 @@ def test_ai_self_test_parts(local, config):
     assert {c["name"] for c in voice["checks"]} == {"Speech (the robot talks)", "Speech recognition"}
     assert voice["audio"]
     assert local.post("/api/test-ai?part=nope").status_code == 400
+
+
+def test_ai_answer_that_is_a_web_page(local, config):
+    from conftest import LLM_PORT
+
+    config.update(llm_base_url=f"http://127.0.0.1:{LLM_PORT}/webpage")
+    r = local.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 502 and "web page" in r.json()["detail"]
+    checks = {c["name"]: c for c in local.post("/api/test-ai?part=llm").json()["checks"]}
+    assert checks["AI model answers"]["ok"] is False
+    assert "text/html" in checks["AI model answers"]["detail"] and "web page" in checks["AI model answers"]["detail"]
+
+
+def test_voice_uses_api_v1_next_to_an_api_address(config):
+    from reachy_studio.speech import Speech
+
+    config.update(llm_base_url="http://ai.example/api", stt_enabled=True, tts_enabled=True)
+    sp = Speech(config)
+    assert sp.stt().base_url == "http://ai.example/api/v1" and sp.tts().base_url == "http://ai.example/api/v1"
+    config.update(llm_base_url="http://ai.example/v1")
+    assert sp.stt().base_url == "http://ai.example/v1"
+    config.update(stt_base_url="http://speech.example/v1/")
+    assert sp.stt().base_url == "http://speech.example/v1"

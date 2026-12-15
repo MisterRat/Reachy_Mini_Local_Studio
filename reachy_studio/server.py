@@ -218,7 +218,14 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=502, detail=f"Model server unreachable: {e}") from e
         if r.status_code >= 400:
             return await _upstream_error(r)
-        return r.json()
+        try:
+            return r.json()
+        except ValueError:
+            kind = r.headers.get("content-type", "nothing").split(";")[0]
+            raise HTTPException(status_code=502, detail=(
+                f"The AI server answered with {kind}, not an AI answer"
+                + (" (a web page: check the AI model address in Settings)" if "html" in kind else "")
+                + ".")) from None
 
     @app.post("/api/test-ai", dependencies=auth)
     async def test_ai(part: str = "all") -> dict[str, Any]:

@@ -50,11 +50,18 @@ class Speech:
         s = self.config.settings
         return Endpoint(s.llm_base_url.rstrip("/"), self.config.secrets.get("llm_api_key"), s.llm_model)
 
+    def _voice_base(self, own: str, llm_base: str) -> str:
+        """The voice URL, or the AI model's when empty. Open WebUI serves chat under
+        `/api` but speech under `/api/v1`: an AI model address ending in `/api` gets `/v1`."""
+        if own:
+            return own.rstrip("/")
+        return llm_base + "/v1" if llm_base.endswith("/api") else llm_base
+
     def stt(self) -> Endpoint:
         s, llm = self.config.settings, self.llm()
         if not s.stt_enabled:
             return Endpoint("", None, s.stt_model)
-        base = (s.stt_base_url or llm.base_url).rstrip("/")
+        base = self._voice_base(s.stt_base_url, llm.base_url)
         key = self.config.secrets.get("stt_api_key") if s.stt_base_url else llm.api_key
         return Endpoint(base, key, s.stt_model)
 
@@ -62,7 +69,7 @@ class Speech:
         s, llm = self.config.settings, self.llm()
         if not s.tts_enabled:
             return Endpoint("", None, s.tts_model)
-        base = (s.tts_base_url or llm.base_url).rstrip("/")
+        base = self._voice_base(s.tts_base_url, llm.base_url)
         key = self.config.secrets.get("tts_api_key") if s.tts_base_url else llm.api_key
         return Endpoint(base, key, s.tts_model)
 
@@ -107,6 +114,13 @@ class Speech:
         def http_error(r: httpx.Response) -> str:
             return f"HTTP {r.status_code}: {r.text.strip()[:200]}"
 
+        def not_json(r: httpx.Response) -> str:
+            kind = r.headers.get("content-type", "nothing").split(";")[0]
+            text = " ".join(r.text.split())[:120] or "(empty)"
+            hint = (" It looks like a web page: is this the AI server's API address?"
+                    if "html" in kind else "")
+            return f"The server answered HTTP {r.status_code} with {kind}, not an AI answer: {text}.{hint}"
+
         if part != "voice":
             llm = self.llm()
             if not llm.enabled:
@@ -140,7 +154,11 @@ class Speech:
                         if r.status_code >= 400:
                             add("AI model answers", False, http_error(r))
                         else:
-                            msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+                            try:
+                                data = r.json()
+                            except ValueError:
+                                raise ValueError(not_json(r)) from None
+                            msg = (data.get("choices") or [{}])[0].get("message") or {}
                             reply = str(msg.get("content") or "").strip()
                             add("AI model answers", bool(reply),
                                 f"“{reply[:160]}” ({took(t0)})" if reply else "It answered with no text.")
