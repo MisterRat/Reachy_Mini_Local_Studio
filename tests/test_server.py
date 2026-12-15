@@ -298,3 +298,29 @@ def test_wizard_connect_and_preflight(local, config, monkeypatch):
     assert config.settings.setup_done is False
     local.put("/api/settings", json={"setup_done": True})
     assert config.settings.setup_done is True
+
+
+def test_current_job_is_visible_to_any_screen():
+    import threading
+
+    from reachy_studio.jobs import Jobs
+
+    jobs = Jobs()
+    assert jobs.current() is None
+    gate = threading.Event()
+    job = jobs.start("Back up the robot", lambda log: (log("Packing"), gate.wait(5))[0], robot="abc", action="backup")
+    cur = jobs.current()
+    assert cur is job
+    data = cur.to_json()
+    assert data["robot"] == "abc" and data["action"] == "backup" and data["state"] == "running"
+    gate.set()
+    for _ in range(100):
+        if job.state != "running":
+            break
+        threading.Event().wait(0.02)
+    assert job.state == "done" and jobs.current() is None
+
+
+def test_current_job_endpoint(local):
+    r = local.get("/api/jobs/current")
+    assert r.status_code == 200 and r.json() == {"job": None}
