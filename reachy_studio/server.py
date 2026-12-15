@@ -38,7 +38,7 @@ from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
 from reachy_studio.mcp_server import oauth_problem
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
-from reachy_studio.speech import Endpoint, Speech
+from reachy_studio.speech import Endpoint, Speech, completion_from
 
 log = logging.getLogger("studio.server")
 
@@ -218,12 +218,27 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=502, detail=f"Model server unreachable: {e}") from e
         if r.status_code >= 400:
             return await _upstream_error(r)
-        return r.json()
+        try:
+            return completion_from(r)
+        except ValueError as e:
+            # Open WebUI answers chat at /api/chat/completions; its /api/v1 address (the one
+            # its speech uses) can answer chat with its web page. Try that once.
+            if ep.base_url.endswith("/api/v1") and not body.get("stream"):
+                try:
+                    r2 = await client.post(f"{ep.base_url[:-3]}/chat/completions", json=body,
+                                           headers=ep.headers())
+                    if r2.status_code < 400:
+                        return completion_from(r2)
+                except (httpx.HTTPError, ValueError):
+                    pass
+            raise HTTPException(status_code=502, detail=str(e)) from None
 
     @app.post("/api/test-ai", dependencies=auth)
-    async def test_ai() -> dict[str, Any]:
-        """Settings → Test: try the AI model, speech and speech recognition once."""
-        result = await state.speech.self_test()
+    async def test_ai(part: str = "all") -> dict[str, Any]:
+        """Settings → Test: try the AI model ("llm"), the voice ("voice") or both, once."""
+        if part not in ("all", "llm", "voice"):
+            raise HTTPException(status_code=400, detail="part is llm, voice or all")
+        result = await state.speech.self_test(part)
         audio = result.pop("audio")
         result["audio"] = base64.b64encode(audio).decode() if audio else None
         return result
