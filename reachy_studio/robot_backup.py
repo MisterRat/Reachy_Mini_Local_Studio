@@ -305,6 +305,18 @@ def preflight(robot: Robot, root: Path) -> list[dict[str, Any]]:
     except OSError as e:
         checks.append({"name": "Room in the backup folder on this computer", "ok": False,
                        "detail": f"Can't write to {root}: {e}"})
+    # Power saving on the Pi's Wi-Fi makes the copy stall; the wizard offers to turn it off.
+    try:
+        from reachy_studio import robot_wifi
+        wifi = robot_wifi.status(robot)
+    except Exception:  # noqa: BLE001 - not on Wi-Fi, or no NetworkManager: nothing to check
+        wifi = None
+    if wifi is not None:
+        checks.append({"name": "Wi-Fi power saving is off", "ok": not wifi["powerSave"],
+                       "detail": (f"on for {wifi['network']}: it makes the copy stall. Turn it off "
+                                  "first (a few seconds without Wi-Fi)." if wifi["powerSave"]
+                                  else f"off for {wifi['network']}"),
+                       **({"fix": "wifi-powersave-off"} if wifi["powerSave"] else {})})
     checks.append({"name": "Size of the backup", "ok": True,
                    "detail": f"about {used_kb // 1024} MB of files, packed to roughly a third"})
     return checks
@@ -388,7 +400,8 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
                     if tries > COPY_RETRIES:
                         raise SwapError(f"The connection to the robot kept dropping while copying the "
                                         f"backup ({done / 1e6:.0f} of {size / 1e6:.0f} MB copied; last "
-                                        f"error: {e}). Check the robot's Wi-Fi and try again.") from e
+                                        f"error: {e}). Check the robot's Wi-Fi and try again: turning "
+                                        f"Wi-Fi power saving off (Robots tab, Wi-Fi) usually fixes this.") from e
                     say(f"  The connection dropped at {done / 1e6:.0f} MB ({e}); reconnecting and "
                         f"carrying on ({tries} of {COPY_RETRIES}) …")
                     time.sleep(3)

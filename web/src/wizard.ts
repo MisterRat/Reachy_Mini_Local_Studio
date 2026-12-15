@@ -8,7 +8,7 @@
 import { ApiError, api, type BackupList, type Found, type Job, type Robot } from './api.js';
 import { ROBOTS_CHANGED, emit, errText, h, showTab } from './ui.js';
 
-type Check = { name: string; ok: boolean; detail: string };
+type Check = { name: string; ok: boolean; detail: string; fix?: string };
 
 const STEPS = ['Find your robot', 'Connect', 'Back up'];
 
@@ -215,6 +215,21 @@ async function stepBackup() {
         area.append(ul);
         if (check.state !== 'done' || !check.result?.ok) {
             if (check.error) area.append(p(firstLine(check.error), 'error'));
+            if (checks.some((c) => c.fix === 'wifi-powersave-off')) {
+                const fix = btn('Turn Wi-Fi power saving off', async () => {
+                    fix.disabled = true;
+                    start.disabled = true;
+                    const note = p('Turning it off; the robot reconnects to its Wi-Fi (a few seconds)…', 'hint');
+                    area.append(note);
+                    const job = await runJob(r.id, { action: 'wifi-powersave-off' }, () => {});
+                    if (job.state === 'done') { void run(); return; }
+                    note.textContent = `Could not turn it off: ${firstLine(job.error)}`;
+                    note.className = 'error';
+                    fix.disabled = false;
+                    start.disabled = false;
+                });
+                area.append(h('div', { className: 'row' }, fix));
+            }
             area.append(p('Fix what is marked, then press Start again.', 'hint'));
             start.disabled = false;
             return;
