@@ -93,6 +93,7 @@ export const api = {
     idle: (id: string) => request<IdleInfo>(`/api/robots/${id}/idle`),
     saveIdle: (id: string, b: Partial<IdleSettings>) => request<IdleInfo>(`/api/robots/${id}/idle`, json(b, 'PUT')),
     job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
+    currentJob: () => request<{ job: Job | null }>('/api/jobs/current'),
     pickFolder: (start: string) =>
         request<{ supported: boolean; path: string | null }>('/api/pick-folder', json({ start })),
     backups: (id: string) => request<BackupList>(`/api/robots/${id}/backups`),
@@ -145,6 +146,7 @@ export interface BackupList { backups: Backup[]; verified: boolean; folder: stri
 export interface Job {
     id: string; title: string; state: 'running' | 'done' | 'failed'; lines: string[]; next: number;
     result: Record<string, unknown> | null; error: string | null;
+    robot?: string | null; action?: string | null; started?: number;
 }
 export type Settings = Record<string, unknown> & { secretsSet: Record<string, boolean> };
 export interface OAuthInfo {
