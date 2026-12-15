@@ -364,3 +364,13 @@ def test_conversation_controls(local, config):
     # Antenna wake-up and telemetry change the robot: a verified backup first.
     assert local.post(f"/api/robots/{rid}/conversation/wake", json={"on": True}).status_code == 409
     assert local.post(f"/api/robots/{rid}/conversation/nope", json={}).status_code == 404
+
+
+def test_ai_self_test_parts(local, config):
+    config.update(stt_enabled=True, tts_enabled=True)
+    llm = {c["name"] for c in local.post("/api/test-ai?part=llm").json()["checks"]}
+    assert llm == {"AI model server", "AI model answers"}
+    voice = local.post("/api/test-ai?part=voice").json()
+    assert {c["name"] for c in voice["checks"]} == {"Speech (the robot talks)", "Speech recognition"}
+    assert voice["audio"]
+    assert local.post("/api/test-ai?part=nope").status_code == 400

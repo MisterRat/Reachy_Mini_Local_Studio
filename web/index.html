@@ -286,6 +286,12 @@
       <label class="stack">Personality / system prompt
         <textarea data-setting="system_prompt" rows="6" placeholder="Leave empty for the built-in personality"></textarea>
       </label>
+      <div class="row">
+        <button type="button" id="llm-test">Test AI model</button>
+        <span id="llm-test-status" class="hint"></span>
+      </div>
+      <p class="hint">Saves these settings, checks the server and the model name, and asks the model for one sentence.</p>
+      <ul id="llm-test-results" class="checks hidden"></ul>
     </section>
 
     <section>
@@ -307,14 +313,13 @@
         </label>
         <label class="stack">API key <input data-secret="tts_api_key" type="password"></label>
       </div>
-      <h3>Test</h3>
-      <p class="hint">Saves these settings, asks the AI model for a sentence, makes a test sentence with the voice (play it below), and has speech recognition listen to it. No microphone or robot needed.</p>
       <div class="row">
-        <button type="button" id="ai-test">Test AI model &amp; voice</button>
-        <span id="ai-test-status" class="hint"></span>
+        <button type="button" id="voice-test">Test voice</button>
+        <span id="voice-test-status" class="hint"></span>
       </div>
-      <ul id="ai-test-results" class="checks hidden"></ul>
-      <audio id="ai-test-audio" controls class="hidden"></audio>
+      <p class="hint">Saves these settings, makes a test sentence with the voice (play it below), and has speech recognition listen to it. No microphone or robot needed.</p>
+      <ul id="voice-test-results" class="checks hidden"></ul>
+      <audio id="voice-test-audio" controls class="hidden"></audio>
     </section>
 
     <section>

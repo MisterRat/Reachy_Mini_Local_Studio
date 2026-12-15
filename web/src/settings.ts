@@ -29,7 +29,8 @@ function fill(s: Settings) {
         el.dataset.loaded = '';
         el.value = s.secretsSet[key] ? '••••••••••••••••' : '';
     }
-    $('ai-test').onclick = () => void testAi();
+    $('llm-test').onclick = () => void testAi('llm');
+    $('voice-test').onclick = () => void testAi('voice');
 
     document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => { b.textContent = 'Show'; });
     showRemoteMode();
@@ -275,30 +276,30 @@ export function initSettings() {
 
 export const appInfo = () => app;
 
-/** Settings → Voice → Test: save, then try the AI model, speech and speech recognition. */
-async function testAi() {
-    const btn = $<HTMLButtonElement>('ai-test');
-    const note = $('ai-test-status');
-    const list = $('ai-test-results');
-    const audio = $<HTMLAudioElement>('ai-test-audio');
+/** Settings → Test AI model / Test voice: save, then try that part once. */
+async function testAi(part: 'llm' | 'voice') {
+    const btn = $<HTMLButtonElement>(`${part}-test`);
+    const note = $(`${part}-test-status`);
+    const list = $(`${part}-test-results`);
+    const audio = part === 'voice' ? $<HTMLAudioElement>('voice-test-audio') : null;
     btn.disabled = true;
     list.innerHTML = '';
     show(list, false);
-    show(audio, false);
+    if (audio) show(audio, false);
     note.className = 'hint';
     try {
         note.textContent = 'Saving…';
         fill(await api.saveSettings(collect()));
         emit(SETTINGS_CHANGED);
         note.textContent = 'Testing (a model may take a while to load)…';
-        const res = await api.testAi();
+        const res = await api.testAi(part);
         for (const c of res.checks) {
             const mark = c.ok === true ? '✓' : c.ok === false ? '✗' : '–';
             list.append(h('li', { className: c.ok === true ? 'ok' : c.ok === false ? 'err' : 'skip' },
                 h('strong', {}, `${mark} ${c.name}: `), c.detail));
         }
         show(list, true);
-        if (res.audio) {
+        if (res.audio && audio) {
             audio.src = `data:${res.audioType || 'audio/mpeg'};base64,${res.audio}`;
             show(audio, true);
             void audio.play().catch(() => { /* autoplay blocked: the controls are there */ });

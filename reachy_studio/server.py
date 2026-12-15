@@ -221,9 +221,11 @@ def create_app(state: App) -> FastAPI:
         return r.json()
 
     @app.post("/api/test-ai", dependencies=auth)
-    async def test_ai() -> dict[str, Any]:
-        """Settings → Test: try the AI model, speech and speech recognition once."""
-        result = await state.speech.self_test()
+    async def test_ai(part: str = "all") -> dict[str, Any]:
+        """Settings → Test: try the AI model ("llm"), the voice ("voice") or both, once."""
+        if part not in ("all", "llm", "voice"):
+            raise HTTPException(status_code=400, detail="part is llm, voice or all")
+        result = await state.speech.self_test(part)
         audio = result.pop("audio")
         result["audio"] = base64.b64encode(audio).decode() if audio else None
         return result
