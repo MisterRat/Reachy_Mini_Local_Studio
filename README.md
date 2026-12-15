@@ -203,7 +203,9 @@ Build a package for the current OS:
 `--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).
 
 **Releases are automatic.** Every merge to `main` is built and tested on Windows, macOS and
-Linux; when all pass, GitHub publishes the next release with the three apps attached. The
+Linux; when Windows and Linux pass, GitHub publishes the next release with the apps attached.
+The Mac build is optional: GitHub often has no Mac machine free, so a release can go out
+without the Mac app (its notes say so; use an earlier release on a Mac). The
 version is `reachy_studio/__init__.py`'s if that has no release yet (raise it there for a
 bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last number
 (`0.2.0` → `0.2.1`). A commit with `[skip ci]` in its message is neither built nor released.
