@@ -230,6 +230,12 @@ async function runDaemon(action: string) {
             ? 'Another robot task is still running.' : errText(e));
         return;
     }
+    await followJob(jobId, action);
+}
+
+/** Show a robot task's progress in the job panel until it ends. Also used for a task
+ *  started somewhere else (the setup wizard, or before this window was opened). */
+async function followJob(jobId: string, action: string) {
     jobRunning = true;
     setDaemonButtons(false);
     show($('job'), true);
@@ -254,12 +260,32 @@ async function runDaemon(action: string) {
         }
         if (job.error) $('job-log').textContent += `\nError: ${job.error}\n`;
         handleResult(action, job.result);
+    } catch (e) {
+        $('job-log').textContent += `\nLost track of this task: ${errText(e)}\n`;
     } finally {
         jobRunning = false;
         setDaemonButtons(true);
         if (selected) await loadBackups(selected);
         await afterChange();
     }
+}
+
+/** Pick up a task that is running without this tab following it. */
+async function watchForJobs() {
+    if (jobRunning || document.hidden) return;
+    let job: Job | null;
+    try {
+        job = (await api.currentJob()).job;
+    } catch {
+        return;
+    }
+    if (!job || jobRunning) return;
+    if (job.robot && job.robot !== selected && robots.some((r) => r.id === job!.robot)) {
+        selected = job.robot;
+        renderList();
+        renderDetail();
+    }
+    await followJob(job.id, job.action ?? '');
 }
 
 function handleResult(action: string, result: Record<string, unknown> | null) {
@@ -388,4 +414,7 @@ export function initRobots() {
         b.onclick = () => void runDaemon(b.dataset.daemon!);
     });
     on(ROBOTS_CHANGED, () => { if (!jobRunning) void refreshRobots(); });
+    // A backup started in the setup wizard keeps going when the wizard is closed:
+    // show it (and any other robot task) here.
+    setInterval(() => void watchForJobs(), 3000);
 }
