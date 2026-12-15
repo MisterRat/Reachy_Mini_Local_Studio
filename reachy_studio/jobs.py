@@ -19,9 +19,12 @@ class Job:
     result: Any = None
     error: str | None = None
     started: float = field(default_factory=time.time)
+    robot: str | None = None  # the robot it works on, so any screen can show it
+    action: str | None = None
 
     def to_json(self, since: int = 0) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "state": self.state,
+                "robot": self.robot, "action": self.action, "started": self.started,
                 "lines": self.lines[since:], "next": len(self.lines),
                 "result": self.result, "error": self.error}
 
@@ -39,12 +42,18 @@ class Jobs:
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
-    def start(self, title: str, fn: Callable[[Callable[[str], None]], Any]) -> Job:
+    def current(self) -> Job | None:
+        """The job that is running now, if any (whoever started it)."""
+        job = self._current
+        return job if job is not None and job.state == "running" else None
+
+    def start(self, title: str, fn: Callable[[Callable[[str], None]], Any], *,
+              robot: str | None = None, action: str | None = None) -> Job:
         """Run fn(log) in the background. Raises RuntimeError if another job runs."""
         with self._lock:
             if self.busy:
                 raise RuntimeError(f"Busy: {self._current.title}")  # type: ignore[union-attr]
-            job = Job(uuid.uuid4().hex[:10], title)
+            job = Job(uuid.uuid4().hex[:10], title, robot=robot, action=action)
             self._jobs[job.id] = job
             self._current = job
             # Keep the last few jobs only.
