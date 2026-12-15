@@ -160,13 +160,22 @@ class Robot:
         reason = not_ssh_robot_reason(host, token=token)
         if reason:
             raise SwapError(reason)
-        self._ssh = paramiko.SSHClient()
+        self.port = port
+        self._ssh = self._connect()
+
+    def _connect(self) -> paramiko.SSHClient:
+        host, port, user, password = self.host, self.port, self.user, self.password
+        ssh = paramiko.SSHClient()
         # Robots are reached by local name/IP and reflashing changes their key,
         # so a fixed known_hosts would only get in the way.
-        self._ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
-            self._ssh.connect(host, port=port, username=user, password=password, timeout=15,
-                              allow_agent=False, look_for_keys=False)
+            ssh.connect(host, port=port, username=user, password=password, timeout=15,
+                        allow_agent=False, look_for_keys=False, banner_timeout=30, auth_timeout=30)
+            # A quiet connection (the robot packing a backup) must not be dropped by a
+            # router or the robot; keepalives also reveal a dead link within a minute.
+            ssh.get_transport().set_keepalive(15)
+            return ssh
         except paramiko.AuthenticationException as e:
             raise SwapError(f"SSH login to {user}@{host} was refused (wrong password?)") from e
         except (OSError, paramiko.SSHException) as e:
@@ -180,6 +189,33 @@ class Robot:
 
     def close(self) -> None:
         self._ssh.close()
+
+    def reconnect(self) -> None:
+        """Open a fresh SSH connection (after the old one dropped)."""
+        try:
+            self._ssh.close()
+        except Exception:  # noqa: BLE001 - it is already broken
+            pass
+        self._ssh = self._connect()
+
+    def download(self, remote: str, offset: int, write, *, stall_after: float = 60) -> None:
+        """Copy the robot's file *remote* from byte *offset* on, calling write(chunk).
+
+        SFTP with many requests in flight: several MB/s on Wi-Fi, little CPU. A link
+        that delivers nothing for *stall_after* seconds raises ConnectionError, so
+        the caller can reconnect and carry on from where it stopped.
+        """
+        try:
+            with self._ssh.open_sftp() as sftp:
+                sftp.get_channel().settimeout(stall_after)
+                size = sftp.stat(remote).st_size
+                with sftp.open(remote, "rb") as f:
+                    f.seek(offset)
+                    f.prefetch(size - offset, max_concurrent_requests=64)
+                    while chunk := f.read(1 << 20):
+                        write(chunk)
+        except (OSError, EOFError, paramiko.SSHException) as e:
+            raise ConnectionError(str(e) or type(e).__name__) from e
 
     def run(self, cmd: str, *, timeout: float = 120, check: bool = True,
             stream: bool = False) -> tuple[int, str]:
