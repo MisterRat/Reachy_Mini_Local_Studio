@@ -4,7 +4,6 @@ whose file system is a temporary folder (commands run locally, without sudo)."""
 from __future__ import annotations
 
 import gzip
-import io
 import json
 import os
 import shutil
@@ -53,6 +52,15 @@ class LocalRobot(daemon_swap.Robot):
 
     def upload(self, local, remote, on_bytes=None):
         shutil.copyfile(local, remote)
+
+    def download(self, remote, offset, write, *, stall_after=60):
+        with open(remote, "rb") as f:
+            f.seek(offset)
+            while chunk := f.read(4096):
+                write(chunk)
+
+    def reconnect(self):
+        self.reconnects = getattr(self, "reconnects", 0) + 1
 
     def installed(self, venv=daemon_swap.DAEMON_VENV):
         return daemon_swap.Installed("1.16.0", "pypi")
@@ -113,20 +121,51 @@ def test_backup_is_made_verified_and_listed(robot, tmp_path):
 
 def test_damaged_copy_is_not_kept(robot, tmp_path, monkeypatch):
     r, _ = robot
-    real = r.exec_stream
+    real = r.download
 
-    def flip(cmd, out, **kw):
-        if cmd.startswith("cat "):
-            buf = io.BytesIO()
-            code, err = real(cmd, buf, **kw)
-            data = bytearray(buf.getvalue())
-            data[len(data) // 2] ^= 0xFF
-            out.write(bytes(data))
-            return code, err
-        return real(cmd, out, **kw)
+    def flip(remote, offset, write, **kw):
+        buf = bytearray()
+        real(remote, offset, buf.extend, **kw)
+        buf[len(buf) // 2] ^= 0xFF
+        write(bytes(buf))
 
-    monkeypatch.setattr(r, "exec_stream", flip)
+    monkeypatch.setattr(r, "download", flip)
     with pytest.raises(daemon_swap.SwapError, match="doesn't match"):
+        rb.make_backup(r, tmp_path / "pc", "robot-1", "Reachy")
+    assert not rb.list_local(tmp_path / "pc", "robot-1")
+
+
+def test_dropped_copy_carries_on_where_it_stopped(robot, tmp_path, monkeypatch):
+    r, _ = robot
+    monkeypatch.setattr(rb.time, "sleep", lambda s: None)
+    real = r.download
+    calls = []
+
+    def flaky(remote, offset, write, **kw):
+        calls.append(offset)
+        if len(calls) <= 2:  # two drops, each after some bytes got through
+            data = bytearray()
+            real(remote, offset, data.extend, **kw)
+            write(bytes(data[:100]))
+            raise ConnectionError("Socket is closed")
+        real(remote, offset, write, **kw)
+
+    monkeypatch.setattr(r, "download", flaky)
+    lines: list[str] = []
+    b = rb.make_backup(r, tmp_path / "pc", "robot-1", "Reachy", progress=lines.append)
+    assert b.verified and calls == [0, 100, 200] and r.reconnects == 2
+    assert sum("connection dropped" in line for line in lines) == 2
+
+
+def test_copy_gives_up_after_repeated_drops(robot, tmp_path, monkeypatch):
+    r, _ = robot
+    monkeypatch.setattr(rb.time, "sleep", lambda s: None)
+
+    def dead(remote, offset, write, **kw):
+        raise ConnectionError("timed out")
+
+    monkeypatch.setattr(r, "download", dead)
+    with pytest.raises(daemon_swap.SwapError, match="kept dropping"):
         rb.make_backup(r, tmp_path / "pc", "robot-1", "Reachy")
     assert not rb.list_local(tmp_path / "pc", "robot-1")
 
