@@ -39,6 +39,8 @@ function closeWizard() {
     dlg?.remove();
     dlg = null;
     emit(ROBOTS_CHANGED);
+    // A task still running (usually the backup) carries on: show where to follow it.
+    void api.currentJob().then(({ job }) => { if (job) showTab('robots'); }).catch(() => {});
 }
 
 function setStep(n: number, ...content: Array<Node | string>) {
@@ -238,7 +240,8 @@ async function stepBackup() {
         const bar = h('div', { className: 'wz-stages' }, ...stages.map((s) => h('span', {}, s)));
         const now = p('Starting…', 'hint');
         const log = h('pre', { className: 'job' });
-        area.append(bar, now, h('details', {}, h('summary', {}, 'Details'), log));
+        area.append(bar, now, h('details', {}, h('summary', {}, 'Details'), log),
+            p('You can close this window: the backup keeps going, and the Robots tab shows its progress.', 'hint'));
         const mark = (i: number) => bar.querySelectorAll('span').forEach((s, k) => {
             s.className = k < i ? 'done' : k === i ? 'busy' : '';
         });
