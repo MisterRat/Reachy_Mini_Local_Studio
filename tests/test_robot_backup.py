@@ -220,3 +220,21 @@ def test_delete_local(robot, tmp_path):
     b = rb.make_backup(r, tmp_path / "pc", "robot-1", "Reachy")
     rb.delete_local(tmp_path / "pc", "robot-1", b.name)
     assert not rb.has_verified(tmp_path / "pc", "robot-1")
+
+
+def test_preflight_flags_wifi_power_saving(robot, tmp_path, monkeypatch):
+    from reachy_studio import robot_wifi
+
+    robot = robot[0]
+    names = lambda: [c["name"] for c in rb.preflight(robot, tmp_path / "bk")]  # noqa: E731
+    # Not on Wi-Fi (the fake robot has no NetworkManager): no Wi-Fi check at all.
+    assert not any("Wi-Fi power saving" in n for n in names())
+    st = {"network": "Home", "powerSave": True}
+    monkeypatch.setattr(robot_wifi, "status", lambda _r: st)
+    checks = rb.preflight(robot, tmp_path / "bk")
+    wifi = next(c for c in checks if c["name"] == "Wi-Fi power saving is off")
+    assert not wifi["ok"] and wifi["fix"] == "wifi-powersave-off"
+    st["powerSave"] = False
+    checks = rb.preflight(robot, tmp_path / "bk")
+    wifi = next(c for c in checks if c["name"] == "Wi-Fi power saving is off")
+    assert wifi["ok"] and "fix" not in wifi

@@ -305,6 +305,18 @@ def preflight(robot: Robot, root: Path) -> list[dict[str, Any]]:
     except OSError as e:
         checks.append({"name": "Room in the backup folder on this computer", "ok": False,
                        "detail": f"Can't write to {root}: {e}"})
+    # Power saving on the Pi's Wi-Fi makes the copy stall; the wizard offers to turn it off.
+    try:
+        from reachy_studio import robot_wifi
+        wifi = robot_wifi.status(robot)
+    except Exception:  # noqa: BLE001 - not on Wi-Fi, or no NetworkManager: nothing to check
+        wifi = None
+    if wifi is not None:
+        checks.append({"name": "Wi-Fi power saving is off", "ok": not wifi["powerSave"],
+                       "detail": (f"on for {wifi['network']}: it makes the copy stall. Turn it off "
+                                  "first (a few seconds without Wi-Fi)." if wifi["powerSave"]
+                                  else f"off for {wifi['network']}"),
+                       **({"fix": "wifi-powersave-off"} if wifi["powerSave"] else {})})
     checks.append({"name": "Size of the backup", "ok": True,
                    "detail": f"about {used_kb // 1024} MB of files, packed to roughly a third"})
     return checks
