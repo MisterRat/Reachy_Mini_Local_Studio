@@ -48,6 +48,7 @@ function renderDetail() {
     show($('robot-detail'), !!r);
     if (!r) return;
     $('rd-title').textContent = r.name;
+    $('wifi-note').textContent = '';
     $<HTMLInputElement>('rd-name').value = r.name;
     $<HTMLInputElement>('rd-host').value = r.host;
     $<HTMLInputElement>('rd-api-port').value = String(r.apiPort);
@@ -208,6 +209,8 @@ const CONFIRM: Record<string, string> = {
     'new-token': 'Make a new access token? Other apps using the old token will need the new one.',
     'delete-backups': 'Delete all daemon copies on the robot except the newest one? (Backups on this computer are kept.)',
     'restore-full': 'Restore the robot exactly as it was in the selected backup?\n\nA fresh backup of the robot as it is now is made first. Its software, settings, files and Wi-Fi networks are replaced, and its daemon restarts (a few minutes).',
+    'wifi-powersave-off': "Turn Wi-Fi power saving off on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
+    'wifi-powersave-on': "Turn Wi-Fi power saving back on on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
     remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
 };
 
@@ -269,6 +272,11 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
         show(sel, backups.length > 0);
         show($('restore-btn'), backups.length > 0);
         if (!backups.length) $('job-log').textContent += 'No daemon copies on the robot.\n';
+    }
+    const wifi = result.wifi as { network: string; powerSave: boolean; signal: number | null; channel: string | null } | undefined;
+    if (wifi) {
+        $('wifi-note').textContent = `${wifi.network}${wifi.signal != null ? `, signal ${wifi.signal}%` : ''}`
+            + `${wifi.channel ? `, channel ${wifi.channel}` : ''}. Power saving is ${wifi.powerSave ? 'on' : 'off'}.`;
     }
     if (typeof result.backup === 'string') {
         $('job-log').textContent += `\nBackup ${result.backup} is saved on this computer and verified.\n`;

@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from reachy_studio import __version__, cloudflare, daemon_swap, discovery, robot_backup, updates
+from reachy_studio import __version__, cloudflare, daemon_swap, discovery, robot_backup, robot_wifi, updates
 from reachy_studio.config import SECRET_KEYS, Config, Settings
 from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
@@ -522,10 +522,15 @@ def create_app(state: App) -> FastAPI:
                   "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot",
                   "backup": "Back up the robot to this computer",
                   "backup-check": "Check the robot is ready for a backup",
-                  "restore-full": "Restore the robot from a backup on this computer"}
+                  "restore-full": "Restore the robot from a backup on this computer",
+                  "wifi": "Check the robot's Wi-Fi",
+                  "wifi-powersave-off": "Turn Wi-Fi power saving off",
+                  "wifi-powersave-on": "Turn Wi-Fi power saving on"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
         # Anything that changes the robot needs a verified backup on this computer first.
+        # Wi-Fi power saving is the exception: one network setting, easy to switch
+        # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full"}
         if action in changes:
             require_backup(entry)
@@ -566,6 +571,12 @@ def create_app(state: App) -> FastAPI:
                             "tokenSet": bool(token), "backup": made}
                 if action == "backup":
                     return {"backup": backup().name}
+                if action == "wifi":
+                    st = robot_wifi.status(robot)
+                    emit(robot_wifi.describe(st))
+                    return {"wifi": st}
+                if action in ("wifi-powersave-off", "wifi-powersave-on"):
+                    return {"wifi": robot_wifi.set_power_save(robot, action.endswith("-on"), emit)}
                 if action == "backup-check":
                     checks = robot_backup.preflight(robot, backups_root())
                     for c in checks:
