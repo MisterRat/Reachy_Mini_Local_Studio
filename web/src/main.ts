@@ -326,10 +326,12 @@ async function start() {
     void connect();
     startDashboard();
     if (!config.robot) showTab('robots');
-    // First start (or setup never finished): walk the user through it.
+    // First start: walk the user through it. Not once a robot is set up (it is
+    // marked done when a backup finishes, even with the wizard closed); the
+    // wizard stays available from "Set up a robot" and Settings.
     try {
         const settings = await api.settings();
-        if (!settings.setup_done) openWizard();
+        if (!settings.setup_done && !config.robot) openWizard();
     } catch { /* Settings unavailable: the Robots tab still works */ }
 }
 
