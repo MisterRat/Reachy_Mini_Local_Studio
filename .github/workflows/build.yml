@@ -1,4 +1,4 @@
-# One code base, built for Windows, macOS and Linux on every push.
+# One code base, built for Windows and Linux on every push (macOS paused, see README).
 # Every merge to main is built, tested on all three systems and, if everything passes,
 # published as the next release (see .github/scripts/next_version.py). A pushed `v*` tag
 # publishes that version.
@@ -116,7 +116,6 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-latest, artifact: ReachyMiniLocalStudio-windows-x64 }
-          - { name: macOS, os: macos-latest, artifact: ReachyMiniLocalStudio-macos-arm64 }
           - { name: Linux, os: ubuntu-22.04, artifact: ReachyMiniLocalStudio-linux-x64 }
     runs-on: ${{ matrix.os }}
     # GitHub often has no Mac machine free: a Mac build that fails or never starts
@@ -209,8 +208,7 @@ jobs:
           if [ -f out/ReachyMiniLocalStudio-macos-arm64.zip ]; then
             echo "note=" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No Mac build (GitHub had no Mac machine, or it failed): releasing Windows and Linux only"
-            echo "note=No Mac build in this release: GitHub had no Mac machine free. Use the previous release on a Mac." >> "$GITHUB_OUTPUT"
+            echo "note=No Mac app: macOS builds are paused. The last one is in v0.2.4." >> "$GITHUB_OUTPUT"
           fi
       - uses: softprops/action-gh-release@v2
         with:

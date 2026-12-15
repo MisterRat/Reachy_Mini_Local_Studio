@@ -1,7 +1,7 @@
 # Reachy Mini Local Studio
 
 One desktop app for your Reachy Mini, with **no cloud, no accounts and no telemetry**.
-Windows, macOS and Linux, all built from this one code base by GitHub Actions.
+Windows and Linux, built from one code base by GitHub Actions (macOS builds are paused for now).
 
 - **Setup wizard**: finds your robot on the network, connects to it and makes its first
   backup. Keeps a list if you have several
@@ -32,7 +32,7 @@ Download the file for your computer from the latest
 | | file | first start |
 |---|---|---|
 | Windows 10/11 | `ReachyMiniLocalStudio-windows-x64.exe` | SmartScreen may warn about an unknown app: *More info → Run anyway* |
-| macOS (Apple silicon) | `ReachyMiniLocalStudio-macos-arm64.zip` | unzip, then right-click the app → *Open* (it isn't signed by Apple) |
+| macOS (Apple silicon) | paused: the last Mac app is in v0.2.4 (`ReachyMiniLocalStudio-macos-arm64.zip`) | unzip, then right-click the app → *Open* (it isn't signed by Apple) |
 | Linux x64 | `ReachyMiniLocalStudio-linux-x64.tar.gz` | `tar xzf …` then `./reachy-mini-local-studio`; opens in your browser |
 
 Nothing is installed system-wide. Settings live in `%APPDATA%\ReachyMiniLocalStudio`
@@ -240,10 +240,11 @@ Build a package for the current OS:
 `python packaging/make_icons.py && pyinstaller packaging/studio.spec`.
 `--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).
 
-**Releases are automatic.** Every merge to `main` is built and tested on Windows, macOS and
-Linux; when Windows and Linux pass, GitHub publishes the next release with the apps attached.
-The Mac build is optional: GitHub often has no Mac machine free, so a release can go out
-without the Mac app (its notes say so; use an earlier release on a Mac). The
+**Releases are automatic.** Every merge to `main` is built and tested on Windows and Linux;
+when both pass, GitHub publishes the next release with the apps attached. macOS builds are
+paused (GitHub's Mac machines kept delaying releases); the code still supports the Mac, so
+adding the macOS line back to the build matrix in `.github/workflows/build.yml` brings them
+back. The
 version is `reachy_studio/__init__.py`'s if that has no release yet (raise it there for a
 bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last number
 (`0.2.0` → `0.2.1`). A commit with `[skip ci]` in its message is neither built nor released.
