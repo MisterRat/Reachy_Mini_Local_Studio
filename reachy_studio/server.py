@@ -554,7 +554,12 @@ def create_app(state: App) -> FastAPI:
                 robot.check_is_reachy()
 
                 def backup() -> robot_backup.LocalBackup:
-                    return robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
+                    made = robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
+                    # A robot that is connected and backed up is set up, however the
+                    # backup was started (the wizard may have been closed meanwhile).
+                    if not s().setup_done:
+                        config.update(setup_done=True)
+                    return made
 
                 if action == "status":
                     now = robot.installed()

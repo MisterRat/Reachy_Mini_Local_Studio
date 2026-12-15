@@ -298,3 +298,10 @@ def test_wizard_connect_and_preflight(local, config, monkeypatch):
     assert config.settings.setup_done is False
     local.put("/api/settings", json={"setup_done": True})
     assert config.settings.setup_done is True
+    # A finished backup marks setup done, even when the wizard was closed meanwhile.
+    from types import SimpleNamespace
+    local.put("/api/settings", json={"setup_done": False})
+    monkeypatch.setattr(robot_backup, "make_backup", lambda *a, **k: SimpleNamespace(name="b1"))
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "backup"}).json()["job"])
+    assert j["state"] == "done" and j["result"] == {"backup": "b1"}
+    assert config.settings.setup_done is True
