@@ -342,3 +342,18 @@ def test_current_job_is_visible_to_any_screen():
 def test_current_job_endpoint(local):
     r = local.get("/api/jobs/current")
     assert r.status_code == 200 and r.json() == {"job": None}
+
+
+def test_conversation_controls(local, config):
+    import fake_services
+
+    rid = config.settings.robots[0].id
+    st = local.get(f"/api/robots/{rid}/conversation").json()
+    assert st["reachable"] is True and st["app"] == "reachy_mini_conversation_app"
+    assert st["settingsPage"].endswith("?token=robot-tok")
+    fake_services.ROBOT_REQUESTS.clear()
+    assert local.post(f"/api/robots/{rid}/conversation/start", json={}).status_code == 200
+    assert any(r["path"] == "apps/start-app/reachy_mini_conversation_app" for r in fake_services.ROBOT_REQUESTS)
+    # Antenna wake-up and telemetry change the robot: a verified backup first.
+    assert local.post(f"/api/robots/{rid}/conversation/wake", json={"on": True}).status_code == 409
+    assert local.post(f"/api/robots/{rid}/conversation/nope", json={}).status_code == 404

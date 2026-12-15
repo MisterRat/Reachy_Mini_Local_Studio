@@ -2,6 +2,7 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
+import { initConversation } from './conversation.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
@@ -355,6 +356,7 @@ async function boot() {
 
 initRobots();
 initSettings();
+initConversation();
 document.getElementById('rerun-wizard')!.onclick = () => openWizard();
 document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => { t.onclick = () => showTab(t.dataset.tab!); });
 document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
