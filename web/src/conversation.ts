@@ -1,0 +1,214 @@
+/**
+ * Conversation tab: the conversation app on the robot (decision 25).
+ * Install our local-first version, its main settings, start / stop,
+ * start by antenna touch, and Pollen's usage data (telemetry).
+ */
+
+import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
+import { $, confirmBox, errText, h, show } from './ui.js';
+
+const FIELDS = ['voiceUrl', 'timezone', 'name', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
+const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
+
+let robotId: string | null = null;
+let robotName = '';
+let busy = false;
+let backedUp = false;
+let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
+let state: ConversationState | null = null;
+
+function sshBody(): Record<string, string> {
+    const user = document.getElementById('ssh-user') as HTMLInputElement | null;
+    const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
+    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
+}
+
+function note(text: string, error = false) {
+    const n = $('cv-note');
+    n.textContent = text;
+    n.className = error ? 'error' : 'hint';
+}
+
+function render() {
+    const list = $('cv-status');
+    list.innerHTML = '';
+    const item = (ok: boolean | null, label: string, detail: string) => list.append(
+        h('li', { className: ok === true ? 'ok' : ok === false ? 'err' : 'skip' },
+            h('strong', {}, `${ok === true ? '✓' : ok === false ? '✗' : '–'} ${label}: `), detail));
+
+    if (installed) {
+        if (!installed.installed) item(false, 'Conversation app', 'not installed');
+        else if (installed.ours) {
+            item(true, 'Conversation app', `ours ${installed.release || installed.version}`
+                + (state && installed.release && installed.release !== state.release ? ` (Studio has ${state.release})` : ''));
+        } else item(false, 'Conversation app', `Pollen's ${installed.version}: uses Pollen's cloud for the voice`);
+    } else if (robotId) item(null, 'Conversation app', busy ? 'checking…' : 'not checked');
+
+    if (state?.reachable) {
+        const running = state.running?.name === state.app && !/stopped|error|done/i.test(state.running?.state ?? '');
+        item(running ? true : null, 'Talking', running ? `yes (${state.running?.state})`
+            : state.running?.name ? `no (${state.running.name} is running)` : 'no');
+        $<HTMLInputElement>('cv-wake').checked = state.wakeApp === state.app;
+        const t = state.telemetry;
+        $<HTMLInputElement>('cv-telemetry').checked = !!t?.enabled;
+        $<HTMLInputElement>('cv-telemetry').disabled = busy || !t || !backedUp;
+        $('cv-telemetry-note').textContent = !t ? 'This robot software has no telemetry setting.'
+            : t.blocked ? 'Off: blocked on the robot whatever this switch says (local-first robot software).'
+                : t.enabled ? 'On: the robot reports anonymous usage to Pollen. Turn it off to keep everything at home.'
+                    : 'Off: nothing is reported to Pollen.';
+        const page = $<HTMLAnchorElement>('cv-page');
+        page.href = state.settingsPage;
+    } else if (state) {
+        item(false, 'Robot', state.detail ?? 'not reachable');
+    }
+
+    const ours = !!installed?.ours;
+    const ready = !!robotId && !busy && !!state?.reachable;
+    $<HTMLButtonElement>('cv-install').textContent = ours
+        ? (installed?.release === state?.release ? 'Reinstall our conversation app' : `Update to ${state?.release ?? 'the latest'}`)
+        : 'Install our conversation app';
+    $<HTMLButtonElement>('cv-install').disabled = !ready || !backedUp;
+    $<HTMLButtonElement>('cv-install').title = backedUp ? '' : NEED_BACKUP;
+    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed;
+    $<HTMLButtonElement>('cv-stop').disabled = !ready;
+    $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
+    $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
+    $('cv-page').setAttribute('aria-disabled', String(!ready || !installed?.installed));
+    if (robotId && !backedUp) note(NEED_BACKUP, true);
+}
+
+function fill(s: ConversationSettings) {
+    for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
+    $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
+}
+
+function collect(): Record<string, unknown> {
+    const out: Record<string, unknown> = { nameMode: $<HTMLInputElement>('cv-nameMode').checked };
+    for (const f of FIELDS) out[f] = $<HTMLInputElement>(`cv-${f}`).value.trim();
+    return out;
+}
+
+/** Run a robot task (SSH) and show its log here. */
+async function task(action: string, extra: Record<string, unknown> = {}): Promise<Job | null> {
+    if (!robotId) return null;
+    let jobId: string;
+    try {
+        jobId = (await api.daemon(robotId, { action, ...sshBody(), ...extra })).job;
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 409) note(/backup/i.test(errText(e)) ? NEED_BACKUP : 'Another robot task is running; try again in a moment.', true);
+        else note(errText(e), true);
+        return null;
+    }
+    busy = true;
+    render();
+    const panel = $('cv-job');
+    const log = $('cv-job-log');
+    const quiet = action === 'conversation';
+    if (!quiet) { show(panel, true); log.textContent = ''; }
+    let since = 0;
+    let job: Job;
+    try {
+        for (;;) {
+            job = await api.job(jobId, since);
+            since = job.next;
+            if (!quiet) {
+                $('cv-job-title').textContent = job.title;
+                const st = $('cv-job-state');
+                st.textContent = job.state === 'running' ? 'working…' : job.state;
+                st.className = `pill ${job.state === 'running' ? 'busy' : job.state === 'done' ? 'ok' : 'err'}`;
+                if (job.lines.length) { log.textContent += job.lines.join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+            }
+            if (job.state !== 'running') break;
+            await new Promise((r) => setTimeout(r, 700));
+        }
+        if (job.state === 'failed') note(job.error?.split('\n')[0] ?? 'Failed.', true);
+        const res = job.result as { conversation?: typeof installed; settings?: ConversationSettings } | null;
+        if (res?.conversation) installed = res.conversation;
+        if (res?.settings) fill(res.settings);
+        return job;
+    } catch (e) {
+        note(errText(e), true);
+        return null;
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
+async function loadState() {
+    if (!robotId) return;
+    try {
+        state = await api.conversation(robotId);
+    } catch (e) {
+        state = { app: '', release: '', settingsPage: '', reachable: false, detail: errText(e) };
+    }
+    try {
+        const b = await api.backups(robotId);
+        backedUp = b.verified || !b.required;
+    } catch {
+        backedUp = false;
+    }
+    render();
+}
+
+export async function refreshConversation() {
+    const cfg = await api.config().catch(() => null);
+    robotId = cfg?.robot?.id ?? null;
+    robotName = cfg?.robot?.name ?? '';
+    $('cv-robot').textContent = robotId ? robotName : '';
+    installed = null;
+    note(robotId ? '' : 'Choose the robot to control first (Robots tab).', !robotId);
+    render();
+    if (!robotId) return;
+    await loadState();
+    if (state?.reachable && !busy) await task('conversation');
+}
+
+async function control(what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) {
+    if (!robotId) return;
+    busy = true;
+    render();
+    try {
+        state = await api.conversationDo(robotId, what, body);
+        note(what === 'start' ? 'Starting: say hello to Reachy (give it a few seconds).'
+            : what === 'stop' ? 'Stopped.' : 'Saved on the robot.');
+    } catch (e) {
+        note(errText(e), true);
+        await loadState();
+    } finally {
+        busy = false;
+        render();
+    }
+}
+
+export function initConversation() {
+    $('cv-refresh').onclick = () => void refreshConversation();
+    $('cv-install').onclick = async () => {
+        const ours = !!installed?.ours;
+        const ok = await confirmBox(`${ours ? 'Update' : 'Install'} our conversation app on ${robotName}?\n\n`
+            + 'Studio downloads it from GitHub on this computer, makes a fresh backup of the robot, then installs it '
+            + "in place of Pollen's copy (a few minutes). Your personalities, memory and settings are kept. "
+            + 'To go back, restore that backup (Robots tab, Backups).', ours ? 'Update' : 'Install');
+        if (!ok) return;
+        const job = await task('conversation-install');
+        if (job?.state === 'done') { note('Installed. Set the voice server below, then press Start talking.'); await loadState(); }
+    };
+    $('cv-save').onclick = async () => {
+        const job = await task('conversation-settings', { settings: collect() });
+        if (job?.state === 'done') note('Saved on the robot.');
+    };
+    $('cv-start').onclick = () => void control('start');
+    $('cv-stop').onclick = () => void control('stop');
+    $<HTMLInputElement>('cv-wake').onchange = () => void control('wake', { on: $<HTMLInputElement>('cv-wake').checked });
+    $<HTMLInputElement>('cv-telemetry').onchange = async () => {
+        const on = $<HTMLInputElement>('cv-telemetry').checked;
+        if (on && !(await confirmBox('Send anonymous usage data from the robot to Pollen?', 'Turn on'))) {
+            $<HTMLInputElement>('cv-telemetry').checked = false;
+            return;
+        }
+        await control('telemetry', { on });
+    };
+    window.addEventListener('studio:tab', (e) => {
+        if ((e as CustomEvent<string>).detail === 'conversation') void refreshConversation();
+    });
+}

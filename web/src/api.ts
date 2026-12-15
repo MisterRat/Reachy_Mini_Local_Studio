@@ -94,6 +94,9 @@ export const api = {
     saveIdle: (id: string, b: Partial<IdleSettings>) => request<IdleInfo>(`/api/robots/${id}/idle`, json(b, 'PUT')),
     job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
     currentJob: () => request<{ job: Job | null }>('/api/jobs/current'),
+    conversation: (id: string) => request<ConversationState>(`/api/robots/${id}/conversation`),
+    conversationDo: (id: string, what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) =>
+        request<ConversationState>(`/api/robots/${id}/conversation/${what}`, json(body)),
     pickFolder: (start: string) =>
         request<{ supported: boolean; path: string | null }>('/api/pick-folder', json({ start })),
     backups: (id: string) => request<BackupList>(`/api/robots/${id}/backups`),
@@ -118,6 +121,16 @@ export const api = {
     checkUpdate: () => request<UpdateInfo>('/api/app/check-update', json({})),
 };
 
+export interface ConversationState {
+    app: string; release: string; settingsPage: string; reachable: boolean; detail?: string;
+    running?: { name: string | null; state: string | null } | null;
+    wakeApp?: string | null;
+    telemetry?: { enabled: boolean; blocked: boolean } | null;
+}
+export interface ConversationSettings {
+    voiceUrl: string; voiceMode?: string; nameMode: boolean; name: string; followUpSeconds: string;
+    searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
+}
 export interface Robot {
     id: string; name: string; host: string; apiPort: number; signalingPort: number;
     tokenSet: boolean; active: boolean; connection: 'local' | 'relay'; relayName: string;

@@ -59,6 +59,29 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 | speaches (Whisper + Kokoro/Piper) | — | `http://<host>:8000/v1` |
 | Kokoro-FastAPI | — | speech URL `http://<host>:8880/v1`, model `kokoro`, voice `af_heart` |
 
+## Conversation on the robot
+
+The **Conversation** tab sets up Reachy to talk by itself, with this computer off: the
+[local-first conversation app](https://github.com/MisterRat/reachy_mini_conversation_app)
+(our fork of Pollen's, nothing reaches the internet unless you turn it on) runs on the robot,
+and the voice comes from your own [speech-to-speech](https://github.com/huggingface/speech-to-speech)
+server.
+
+- **Install our conversation app**: Studio downloads the release's wheel from GitHub on this
+  computer, checks GitHub's SHA-256, makes a fresh backup of the robot, then installs it in
+  place of Pollen's copy. Personalities, memory and settings are kept. To go back, restore
+  that backup. The version is pinned in `reachy_studio/conversation_version.py`.
+- **Settings** saved on the robot: voice server (`ws://<host>:8765/v1/realtime`), time zone,
+  answer-only-to-its-name (name, follow-up window), local web search (SearXNG) and weather
+  (Open-Meteo). **More settings** opens the app's own page (personalities, voices, memory…)
+  with the robot's access token.
+- **Start talking / Stop**, and **start when an antenna is touched** (Pollen's daemon wakes
+  the robot and starts the chosen app).
+- **Pollen's usage data**: the robot's telemetry switch (blocked anyway by the local-first
+  robot software).
+
+Changes need a verified backup, like everything else that changes the robot.
+
 ## Setup wizard
 
 The first time Studio opens, a three-step wizard walks you through it:
