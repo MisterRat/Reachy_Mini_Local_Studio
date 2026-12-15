@@ -22,6 +22,7 @@
   <h1>Reachy Mini Local Studio</h1>
   <nav role="tablist">
     <button role="tab" data-tab="control" aria-selected="true">Robot</button>
+    <button role="tab" data-tab="conversation">Conversation</button>
     <button role="tab" data-tab="robots">Robots</button>
     <button role="tab" data-tab="settings">Settings</button>
   </nav>
@@ -201,6 +202,63 @@
       <div class="row"><strong id="job-title"></strong><span id="job-state" class="pill"></span></div>
       <pre id="job-log"></pre>
     </div>
+  </section>
+</main>
+
+<!-- ============================================================ Conversation -->
+<main id="tab-conversation" class="tab page hidden">
+  <section>
+    <div class="row">
+      <h2>Conversation on the robot</h2>
+      <div class="spacer"></div>
+      <span id="cv-robot" class="hint"></span>
+      <button id="cv-refresh" class="secondary">Check again</button>
+    </div>
+    <p class="hint">Reachy talks by itself with the conversation app on the robot: it works with this computer off, and can start when you touch an antenna. Studio installs our local-first version of Pollen's app (nothing goes to the internet unless you turn it on) and sets it up; the voice comes from your own speech-to-speech server.</p>
+    <p id="cv-note" class="hint"></p>
+    <ul id="cv-status" class="checks"></ul>
+    <div class="row">
+      <button id="cv-install">Install our conversation app</button>
+      <button id="cv-start" class="secondary">Start talking</button>
+      <button id="cv-stop" class="secondary">Stop</button>
+    </div>
+    <label class="row"><input id="cv-wake" type="checkbox"> Start the conversation when an antenna is touched (wakes Reachy if it is asleep)</label>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <p class="hint">Saved on the robot. The conversation restarts to use them.</p>
+    <div class="grid2">
+      <label class="stack">Voice server (speech-to-speech) <input id="cv-voiceUrl" type="text" placeholder="ws://192.168.1.20:8765/v1/realtime"></label>
+      <label class="stack">Time zone <input id="cv-timezone" type="text" placeholder="e.g. Europe/Paris (empty: the robot's)"></label>
+    </div>
+    <h3>Answer only when it hears its name</h3>
+    <label><input id="cv-nameMode" type="checkbox"> On: Reachy listens to everything but only answers when you say its name, or right after it answered</label>
+    <div class="grid2">
+      <label class="stack">Name <input id="cv-name" type="text" placeholder="Reachy"></label>
+      <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
+    </div>
+    <h3>Local tools (off until given an address)</h3>
+    <div class="grid2">
+      <label class="stack">Web search (SearXNG address) <input id="cv-searchUrl" type="text" placeholder="http://192.168.1.20:8888"></label>
+      <label class="stack">Weather service (Open-Meteo address) <input id="cv-weatherUrl" type="text" placeholder="https://api.open-meteo.com"></label>
+      <label class="stack">Weather location (latitude,longitude) <input id="cv-weatherLocation" type="text" placeholder="e.g. 48.85,2.35"></label>
+    </div>
+    <div class="row">
+      <button id="cv-save">Save on the robot</button>
+      <a id="cv-page" class="secondary button" target="_blank" rel="noopener">More settings: personalities, voices, memory…</a>
+    </div>
+  </section>
+
+  <section>
+    <h2>Pollen's usage data</h2>
+    <label><input id="cv-telemetry" type="checkbox"> Send anonymous usage data to Pollen (telemetry)</label>
+    <p id="cv-telemetry-note" class="hint"></p>
+  </section>
+
+  <section id="cv-job" class="hidden">
+    <div class="row"><strong id="cv-job-title"></strong><span id="cv-job-state" class="pill"></span></div>
+    <pre id="cv-job-log" class="job"></pre>
   </section>
 </main>
 
