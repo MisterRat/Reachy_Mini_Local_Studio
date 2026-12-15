@@ -1,0 +1,119 @@
+"""The conversation app on the robot: settings files, the installed check, the wheel download."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+
+from reachy_studio import daemon_swap, robot_conversation as rc
+
+
+class ShellRobot:
+    """Runs the robot-side scripts on this machine, with *home* as the robot user's home."""
+
+    def __init__(self, home: Path) -> None:
+        self._home = home
+
+    def home(self) -> str:
+        return str(self._home)
+
+    def run(self, cmd, *, timeout=120, check=True, stream=False):
+        p = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout + p.stderr
+
+    def exec_stream(self, cmd, out, *, stdin_text=None, timeout=3600, on_bytes=None):
+        p = subprocess.run(["bash", "-c", cmd], input=(stdin_text or "").encode(),
+                           capture_output=True, timeout=timeout)
+        out.write(p.stdout)
+        return p.returncode, p.stderr.decode()
+
+
+# The robot-side scripts need bash and a POSIX venv layout, like the robot.
+posix_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="runs the robot's shell scripts")
+
+
+@pytest.fixture
+def robot(tmp_path, monkeypatch):
+    # The robot-side scripts run with this test's Python instead of the apps venv's.
+    monkeypatch.setattr(rc, "APPS_VENV", str(Path(sys.executable).parent.parent))
+    return ShellRobot(tmp_path)
+
+
+@posix_only
+def test_settings_round_trip_keeps_the_rest(robot, tmp_path):
+    folder = tmp_path / rc.INSTANCE
+    folder.mkdir(parents=True)
+    (folder / ".env").write_text('OPENAI_KEY=keep-me\nREACHY_MINI_NAME="Old"\n# a comment\n')
+    (folder / "settings.json").write_text(json.dumps({"version": 1, "hf_connection_mode": "deployed",
+                                                      "memory_enabled": True}))
+    assert rc.read_settings(robot)["name"] == "Old"
+
+    saved = rc.write_settings(robot, {"voiceUrl": "ws://spark:8765/v1/realtime", "nameMode": True,
+                                      "name": "Luna", "followUpSeconds": "12", "timezone": "America/Chicago"})
+    assert saved["voiceUrl"] == "ws://spark:8765/v1/realtime" and saved["nameMode"] is True
+    env = (folder / ".env").read_text()
+    assert "OPENAI_KEY=keep-me" in env and "# a comment" in env
+    assert 'REACHY_MINI_NAME="Luna"' in env and "Old" not in env
+    assert 'REACHY_MINI_NAME_MODE="true"' in env and 'HF_REALTIME_CONNECTION_MODE="local"' in env
+    assert 'TZ="America/Chicago"' in env and "REACHY_MINI_SEARCH_URL" not in env
+    js = json.loads((folder / "settings.json").read_text())
+    # The voice server wins over what the app's own page saved; the rest is kept.
+    assert js["hf_connection_mode"] == "local" and js["hf_ws_url"] == "ws://spark:8765/v1/realtime"
+    assert js["memory_enabled"] is True
+
+    again = rc.read_settings(robot)
+    assert again["name"] == "Luna" and again["followUpSeconds"] == "12" and again["nameMode"] is True
+    # Saving twice doesn't pile up Studio's block.
+    rc.write_settings(robot, {"name": "Luna"})
+    assert (folder / ".env").read_text().count("# Set by Reachy Mini Local Studio") == 1
+
+
+@posix_only
+def test_bad_settings_are_refused(robot):
+    with pytest.raises(daemon_swap.SwapError, match="ws://"):
+        rc.write_settings(robot, {"voiceUrl": "http://spark:8765"})
+    with pytest.raises(daemon_swap.SwapError, match="seconds"):
+        rc.write_settings(robot, {"followUpSeconds": "soon"})
+
+
+@posix_only
+def test_installed_check(robot):
+    # Not installed in the test environment.
+    assert rc.installed(robot) == {"installed": False}
+
+
+def _transport(asset_bytes: bytes, digest: str | None):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.github.com":
+            assets = [{"name": "reachy_mini_conversation_app-1.3.1-py3-none-any.whl",
+                       "browser_download_url": "https://github.com/dl/app.whl",
+                       "digest": f"sha256:{digest}" if digest else None}]
+            return httpx.Response(200, json={"assets": assets})
+        return httpx.Response(200, content=asset_bytes)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_fetch_wheel_checks_the_fingerprint(tmp_path):
+    data = b"wheel bytes"
+    good = hashlib.sha256(data).hexdigest()
+    lines: list[str] = []
+    path = rc.fetch_wheel(tmp_path, lines.append, ref="v9-local", client=_transport(data, good))
+    assert path.read_bytes() == data and path.parent.name == "v9-local"
+    # Second time: reused, not downloaded again.
+    rc.fetch_wheel(tmp_path, lines.append, ref="v9-local", client=_transport(b"other", good))
+    assert any("Using the downloaded" in line for line in lines)
+    with pytest.raises(daemon_swap.SwapError, match="fingerprint"):
+        rc.fetch_wheel(tmp_path / "x", lines.append, ref="v9-local", client=_transport(data, "0" * 64))
+
+
+def test_release_without_wheel():
+    def handler(request):
+        return httpx.Response(200, json={"assets": []})
+    with pytest.raises(daemon_swap.SwapError, match="no installable file"):
+        rc.release_wheel("v1-local", client=httpx.Client(transport=httpx.MockTransport(handler)))

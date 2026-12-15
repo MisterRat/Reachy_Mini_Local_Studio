@@ -1,0 +1,276 @@
+"""The conversation app on the robot: what's installed, install ours, its settings.
+
+The conversation runs on the robot (decision 25): our fork of Pollen's
+``reachy_mini_conversation_app``. It keeps Pollen's package name, so the daemon
+finds it the same way (an entry point in the apps environment) and can start it
+when an antenna is touched.
+
+* install: the release's wheel, downloaded and checked on this computer
+  (:func:`fetch_wheel`), copied to the robot and installed into the apps
+  environment over Pollen's copy. A fresh full backup is made first (server).
+* settings: the app reads ``~/.config/reachy_mini/conversation_app/.env`` at
+  start and ``settings.json`` (what its own page saved) on top. Studio keeps the
+  keys it manages in the ``.env`` and the voice server in both, so its choice
+  wins; everything else (personalities, voices, memory…) stays on the app's
+  own settings page.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import shlex
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+
+from reachy_studio import daemon_swap
+from reachy_studio.conversation_version import CONVERSATION_REF, CONVERSATION_REPO
+
+APP = "reachy_mini_conversation_app"
+APPS_VENV = daemon_swap.APPS_VENV
+INSTANCE = ".config/reachy_mini/conversation_app"  # in the robot user's home
+SETTINGS_PAGE_PORT = 7860
+DEFAULT_VOICE_URL = "ws://127.0.0.1:8765/v1/realtime"
+
+# Studio's fields -> the app's environment variables (in the instance .env).
+ENV_KEYS: dict[str, str] = {
+    "voiceUrl": "HF_REALTIME_WS_URL",
+    "nameMode": "REACHY_MINI_NAME_MODE",
+    "name": "REACHY_MINI_NAME",
+    "followUpSeconds": "REACHY_MINI_NAME_FOLLOW_UP_SECONDS",
+    "searchUrl": "REACHY_MINI_SEARCH_URL",
+    "weatherUrl": "REACHY_MINI_WEATHER_URL",
+    "weatherLocation": "REACHY_MINI_WEATHER_LOCATION",
+    "timezone": "TZ",
+}
+BOOL_FIELDS = {"nameMode"}
+
+# Run on the robot with the apps environment's Python.
+_PROBE = r"""
+import json, importlib.metadata as md, importlib.util as iu
+try:
+    v = md.version("reachy_mini_conversation_app")
+except md.PackageNotFoundError:
+    print(json.dumps({"installed": False})); raise SystemExit
+spec = iu.find_spec("reachy_mini_conversation_app.local_first")
+print(json.dumps({"installed": True, "version": v, "ours": spec is not None}))
+"""
+
+# Reads JSON {"read": bool, "values": {...}, "home": "..."} on stdin; prints the current values.
+_SETTINGS = r"""
+import json, os, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+keys = req["keys"]
+folder = Path(req["home"]) / req["instance"]
+env_path, json_path = folder / ".env", folder / "settings.json"
+lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+
+def parse(line):
+    s = line.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        return None, None
+    k, _, v = s.partition("=")
+    k = k.strip().removeprefix("export ").strip()
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1]
+    return k, v
+
+current = {}
+for line in lines:
+    k, v = parse(line)
+    if k in keys.values():
+        current[k] = v
+saved = {}
+if json_path.exists():
+    try:
+        saved = json.loads(json_path.read_text(encoding="utf-8")) or {}
+    except ValueError:
+        saved = {}
+
+values = req.get("values")
+if values is not None:
+    folder.mkdir(parents=True, exist_ok=True)
+    managed = set(keys.values())
+    kept = [l for l in lines if parse(l)[0] not in managed and l.strip() != "# Set by Reachy Mini Local Studio"]
+    while kept and not kept[-1].strip():
+        kept.pop()
+    block = ["", "# Set by Reachy Mini Local Studio"] if kept else ["# Set by Reachy Mini Local Studio"]
+    for field, env in keys.items():
+        v = values.get(field)
+        if v is None or v == "":
+            continue
+        v = str(v).replace("\n", " ").replace('"', "")
+        block.append(f'{env}="{v}"')
+    if values.get("voiceUrl"):
+        block.append('HF_REALTIME_CONNECTION_MODE="local"')
+    tmp = env_path.with_suffix(".tmp")
+    tmp.write_text("\n".join(kept + block) + "\n", encoding="utf-8")
+    tmp.replace(env_path)
+    # What the app's own page saved wins over the .env: keep the voice server there too.
+    if values.get("voiceUrl"):
+        saved.update({"hf_connection_mode": "local", "hf_ws_url": values["voiceUrl"]})
+        saved.setdefault("version", 1)
+        t = json_path.with_suffix(".tmp")
+        t.write_text(json.dumps(saved, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        t.replace(json_path)
+    current = {keys[f]: str(values[f]) for f in keys if values.get(f) not in (None, "")}
+out = {f: current.get(env, "") for f, env in keys.items()}
+if saved.get("hf_ws_url") and saved.get("hf_connection_mode", "local") == "local":
+    out["voiceUrl"] = saved["hf_ws_url"]
+out["voiceMode"] = saved.get("hf_connection_mode") or current.get("HF_REALTIME_CONNECTION_MODE") or ""
+print(json.dumps(out))
+"""
+
+
+MARKER = f"{INSTANCE}/.studio-release"  # which of our releases Studio installed
+
+
+def installed(robot: Any) -> dict[str, Any]:
+    """{"installed", "version", "ours", "release"} for the robot's conversation app."""
+    code, out = robot.run(f"{APPS_VENV}/bin/python -c {shlex.quote(_PROBE)}", check=False)
+    try:
+        data = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise daemon_swap.SwapError(f"Couldn't check the conversation app (exit {code}):\n{out[-400:]}") from None
+    if data.get("ours"):
+        _, rel = robot.run(f"cat {shlex.quote(robot.home() + '/' + MARKER)} 2>/dev/null", check=False)
+        data["release"] = rel.strip().splitlines()[-1] if rel.strip() else ""
+    return data
+
+
+def _settings_call(robot: Any, values: dict[str, Any] | None) -> dict[str, Any]:
+    req = {"keys": ENV_KEYS, "instance": INSTANCE, "home": robot.home(), "values": values}
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_SETTINGS)}", buf,
+                                  stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't {'save' if values is not None else 'read'} the "
+                                    f"conversation settings (exit {code}):\n{err[-400:]}")
+    data = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    for f in BOOL_FIELDS:
+        data[f] = str(data.get(f, "")).strip().lower() in {"1", "true", "yes", "on"}
+    return data
+
+
+def read_settings(robot: Any) -> dict[str, Any]:
+    return _settings_call(robot, None)
+
+
+def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
+    """Keep known fields, as strings ("true"/"false" for switches)."""
+    out: dict[str, Any] = {}
+    for field in ENV_KEYS:
+        v = values.get(field)
+        if field in BOOL_FIELDS:
+            out[field] = "true" if v in (True, "true", "1", 1) else "false"
+        elif field == "followUpSeconds":
+            try:
+                out[field] = str(max(0, min(120, int(float(v))))) if v not in (None, "") else ""
+            except (TypeError, ValueError):
+                raise daemon_swap.SwapError("Follow-up window: a number of seconds, please.") from None
+        else:
+            out[field] = str(v or "").strip()
+    url = out.get("voiceUrl", "")
+    if url and not url.startswith(("ws://", "wss://")):
+        raise daemon_swap.SwapError("The voice server address starts with ws:// or wss://, e.g. "
+                                    "ws://192.168.1.20:8765/v1/realtime")
+    return out
+
+
+def write_settings(robot: Any, values: dict[str, Any]) -> dict[str, Any]:
+    return _settings_call(robot, clean_settings(values))
+
+
+# ------------------------------------------------------------------ install
+
+
+def release_wheel(ref: str = CONVERSATION_REF, client: httpx.Client | None = None) -> dict[str, str]:
+    """{"name", "url", "sha256"} of the wheel attached to the fork release *ref*."""
+    api = f"https://api.github.com/repos/{CONVERSATION_REPO}/releases/tags/{ref}"
+    c = client or httpx.Client(timeout=30, follow_redirects=True)
+    try:
+        r = c.get(api, headers={"Accept": "application/vnd.github+json"})
+    except httpx.HTTPError as e:
+        raise daemon_swap.SwapError(f"Couldn't reach GitHub to get the conversation app: {e}") from e
+    if r.status_code != 200:
+        raise daemon_swap.SwapError(f"GitHub has no release {ref} of the conversation app "
+                                    f"(HTTP {r.status_code}).")
+    for a in r.json().get("assets", []):
+        if a.get("name", "").endswith(".whl"):
+            digest = str(a.get("digest") or "")
+            return {"name": a["name"], "url": a["browser_download_url"],
+                    "sha256": digest.removeprefix("sha256:")}
+    raise daemon_swap.SwapError(f"Release {ref} of the conversation app has no installable file "
+                                "attached yet.")
+
+
+def fetch_wheel(folder: Path, emit: Callable[[str], None], ref: str = CONVERSATION_REF,
+                client: httpx.Client | None = None) -> Path:
+    """Download (or reuse) the release wheel into *folder*, checked against GitHub's SHA-256."""
+    info = release_wheel(ref, client)
+    folder = folder / ref
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / info["name"]
+    if path.exists() and info["sha256"] and _sha256(path) == info["sha256"]:
+        emit(f"Using the downloaded {info['name']} ({ref}).")
+        return path
+    emit(f"Downloading the conversation app {ref} from GitHub …")
+    c = client or httpx.Client(timeout=120, follow_redirects=True)
+    try:
+        r = c.get(info["url"])
+    except httpx.HTTPError as e:
+        raise daemon_swap.SwapError(f"Download failed: {e}") from e
+    if r.status_code != 200:
+        raise daemon_swap.SwapError(f"Download failed (HTTP {r.status_code}).")
+    data = r.content
+    got = hashlib.sha256(data).hexdigest()
+    if info["sha256"] and got != info["sha256"]:
+        raise daemon_swap.SwapError("The downloaded file doesn't match GitHub's fingerprint; not installing it.")
+    path.write_bytes(data)
+    emit(f"Downloaded {info['name']} ({len(data) // 1024} KB), fingerprint checked.")
+    return path
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def install(robot: Any, wheel: Path, emit: Callable[[str], None]) -> dict[str, Any]:
+    """Install *wheel* into the robot's apps environment, over whatever is there."""
+    before = installed(robot)
+    if before.get("installed"):
+        emit(f"Now on the robot: {'our' if before.get('ours') else 'Pollen’s'} conversation app "
+             f"{before.get('version')}.")
+    folder = f"{robot.home()}/.studio-conversation"
+    remote = f"{folder}/{wheel.name}"
+    robot.run(f"mkdir -p {shlex.quote(folder)}")
+    emit("Copying it to the robot …")
+    robot.upload(str(wheel), remote)
+    pip = f"{APPS_VENV}/bin/python -m pip"
+    emit("Installing it in the robot's apps environment (a minute or two) …")
+    # Same dependencies as Pollen's app: replace the app only, then check.
+    robot.run(f"{pip} install --disable-pip-version-check --force-reinstall --no-deps "
+              f"{shlex.quote(remote)}", timeout=900)
+    code, out = robot.run(f"{pip} check --disable-pip-version-check", check=False, timeout=300)
+    if code != 0 and APP in out:
+        emit("It needs packages the robot doesn't have yet; installing them (needs internet) …")
+        robot.run(f"{pip} install --disable-pip-version-check {shlex.quote(remote)}", timeout=1800)
+    robot.run(f"rm -rf {shlex.quote(folder)}", check=False)
+    marker = f"{robot.home()}/{MARKER}"
+    robot.run(f"mkdir -p {shlex.quote(str(Path(marker).parent))} && "
+              f"echo {shlex.quote(wheel.parent.name)} > {shlex.quote(marker)}", check=False)
+    now = installed(robot)
+    if not (now.get("installed") and now.get("ours")):
+        raise daemon_swap.SwapError("The install finished but the robot doesn't report our conversation "
+                                    "app. Your backup can put things back (Backups, Restore).")
+    emit(f"Installed our conversation app {now['version']} ({wheel.parent.name}).")
+    return now

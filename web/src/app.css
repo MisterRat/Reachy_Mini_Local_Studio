@@ -120,3 +120,7 @@ details.more > summary { margin-bottom: 8px; }
 .checks li.skip { color: var(--muted); }
 #ai-test-audio { display: block; margin-top: 8px; width: 100%; max-width: 420px; }
 #ai-test-audio.hidden { display: none; }
+a.button { display: inline-block; font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+a.button[aria-disabled=true] { opacity: .5; pointer-events: none; }
+#tab-conversation section { margin-bottom: 12px; }
+#tab-conversation .checks li.ok strong { color: var(--ok); }

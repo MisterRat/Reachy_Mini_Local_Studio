@@ -22,7 +22,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from reachy_studio import __version__, cloudflare, daemon_swap, discovery, robot_backup, robot_wifi, updates
+from reachy_studio import (
+    __version__,
+    cloudflare,
+    daemon_swap,
+    discovery,
+    robot_backup,
+    robot_conversation,
+    robot_wifi,
+    updates,
+)
 from reachy_studio.config import SECRET_KEYS, Config, Settings
 from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
@@ -389,6 +398,78 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=400, detail=f"The robot refused these settings: {str(detail)[:300]}")
         return {"supported": True, "reachable": True, **r.json()}
 
+    # ------------------------------------------------------------ conversation app (on the robot)
+
+    CONV = robot_conversation.APP
+
+    async def _robot_call(robot_id: str, method: str, path: str, **kw: Any) -> Any:
+        """A daemon REST call for the Conversation tab: JSON, or HTTPException with a plain reason."""
+        try:
+            r = await state.robots.request(method, path, robot_id=robot_id, timeout=kw.pop("timeout", 15), **kw)
+        except RobotUnavailable as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        if r.status_code == 401:
+            raise HTTPException(status_code=502, detail="The robot refused the access token (Robots tab).")
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise HTTPException(status_code=400 if r.status_code < 500 else 502,
+                                detail=f"The robot said: {str(detail)[:300]}")
+        try:
+            return r.json()
+        except ValueError:
+            return None
+
+    @app.get("/api/robots/{robot_id}/conversation", dependencies=auth)
+    async def conversation_state(robot_id: str) -> dict[str, Any]:
+        """What runs now, whether an antenna touch starts the conversation, telemetry."""
+        entry = get_entry(robot_id)
+        out: dict[str, Any] = {"app": CONV, "release": robot_conversation.CONVERSATION_REF,
+                               "settingsPage": f"http://{entry.host}:{robot_conversation.SETTINGS_PAGE_PORT}/"}
+        try:
+            cur = await _robot_call(robot_id, "GET", "apps/current-app-status", timeout=6)
+        except HTTPException as e:
+            return {**out, "reachable": False, "detail": e.detail}
+        info = (cur or {}).get("info") or {}
+        out["running"] = {"name": info.get("name"), "state": (cur or {}).get("state")} if cur else None
+        try:
+            out["wakeApp"] = (await _robot_call(robot_id, "GET", "apps/startup-app", timeout=6)).get("startup_app")
+        except HTTPException:
+            out["wakeApp"] = None
+        try:
+            t = await _robot_call(robot_id, "GET", "telemetry", timeout=6)
+            out["telemetry"] = {"enabled": bool(t.get("enabled")), "blocked": bool(t.get("disabled_by_env"))}
+        except HTTPException:
+            out["telemetry"] = None
+        token = config.robot_token(robot_id)
+        if token:
+            out["settingsPage"] += f"?token={token}"
+        return {**out, "reachable": True}
+
+    @app.post("/api/robots/{robot_id}/conversation/{what}", dependencies=auth)
+    async def conversation_control(robot_id: str, what: str, request: Request) -> dict[str, Any]:
+        """start / stop the conversation app; wake (antenna touch) on/off; telemetry on/off."""
+        entry = get_entry(robot_id)
+        b = await request.json() if (await request.body()) else {}
+        if what == "start":
+            await _robot_call(robot_id, "POST", f"apps/start-app/{CONV}", timeout=60)
+        elif what == "stop":
+            await _robot_call(robot_id, "POST", "apps/stop-current-app", timeout=30)
+        elif what == "wake":
+            if not await nothing_to_back_up(entry):
+                require_backup(entry)
+            await _robot_call(robot_id, "PUT", "apps/startup-app",
+                              json={"startup_app": CONV if b.get("on") else None}, timeout=60)
+        elif what == "telemetry":
+            if not await nothing_to_back_up(entry):
+                require_backup(entry)
+            await _robot_call(robot_id, "PUT", "telemetry", json={"enabled": bool(b.get("on"))})
+        else:
+            raise HTTPException(status_code=404, detail="unknown")
+        return await conversation_state(robot_id)
+
     @app.get("/api/remote/robots", dependencies=auth)
     async def remote_robots() -> dict[str, Any]:
         """Robots online on the relay (to add or check them in the Robots tab)."""
@@ -534,13 +615,17 @@ def create_app(state: App) -> FastAPI:
                   "restore-full": "Restore the robot from a backup on this computer",
                   "wifi": "Check the robot's Wi-Fi",
                   "wifi-powersave-off": "Turn Wi-Fi power saving off",
-                  "wifi-powersave-on": "Turn Wi-Fi power saving on"}
+                  "wifi-powersave-on": "Turn Wi-Fi power saving on",
+                  "conversation": "Check the conversation app on the robot",
+                  "conversation-install": "Install our conversation app on the robot",
+                  "conversation-settings": "Save the conversation settings on the robot"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
         # Anything that changes the robot needs a verified backup on this computer first.
         # Wi-Fi power saving is the exception: one network setting, easy to switch
         # back, and turning it off is often what lets a backup finish at all.
-        changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full"}
+        changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
+                   "conversation-install", "conversation-settings"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -561,6 +646,23 @@ def create_app(state: App) -> FastAPI:
                 robot = daemon_swap.Robot(entry.host, user, password,
                                           token=config.robot_token(entry.id))
                 robot.check_is_reachy()
+
+                def http_robot(method: str, path: str) -> Any:
+                    url = f"http://{entry.host}:{entry.api_port}/api/{path}"
+                    tok = config.robot_token(entry.id)
+                    with httpx.Client(timeout=60, trust_env=False) as c:
+                        r = c.request(method, url, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+                    if r.status_code >= 400:
+                        raise daemon_swap.SwapError(f"The robot said HTTP {r.status_code}: {r.text[:200]}")
+                    return r.json() if r.content else None
+
+                def conv_running() -> bool:
+                    try:
+                        cur = http_robot("GET", "apps/current-app-status") or {}
+                    except (daemon_swap.SwapError, httpx.HTTPError):
+                        return False
+                    return ((cur.get("info") or {}).get("name") == CONV
+                            and str(cur.get("state", "")).lower() not in ("stopped", "error", "done"))
 
                 def backup() -> robot_backup.LocalBackup:
                     made = robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
@@ -585,6 +687,33 @@ def create_app(state: App) -> FastAPI:
                             "tokenSet": bool(token), "backup": made}
                 if action == "backup":
                     return {"backup": backup().name}
+                if action == "conversation":
+                    found = robot_conversation.installed(robot)
+                    emit("Conversation app: " + (
+                        "not installed" if not found.get("installed") else
+                        f"{'ours' if found.get('ours') else 'Pollen’s'} {found.get('version')}"
+                        + (f" ({found['release']})" if found.get("release") else "")))
+                    return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
+                if action == "conversation-install":
+                    wheel = robot_conversation.fetch_wheel(config.folder / "downloads" / "conversation", emit)
+                    emit("A fresh backup first …")
+                    backup()
+                    running = conv_running()
+                    if running:
+                        emit("Stopping the conversation app …")
+                        http_robot("POST", "apps/stop-current-app")
+                    found = robot_conversation.install(robot, wheel, emit)
+                    if running:
+                        emit("Starting it again …")
+                        http_robot("POST", f"apps/start-app/{CONV}")
+                    return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
+                if action == "conversation-settings":
+                    saved = robot_conversation.write_settings(robot, b.get("settings") or {})
+                    emit("Saved on the robot.")
+                    if conv_running():
+                        emit("Restarting the conversation app so it uses them …")
+                        http_robot("POST", "apps/restart-current-app")
+                    return {"settings": saved}
                 if action == "wifi":
                     st = robot_wifi.status(robot)
                     emit(robot_wifi.describe(st))
