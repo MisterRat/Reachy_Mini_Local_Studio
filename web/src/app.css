@@ -201,3 +201,5 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; }
 #sounds-list .item span { font-family: ui-monospace, monospace; font-size: 13px; }
 nav button.has-news::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .control > section.robot { overflow-y: auto; }
+.camera-box summary { margin-bottom: 6px; }
+.camera-box video { display: block; }

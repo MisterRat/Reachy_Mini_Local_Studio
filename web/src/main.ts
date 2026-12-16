@@ -374,6 +374,14 @@ window.addEventListener('studio:notice', (e) => addMessage('error', (e as Custom
 window.addEventListener('studio:tab', (e) => {
     if ((e as CustomEvent<string>).detail === 'quick') { void refreshDashboard(); void loadVolume(); }
 });
+// The camera view folds away like the 3D view, and stays the way it was left.
+const cameraBox = $<HTMLDetailsElement>('camera-box');
+cameraBox.open = store.get('camera') !== '0';
+cameraBox.addEventListener('toggle', () => {
+    store.set('camera', cameraBox.open ? '1' : '0');
+    // The video keeps playing while folded; start it again if the browser paused it.
+    if (cameraBox.open) void $<HTMLVideoElement>('video').play().catch(() => {});
+});
 $('open-settings').onclick = () => showTab('settings-home');
 $('settings-back').onclick = () => showTab('control');
 
