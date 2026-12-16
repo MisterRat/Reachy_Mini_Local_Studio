@@ -16,6 +16,8 @@ let busy = false;
 let backedUp = false;
 let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
 let state: ConversationState | null = null;
+let settingsLoaded = false;
+const NAME_FIELDS = ['name', 'followUpSeconds'] as const;
 
 function sshBody(): Record<string, string> {
     const user = document.getElementById('ssh-user') as HTMLInputElement | null;
@@ -80,14 +82,25 @@ function render() {
 
 /** The Quick settings tab has the everyday part of this tab: start, stop, antenna wake. */
 function syncQuick() {
-    const start = $<HTMLButtonElement>('cv-start');
     const wake = $<HTMLInputElement>('cv-wake');
-    $<HTMLButtonElement>('q-cv-start').disabled = start.disabled;
-    $<HTMLButtonElement>('q-cv-stop').disabled = $<HTMLButtonElement>('cv-stop').disabled;
     $<HTMLInputElement>('q-cv-wake').checked = wake.checked;
     $<HTMLInputElement>('q-cv-wake').disabled = wake.disabled;
-    const running = !!state?.reachable && state.running?.name === state.app
-        && !/stopped|error|done/i.test(state.running?.state ?? '');
+    // Name mode is saved with the rest of the settings: only once they're loaded from the robot.
+    const canSave = !$<HTMLButtonElement>('cv-save').disabled && settingsLoaded;
+    for (const id of ['q-cv-nameMode', 'q-cv-name', 'q-cv-followUpSeconds']) $<HTMLInputElement>(id).disabled = !canSave;
+    const running = isTalking();
+
+    // Reachy tab: the talking-head button turns the conversation on and off.
+    const head = $<HTMLButtonElement>('converse');
+    const ready = !!robotId && !busy && !!state?.reachable && installed?.installed !== false;
+    head.disabled = !ready && !running;
+    head.classList.toggle('on', running);
+    head.setAttribute('aria-pressed', String(running));
+    head.title = busy ? 'Working on it…'
+        : running ? 'Reachy is talking on its own: click to stop'
+            : !robotId || !state?.reachable ? 'Reachy talks on its own (robot not reachable)'
+                : installed?.installed === false ? 'Reachy talks on its own: set it up in Settings, Conversation app'
+                    : 'Let Reachy talk on its own (it listens and answers by itself)';
     $('q-cv-note').textContent = !robotId ? 'No robot yet.'
         : busy ? 'Working on it…'
             : !state?.reachable ? 'Reachy is not reachable right now.'
@@ -99,6 +112,14 @@ function syncQuick() {
 function fill(s: ConversationSettings) {
     for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
+    settingsLoaded = true;
+    $<HTMLInputElement>('q-cv-nameMode').checked = !!s.nameMode;
+    for (const f of NAME_FIELDS) $<HTMLInputElement>(`q-cv-${f}`).value = String(s[f] ?? '');
+}
+
+function isTalking(): boolean {
+    return !!state?.reachable && state.running?.name === state.app
+        && !/stopped|error|done/i.test(state.running?.state ?? '');
 }
 
 function collect(): Record<string, unknown> {
@@ -227,13 +248,37 @@ export function initConversation() {
         }
         await control('telemetry', { on });
     };
-    $('q-cv-start').onclick = () => void control('start');
-    $('q-cv-stop').onclick = () => void control('stop');
+    $('converse').onclick = async () => {
+        const stopping = isTalking();
+        await control(stopping ? 'stop' : 'start');
+        const n = $('cv-note');
+        if (n.className === 'error' && n.textContent) {
+            window.dispatchEvent(new CustomEvent('studio:notice', { detail: `Talking on its own: ${n.textContent}` }));
+        }
+    };
+    const saveName = async () => {
+        $<HTMLInputElement>('cv-nameMode').checked = $<HTMLInputElement>('q-cv-nameMode').checked;
+        for (const f of NAME_FIELDS) $<HTMLInputElement>(`cv-${f}`).value = $<HTMLInputElement>(`q-cv-${f}`).value;
+        $('q-cv-note').textContent = 'Saving on the robot…';
+        const job = await task('conversation-settings', { settings: collect() });
+        $('q-cv-note').textContent = job?.state === 'done' ? 'Saved on the robot.' : $('cv-note').textContent || 'Not saved.';
+    };
+    $('q-cv-nameMode').onchange = () => void saveName();
+    for (const f of NAME_FIELDS) $(`q-cv-${f}`).onchange = () => void saveName();
     $<HTMLInputElement>('q-cv-wake').onchange = () => {
         const on = $<HTMLInputElement>('q-cv-wake').checked;
         $<HTMLInputElement>('cv-wake').checked = on;
         void control('wake', { on });
     };
+    void (async () => {
+        const cfg = await api.config().catch(() => null);
+        robotId = cfg?.robot?.id ?? null;
+        await loadState();
+        render();
+    })();
+    setInterval(() => {
+        if (!busy && robotId && !document.hidden && !$('tab-control').classList.contains('hidden')) void loadState().then(render);
+    }, 15000);
     window.addEventListener('studio:tab', (e) => {
         const tab = (e as CustomEvent<string>).detail;
         if (tab === 'conversation') void refreshConversation();
