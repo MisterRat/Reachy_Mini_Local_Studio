@@ -41,7 +41,8 @@ export function fromFullState(s: FullState): PoseState {
 }
 
 function panelOpen(): boolean {
-    return $<HTMLDetailsElement>('live3d').open && !$('tab-control').classList.contains('hidden') && !document.hidden;
+    const box = $<HTMLDetailsElement>('live3d');
+    return box.open && !box.classList.contains('hidden') && !$('tab-control').classList.contains('hidden') && !document.hidden;
 }
 
 function showSound(doa: PoseState['doa']) {
@@ -125,7 +126,9 @@ export function initLive3d(robotConfigured: () => boolean) {
         try { localStorage.setItem('studio.live3d', box.open ? '1' : '0'); } catch { /* ignore */ }
         if (box.open) void ensureView();
     });
-    if (box.open) void ensureView();
+    if (box.open && !box.classList.contains('hidden')) void ensureView();
+    new MutationObserver(() => { if (box.open && !box.classList.contains('hidden')) void ensureView(); })
+        .observe(box, { attributes: true, attributeFilter: ['class'] });
     clearInterval(timer);
     timer = window.setInterval(() => void poll(), POLL_MS);
 }

@@ -167,7 +167,7 @@ function startDashboard() {
     void refreshDashboard();
     void loadVolume();
     dashTimer = window.setInterval(() => {
-        if (!document.hidden && !$('tab-control').classList.contains('hidden')) void refreshDashboard();
+        if (!document.hidden && !$('tab-quick').classList.contains('hidden')) void refreshDashboard();
     }, 5000);
 }
 
@@ -368,6 +368,28 @@ document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
     a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.goto!); };
 });
 $('update-pill').onclick = () => showTab('settings');
+window.addEventListener('studio:tab', (e) => {
+    if ((e as CustomEvent<string>).detail === 'quick') { void refreshDashboard(); void loadVolume(); }
+});
+$('open-settings').onclick = () => showTab('settings-home');
+$('settings-back').onclick = () => showTab('control');
+
+// Look: theme, and whether the 3D view shows on the Reachy tab.
+function applyTheme(theme: string) {
+    if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+}
+const themeSelect = $<HTMLSelectElement>('theme');
+themeSelect.value = store.get('theme') ?? 'auto';
+applyTheme(themeSelect.value);
+themeSelect.onchange = () => { store.set('theme', themeSelect.value); applyTheme(themeSelect.value); };
+const show3d = $<HTMLInputElement>('opt-3d');
+show3d.checked = store.get('show3d') !== '0';
+show($('live3d'), show3d.checked);
+show3d.onchange = () => {
+    store.set('show3d', show3d.checked ? '1' : '0');
+    show($('live3d'), show3d.checked);
+};
 $<HTMLSelectElement>('robot-select').onchange = async (e) => {
     await api.selectRobot((e.target as HTMLSelectElement).value);
     window.dispatchEvent(new Event(ROBOTS_CHANGED));

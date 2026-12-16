@@ -282,7 +282,7 @@ async function stepDone(name: string) {
 async function finish() {
     try { await api.saveSettings({ setup_done: true }); } catch { /* the wizard opens again next time */ }
     closeWizard();
-    showTab('robot');
+    showTab('control');
 }
 
 // ------------------------------------------------------------ helpers
