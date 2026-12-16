@@ -3,6 +3,7 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation } from './conversation.js';
+import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
@@ -93,6 +94,7 @@ async function connect() {
     r.attachVideo(video);
     r.addEventListener('disconnected', () => { if (current()) setStatus('Disconnected', 'err'); });
     r.addEventListener('sessionStopped', () => { if (current()) setStatus('Session ended', 'err'); });
+    r.addEventListener('state', (e) => { if (current()) onRobotState((e as CustomEvent).detail); });
     r.addEventListener('sessionReconnecting', () => { if (current()) setStatus('Reconnecting…', 'busy'); });
     r.addEventListener('streaming', () => {
         if (!current()) return;
@@ -326,6 +328,7 @@ async function start() {
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
     startDashboard();
+    initLive3d(() => !!config?.robot);
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
     // marked done when a backup finishes, even with the wizard closed); the

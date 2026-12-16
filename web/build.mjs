@@ -29,5 +29,7 @@ await build({
 });
 copyFileSync(resolve(here, 'src/app.css'), resolve(out, 'assets/app.css'));
 copyFileSync(resolve(here, 'index.html'), resolve(out, 'index.html'));
+// The robot's 3D model, made from its URDF by tools/robot_model/export.py.
+for (const f of ['robot.glb', 'robot.json']) copyFileSync(resolve(here, 'model', f), resolve(out, 'assets', f));
 writeFileSync(resolve(out, 'assets/.built'), new Date().toISOString());
 console.log(`web UI built into ${out} (SDK from ${sdkDir})`);
