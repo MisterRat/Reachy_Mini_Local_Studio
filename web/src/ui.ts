@@ -47,10 +47,20 @@ export function errText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
+/** Tabs behind the Settings button, for people who like to tweak everything. */
+export const SETTINGS_TABS = ['robots', 'conversation', 'settings'];
+let lastSettingsTab = 'robots';
+
 export function showTab(name: string) {
+    if (name === 'settings-home') name = lastSettingsTab;
+    const inSettings = SETTINGS_TABS.includes(name);
+    if (inSettings) lastSettingsTab = name;
     document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) =>
         t.setAttribute('aria-selected', String(t.dataset.tab === name)));
     document.querySelectorAll<HTMLElement>('.tab').forEach((t) => show(t, t.id === `tab-${name}`));
+    const bar = document.getElementById('settings-bar');
+    if (bar) show(bar, inSettings);
+    document.getElementById('open-settings')?.classList.toggle('active', inSettings);
     window.dispatchEvent(new CustomEvent('studio:tab', { detail: name }));
 }
 

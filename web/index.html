@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reachy Mini Local Studio</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2218%22 r=%2211%22 fill=%22%232563eb%22/%3E%3Ccircle cx=%2212%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Ccircle cx=%2220%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Cpath d=%22M11 7 L9 1 M21 7 L23 1%22 stroke=%22%232563eb%22 stroke-width=%222%22/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2218%22 r=%2211%22 fill=%22%238b6fd6%22/%3E%3Ccircle cx=%2212%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Ccircle cx=%2220%22 cy=%2217%22 r=%222.5%22 fill=%22white%22/%3E%3Cpath d=%22M11 7 L9 1 M21 7 L23 1%22 stroke=%22%238b6fd6%22 stroke-width=%222%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/app.css">
 </head>
 <body>
@@ -19,19 +19,31 @@
 </div>
 
 <header>
-  <h1>Reachy Mini Local Studio</h1>
-  <nav role="tablist">
-    <button role="tab" data-tab="control" aria-selected="true">Robot</button>
-    <button role="tab" data-tab="conversation">Conversation</button>
-    <button role="tab" data-tab="robots">Robots</button>
-    <button role="tab" data-tab="settings">Settings</button>
+  <h1><span class="logo" aria-hidden="true"></span>Reachy Mini Studio</h1>
+  <nav role="tablist" class="main-nav">
+    <button role="tab" data-tab="control" aria-selected="true">Reachy</button>
+    <button role="tab" data-tab="quick">Quick settings</button>
   </nav>
   <div class="spacer"></div>
   <select id="robot-select" title="Robot to control"></select>
   <span id="robot-status" class="pill">Not connected</span>
   <span id="update-pill" class="pill ok hidden" role="button"></span>
   <button id="logout" class="secondary hidden">Sign out</button>
+  <button id="open-settings" class="gear" type="button" title="All settings" aria-label="All settings">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    <span>Settings</span>
+  </button>
 </header>
+
+<!-- All settings: for people who like to tweak. -->
+<div id="settings-bar" class="settings-bar hidden">
+  <button id="settings-back" class="secondary" type="button">← Back to Reachy</button>
+  <nav role="tablist" class="sub-nav">
+    <button role="tab" data-tab="robots">Robots</button>
+    <button role="tab" data-tab="conversation">Conversation app</button>
+    <button role="tab" data-tab="settings">AI &amp; connections</button>
+  </nav>
+</div>
 
 <!-- ============================================================ Robot (dashboard + chat) -->
 <main id="tab-control" class="tab control">
@@ -40,12 +52,13 @@
       <p>No robot yet. Go to <a href="#" data-goto="robots">Robots</a> to find yours on the network.</p>
     </div>
     <video id="video" autoplay playsinline muted></video>
-    <div class="row">
-      <button id="connect" class="secondary">Reconnect</button>
-      <button id="wake" class="secondary">Wake up</button>
+    <div class="row actions">
+      <button id="wake">Wake up</button>
       <button id="sleep" class="secondary">Sleep</button>
-      <button id="center" class="secondary">Center</button>
+      <button id="center" class="secondary">Look ahead</button>
       <button id="stop" class="secondary">Stop</button>
+      <div class="spacer"></div>
+      <button id="connect" class="secondary small">Reconnect</button>
     </div>
     <details id="live3d" class="live3d" open>
       <summary>Live 3D view</summary>
@@ -53,14 +66,8 @@
       <p id="robot3d-msg" class="hint"></p>
       <p id="sound-dir" class="hint">Sound direction: waiting for the robot</p>
     </details>
-    <dl id="dash" class="dash">
-      <dt>Daemon</dt><dd id="dash-state">–</dd>
-      <dt>Version</dt><dd id="dash-version">–</dd>
-      <dt>Address</dt><dd id="dash-host">–</dd>
-    </dl>
-    <label class="volume">Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
     <details>
-      <summary>Manual control</summary>
+      <summary>Move Reachy by hand</summary>
       <label>Head roll <input data-axis="roll" type="range" min="-30" max="30" value="0"></label>
       <label>Head pitch <input data-axis="pitch" type="range" min="-30" max="30" value="0"></label>
       <label>Head yaw <input data-axis="yaw" type="range" min="-60" max="60" value="0"></label>
@@ -77,15 +84,58 @@
       <div class="row">
         <button id="talk" type="button" class="talk" title="Hold to talk (or hold the space bar outside the text box)">Hold to talk</button>
         <button id="send" type="submit">Send</button>
-      </div>
-      <div class="row options">
-        <label><input id="opt-speak" type="checkbox" checked> Speak replies</label>
-        <label><input id="opt-monitor" type="checkbox"> Play voice here too</label>
-        <label><input id="opt-frame" type="checkbox"> Send camera with each message</label>
-        <select id="model" title="Model"></select>
-        <button id="new-chat" type="button" class="secondary">New chat</button>
+        <button id="new-chat" type="button" class="secondary" title="Start a new chat">New chat</button>
       </div>
     </form>
+  </section>
+</main>
+
+<!-- ============================================================ Quick settings -->
+<main id="tab-quick" class="tab page hidden">
+  <section>
+    <h2>Sound</h2>
+    <label class="volume">Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
+    <label class="switch"><input id="opt-speak" type="checkbox" checked><span></span> Reachy speaks its replies</label>
+    <label class="switch"><input id="opt-monitor" type="checkbox"><span></span> Also play Reachy's voice on this computer</label>
+  </section>
+
+  <section>
+    <h2>Chat</h2>
+    <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
+    <label class="stack">AI model <select id="model" title="Model"></select></label>
+  </section>
+
+  <section>
+    <h2>Talking on its own</h2>
+    <p class="hint">Reachy can hold a conversation by itself, even with this computer off.</p>
+    <div class="row">
+      <button id="q-cv-start" type="button">Start talking</button>
+      <button id="q-cv-stop" type="button" class="secondary">Stop</button>
+    </div>
+    <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
+    <p id="q-cv-note" class="hint"></p>
+  </section>
+
+  <section>
+    <h2>Look</h2>
+    <label class="stack">Theme
+      <select id="theme">
+        <option value="auto">Match my computer</option>
+        <option value="light">Light lavender</option>
+        <option value="dark">Dark lavender</option>
+      </select>
+    </label>
+    <label class="switch"><input id="opt-3d" type="checkbox" checked><span></span> Show the live 3D view on the Reachy tab</label>
+  </section>
+
+  <section>
+    <h2>This robot</h2>
+    <dl id="dash" class="dash">
+      <dt>Status</dt><dd id="dash-state">–</dd>
+      <dt>Version</dt><dd id="dash-version">–</dd>
+      <dt>Address</dt><dd id="dash-host">–</dd>
+    </dl>
+    <p class="hint">Everything else (Wi-Fi, backups, robot software, AI servers, remote access) is under <a href="#" data-goto="settings-home">Settings</a>.</p>
   </section>
 </main>
 

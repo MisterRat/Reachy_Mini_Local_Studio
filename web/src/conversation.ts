@@ -75,6 +75,25 @@ function render() {
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
     $('cv-page').setAttribute('aria-disabled', String(!ready || !installed?.installed));
     if (robotId && !backedUp) note(NEED_BACKUP, true);
+    syncQuick();
+}
+
+/** The Quick settings tab has the everyday part of this tab: start, stop, antenna wake. */
+function syncQuick() {
+    const start = $<HTMLButtonElement>('cv-start');
+    const wake = $<HTMLInputElement>('cv-wake');
+    $<HTMLButtonElement>('q-cv-start').disabled = start.disabled;
+    $<HTMLButtonElement>('q-cv-stop').disabled = $<HTMLButtonElement>('cv-stop').disabled;
+    $<HTMLInputElement>('q-cv-wake').checked = wake.checked;
+    $<HTMLInputElement>('q-cv-wake').disabled = wake.disabled;
+    const running = !!state?.reachable && state.running?.name === state.app
+        && !/stopped|error|done/i.test(state.running?.state ?? '');
+    $('q-cv-note').textContent = !robotId ? 'No robot yet.'
+        : busy ? 'Working on it…'
+            : !state?.reachable ? 'Reachy is not reachable right now.'
+                : !installed?.installed ? 'Not set up yet: Settings, Conversation app.'
+                    : !installed.ours ? "Reachy has Pollen's conversation app, which needs Pollen's cloud. Install ours under Settings, Conversation app."
+                        : running ? 'Reachy is talking on its own now.' : 'Ready.';
 }
 
 function fill(s: ConversationSettings) {
@@ -208,7 +227,17 @@ export function initConversation() {
         }
         await control('telemetry', { on });
     };
+    $('q-cv-start').onclick = () => void control('start');
+    $('q-cv-stop').onclick = () => void control('stop');
+    $<HTMLInputElement>('q-cv-wake').onchange = () => {
+        const on = $<HTMLInputElement>('q-cv-wake').checked;
+        $<HTMLInputElement>('cv-wake').checked = on;
+        void control('wake', { on });
+    };
     window.addEventListener('studio:tab', (e) => {
-        if ((e as CustomEvent<string>).detail === 'conversation') void refreshConversation();
+        const tab = (e as CustomEvent<string>).detail;
+        if (tab === 'conversation') void refreshConversation();
+        // Quick settings: a cheap status check; the full check (over SSH) only the first time.
+        if (tab === 'quick') void (installed && robotId ? loadState().then(render) : refreshConversation());
     });
 }
