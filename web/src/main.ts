@@ -285,7 +285,7 @@ async function startTalking() {
     try {
         voice.startListening(robot);
         $('talk').classList.add('recording');
-        $('talk').textContent = 'Listening… release to send';
+        $('talk').setAttribute('aria-label', 'Listening… release to send');
     } catch (e) {
         addMessage('error', String((e as Error).message));
     }
@@ -294,7 +294,7 @@ async function startTalking() {
 async function stopTalking() {
     if (!voice.listening) return;
     $('talk').classList.remove('recording');
-    $('talk').textContent = 'Hold to talk';
+    $('talk').setAttribute('aria-label', 'Hold to talk');
     try {
         const text = await voice.stopListening();
         if (text) await converse(text);
@@ -368,6 +368,7 @@ document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
     a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.goto!); };
 });
 $('update-pill').onclick = () => showTab('settings');
+window.addEventListener('studio:notice', (e) => addMessage('error', (e as CustomEvent<string>).detail));
 window.addEventListener('studio:tab', (e) => {
     if ((e as CustomEvent<string>).detail === 'quick') { void refreshDashboard(); void loadVolume(); }
 });

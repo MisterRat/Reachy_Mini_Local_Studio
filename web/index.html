@@ -82,7 +82,9 @@
     <form id="chat-form">
       <textarea id="chat-input" rows="2" placeholder="Talk to Reachy… (Enter to send)"></textarea>
       <div class="row">
-        <button id="talk" type="button" class="talk" title="Hold to talk (or hold the space bar outside the text box)">Hold to talk</button>
+        <button id="talk" type="button" class="icon-btn talk" title="Hold to talk (or hold the space bar outside the text box)" aria-label="Hold to talk"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
+        <button id="converse" type="button" class="icon-btn converse" aria-pressed="false" title="Let Reachy talk on its own" aria-label="Reachy talks on its own"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M9.5 3C5.9 3 3 5.9 3 9.5c0 1.9.8 3.6 2 4.8V20a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-2h1.5a1.5 1.5 0 0 0 1.5-1.5V14h1.2a.8.8 0 0 0 .7-1.2L15.6 10C15.3 6.1 12.8 3 9.5 3zm.5 5.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M18.5 7.5a5 5 0 0 1 0 6M20.8 5.2a8.2 8.2 0 0 1 0 10.6"/></svg></button>
+        <div class="spacer"></div>
         <button id="send" type="submit">Send</button>
         <button id="new-chat" type="button" class="secondary" title="Start a new chat">New chat</button>
       </div>
@@ -107,12 +109,14 @@
 
   <section>
     <h2>Talking on its own</h2>
-    <p class="hint">Reachy can hold a conversation by itself, even with this computer off.</p>
-    <div class="row">
-      <button id="q-cv-start" type="button">Start talking</button>
-      <button id="q-cv-stop" type="button" class="secondary">Stop</button>
-    </div>
+    <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Turn it on and off with the talking-head button next to the microphone on the Reachy tab.</p>
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
+    <label class="switch"><input id="q-cv-nameMode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
+    <div class="row name-fields">
+      <label class="stack">Its name <input id="q-cv-name" type="text" placeholder="Reachy"></label>
+      <label class="stack">Follow-up time (seconds) <input id="q-cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
+    </div>
+    <p class="hint">After it answers, you can keep the conversation going without saying its name for that long (0: say the name every time). Saving restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
   </section>
 

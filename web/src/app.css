@@ -60,8 +60,7 @@ summary { cursor: pointer; color: var(--muted); }
 .msg.error { color: var(--err); background: transparent; border: 1px solid var(--err); align-self: stretch; max-width: none; }
 .msg.pending { color: var(--muted); font-style: italic; }
 #chat-input { width: 100%; resize: vertical; }
-.talk { flex: 1; }
-.talk.recording { background: var(--err); border-color: var(--err); }
+
 .options { font-size: 13px; color: var(--muted); }
 .options select { max-width: 220px; font-size: 13px; }
 .overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--bg) 85%, transparent); display: grid; place-items: center; z-index: 10; }
@@ -175,3 +174,14 @@ a.button[aria-disabled=true] { opacity: .5; pointer-events: none; }
 #tab-quick .stack select { min-width: 240px; }
 .options { margin-top: -2px; }
 a { color: var(--accent); }
+
+/* Chat buttons: microphone (hold to talk) and talking head (Reachy talks on its own) */
+.icon-btn { width: 46px; height: 46px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.icon-btn:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--accent) 25%, var(--accent-soft)); }
+.icon-btn.talk.recording { background: var(--err); color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+.icon-btn.converse.on { background: var(--accent); color: var(--accent-text); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--err) 25%, transparent); } }
+.name-fields { align-items: flex-start; margin-left: 50px; }
+.name-fields .stack { flex: 1; min-width: 200px; margin: 0 !important; }
+.name-fields input { width: 100%; }
+input:disabled, select:disabled, textarea:disabled { opacity: .55; }
