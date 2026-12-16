@@ -32,7 +32,11 @@ export interface StudioConfig {
         id: string; name: string; host: string; signalingPort: number; token: string | null;
         connection: 'local' | 'relay';
         relay: { url: string | null; token: string | null; robotName: string; mode: string } | null;
+        /** Its robot software / conversation app, last time Studio looked ("" = not checked yet). */
+        softwareRef?: string; conversationRelease?: string;
     } | null;
+    /** What this Studio installs on robots. */
+    versions?: { software: string; conversation: string };
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
     tts: { enabled: boolean; voice: string };
@@ -78,6 +82,16 @@ export const api = {
     tts: (input: string, voice?: string) => request<Blob>('/api/tts', json({ input, voice })),
     robot: <T>(path: string, body?: unknown) =>
         request<T>(`/api/robot/${path}`, body === undefined ? {} : json(body)),
+    /** Any method on the robot's API, through Studio. */
+    robotCall: <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
+        request<T>(`/api/robot/${path}`, body === undefined ? { method } : json(body, method)),
+    robotUpload: <T>(path: string, file: File) => {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        return request<T>(`/api/robot/${path}`, { method: 'POST', body: form });
+    },
+    health: (id: string) => request<RobotHealth>(`/api/robots/${id}/health`),
+    renameRobot: (id: string, name: string) => request<{ name: string }>(`/api/robots/${id}/name`, json({ name }, 'PUT')),
 
     robots: () => request<{ robots: Robot[]; active: string | null }>('/api/robots'),
     addRobot: (r: Partial<Robot> & { host: string; token?: string }) => request<Robot>('/api/robots', json(r)),
@@ -121,6 +135,14 @@ export const api = {
         request<{ job: string }>('/api/remote/cloudflare', json(b)),
     checkUpdate: () => request<UpdateInfo>('/api/app/check-update', json({})),
 };
+
+export interface RobotHealth {
+    reachable: boolean; error: string | null; detail?: string;
+    /** Recent faults per motor (body_rotation, stewart_1..6, right_antenna, left_antenna). */
+    motors: Record<string, string[]>;
+    /** False when the robot's log couldn't be read (older robot software, or through the relay). */
+    log: boolean;
+}
 
 export interface ConversationState {
     app: string; release: string; settingsPage: string; reachable: boolean; detail?: string;

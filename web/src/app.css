@@ -185,3 +185,19 @@ a { color: var(--accent); }
 .name-fields .stack { flex: 1; min-width: 200px; margin: 0 !important; }
 .name-fields input { width: 100%; }
 input:disabled, select:disabled, textarea:disabled { opacity: .55; }
+
+/* Expressions and dances, motor problems, Quick settings extras */
+.moves h4 { margin: 8px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 4px 12px; font-size: 13px; border-radius: 999px; background: var(--accent-soft); color: var(--text); border-color: transparent; }
+.chip:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 25%, var(--accent-soft)); filter: none; }
+.moves .row { margin-top: 10px; }
+.health { margin: 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--err) 14%, transparent); color: var(--err); font-weight: 600; font-size: 14px; }
+.versions { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-size: 14px; }
+.version.update span { color: var(--accent); font-weight: 600; }
+.version.other span, .version.unknown span { color: var(--muted); }
+.name-row { align-items: flex-end; }
+.name-row .stack { flex: 1; max-width: 340px; margin: 0 !important; }
+#sounds-list .item span { font-family: ui-monospace, monospace; font-size: 13px; }
+nav button.has-news::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.control > section.robot { overflow-y: auto; }

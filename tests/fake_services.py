@@ -15,7 +15,7 @@ import math
 import struct
 import wave
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse, Response
 
 llm = FastAPI()
@@ -113,6 +113,28 @@ IDLE: dict = {"supported": True, "settings": {"enabled": False, "breathing": Tru
                                               "time_limit_min": 0}}
 
 
+#: What the fake robot's log stream sends (journalctl short-iso lines); tests change it.
+ROBOT_LOG: list[str] = []
+ROBOT_NAME: dict[str, str] = {"value": "fakebot"}
+SOUNDS: list[str] = ["chime.wav"]
+
+
+@robot_api.websocket("/api/logs/ws/daemon")
+async def robot_log(ws: WebSocket):
+    token = ROBOT_TOKEN["value"]
+    if token and ws.headers.get("authorization") != f"Bearer {token}":
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    for line in ROBOT_LOG:
+        await ws.send_text(line)
+    try:
+        while True:
+            await ws.receive_text()
+    except Exception:  # noqa: BLE001 - the client left
+        pass
+
+
 @robot_api.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
 async def robot_echo(path: str, request: Request):
     token = ROBOT_TOKEN["value"]
@@ -131,7 +153,28 @@ async def robot_echo(path: str, request: Request):
     if path == "idle":
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     if path.startswith("move/recorded-move-datasets/list/"):
-        return ["happy1", "sad1"]
+        return ["dance_groove", "hip_hop"] if "dances" in path else ["happy1", "sad1", "surprised1"]
+    if path.startswith("move/play/recorded-move-dataset/"):
+        return {"uuid": "move-1"}
+    if path == "daemon/robot-name":
+        if request.method == "POST":
+            import json as _json
+            ROBOT_NAME["value"] = _json.loads(await request.body() or b"{}").get("name", "")
+        return {"name": ROBOT_NAME["value"]}
+    if path == "media/sounds" and request.method == "GET":
+        return {"files": SOUNDS}
+    if path == "media/sounds/upload":
+        form = await request.form()
+        name = getattr(form.get("file"), "filename", "") or "upload.wav"
+        SOUNDS.append(name)
+        return {"status": "ok", "path": f"/tmp/reachy_mini_sounds/{name}"}
+    if path.startswith("media/sounds/") and request.method == "DELETE":
+        name = path.rsplit("/", 1)[-1]
+        if name in SOUNDS:
+            SOUNDS.remove(name)
+        return {"status": "ok"}
+    if path == "daemon/restart":
+        return {"job_id": "restart-1"}
     canned = {
         "daemon/status": {"state": "running", "robot_name": "fakebot", "version": "9.9.9"},
         "state/present_head_pose": {"x": 0.01, "y": 0.0, "z": 0.02, "roll": 0.0, "pitch": 0.1, "yaw": 0.0},
@@ -139,6 +182,7 @@ async def robot_echo(path: str, request: Request):
         "state/present_body_yaw": 0.25,
         "move/running": [{"uuid": "u1"}],
         "volume/current": {"volume": 40},
+        "volume/microphone/current": {"volume": 70, "platform": "linux", "device": "fake"},
         "state/doa": {"angle": 1.1, "speech_detected": True},
         "state/full": {
             # Head turned 0.3 rad left and a little tilted, 5 mm above its resting height.

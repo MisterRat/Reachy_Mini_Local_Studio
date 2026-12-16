@@ -139,6 +139,11 @@ class RobotEntry:
     connection: str = "local"
     #: The robot's name on the relay (its daemon's robot name); empty = "reachy_mini".
     relay_name: str = ""
+    #: What its robot software is, last time Studio looked over SSH: the local-first
+    #: release tag (e.g. "v1.16.0-local"), "pollen 1.16.0", or "" (not checked yet).
+    software_ref: str = ""
+    #: Its conversation app, last time Studio looked: our release tag, "pollen", "none" or "".
+    conversation_release: str = ""
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -312,7 +317,7 @@ class Config:
             entry = self.settings.robot(robot_id)
             if entry is None:
                 raise KeyError(robot_id)
-            for k in ("name", "host", "relay_name"):
+            for k in ("name", "host", "relay_name", "software_ref", "conversation_release"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, str(changes[k]).strip())
             if changes.get("connection") in ("local", "relay"):

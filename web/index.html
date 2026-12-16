@@ -60,11 +60,20 @@
       <div class="spacer"></div>
       <button id="connect" class="secondary small">Reconnect</button>
     </div>
+    <p id="health" class="health hidden" role="status"></p>
     <details id="live3d" class="live3d" open>
       <summary>Live 3D view</summary>
       <div id="robot3d" class="robot3d" title="Drag to turn, scroll to zoom, double-click to reset"></div>
       <p id="robot3d-msg" class="hint"></p>
       <p id="sound-dir" class="hint">Sound direction: waiting for the robot</p>
+    </details>
+    <details id="moves" class="moves" open>
+      <summary>Expressions and dances</summary>
+      <h4>Expressions</h4>
+      <div id="moves-emotions" class="chips"></div>
+      <h4>Dances</h4>
+      <div id="moves-dances" class="chips"></div>
+      <div class="row"><button id="moves-stop" type="button" class="secondary small">Stop</button><span id="moves-note" class="hint"></span></div>
     </details>
     <details>
       <summary>Move Reachy by hand</summary>
@@ -99,12 +108,34 @@
     <label class="volume">Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
     <label class="switch"><input id="opt-speak" type="checkbox" checked><span></span> Reachy speaks its replies</label>
     <label class="switch"><input id="opt-monitor" type="checkbox"><span></span> Also play Reachy's voice on this computer</label>
+    <label class="volume">Microphone <input id="mic" type="range" min="0" max="100" value="50"><span id="mic-value"></span></label>
+    <div class="row"><button id="test-sound" type="button" class="secondary">Play a test sound</button></div>
+  </section>
+
+  <section>
+    <h2>How Reachy moves</h2>
+    <label class="switch"><input id="opt-tracking" type="checkbox"><span></span> Follow faces with its head</label>
+    <label class="switch"><input id="opt-wobble" type="checkbox"><span></span> Move its head while it talks or plays sounds</label>
+    <p id="moves-switch-note" class="hint"></p>
+  </section>
+
+  <section>
+    <h2>Sounds</h2>
+    <p class="hint">Your own sound files on the robot (WAV, MP3, OGG…), to play here or from apps. The robot keeps them until it restarts.</p>
+    <div id="sounds-list" class="list"></div>
+    <div class="row">
+      <button id="sound-add" type="button" class="secondary">Add a sound…</button>
+      <button id="sound-stop" type="button" class="secondary">Stop playing</button>
+      <input id="sound-file" type="file" accept="audio/*" class="hidden">
+    </div>
+    <p id="sounds-note" class="hint"></p>
   </section>
 
   <section>
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
-    <label class="stack">AI model <select id="model" title="Model"></select></label>
+    <label class="stack">AI model for the chat on the Reachy tab <select id="model" title="Model"></select></label>
+    <p class="hint">When Reachy talks on its own (the talking-head button), it uses the model set up on your voice server instead.</p>
   </section>
 
   <section>
@@ -134,11 +165,18 @@
 
   <section>
     <h2>This robot</h2>
+    <div class="row name-row">
+      <label class="stack">Name <input id="robot-name" type="text" maxlength="64"></label>
+      <button id="robot-rename" type="button" class="secondary">Rename</button>
+    </div>
+    <div id="versions" class="versions"></div>
     <dl id="dash" class="dash">
       <dt>Status</dt><dd id="dash-state">–</dd>
       <dt>Version</dt><dd id="dash-version">–</dd>
       <dt>Address</dt><dd id="dash-host">–</dd>
     </dl>
+    <div class="row"><button id="robot-restart" type="button" class="secondary">Restart the robot software</button></div>
+    <p id="robot-name-note" class="hint"></p>
     <p class="hint">Everything else (Wi-Fi, backups, robot software, AI servers, remote access) is under <a href="#" data-goto="settings-home">Settings</a>.</p>
   </section>
 </main>

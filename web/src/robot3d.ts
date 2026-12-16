@@ -73,6 +73,7 @@ export class RobotView {
     private raf = 0;
     private orbit = { yaw: -0.6, pitch: 0.35, dist: 0.85 };
     private observer: ResizeObserver;
+    private faults = new Set<string>();
 
     constructor(private host: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -150,6 +151,7 @@ export class RobotView {
             const end = new THREE.Vector3(...h0.head_point).applyMatrix4(mat(frames.xl330_rest));
             this.rodLength = tip.distanceTo(end);
         }
+        this.setFaults([...this.faults]);
         this.dirty = true;
         this.start();
     }
@@ -301,6 +303,22 @@ export class RobotView {
             this.dirty = true;
         }, { passive: false });
         el.addEventListener('dblclick', () => { this.orbit = { yaw: -0.6, pitch: 0.35, dist: 0.85 }; this.dirty = true; });
+    }
+
+    /** Show these model groups (e.g. "horn_3", "antenna_left") in red: their motor reports a fault. */
+    setFaults(groups: string[]) {
+        this.faults = new Set(groups);
+        for (const [name, g] of Object.entries(this.groups)) {
+            const bad = this.faults.has(name);
+            g.traverse((o) => {
+                const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+                if (m && 'emissive' in m) {
+                    m.emissive.set(bad ? 0xff2a4a : 0x000000);
+                    m.emissiveIntensity = bad ? 0.75 : 0;
+                }
+            });
+        }
+        this.dirty = true;
     }
 
     dispose() {

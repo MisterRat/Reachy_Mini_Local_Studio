@@ -79,3 +79,9 @@ def local(state) -> TestClient:
 def remote(state) -> TestClient:
     """A phone on the LAN."""
     return TestClient(create_app(state), client=("192.168.1.77", 50000))
+
+
+@pytest.fixture
+def robot_id(config) -> str:
+    """The fake robot's id in Studio."""
+    return config.settings.robots[0].id

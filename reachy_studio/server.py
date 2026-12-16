@@ -30,6 +30,7 @@ from reachy_studio import (
     discovery,
     robot_backup,
     robot_conversation,
+    robot_health,
     robot_wifi,
     updates,
 )
@@ -147,7 +148,8 @@ def create_app(state: App) -> FastAPI:
         if entry:
             robot = {"id": entry.id, "name": entry.name, "host": entry.host,
                      "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id),
-                     "connection": entry.connection, "relay": None}
+                     "connection": entry.connection, "relay": None,
+                     "softwareRef": entry.software_ref, "conversationRelease": entry.conversation_release}
             if entry.connection == "relay":
                 # The browser SDK's relay mode: same protocol for Hugging Face and your Worker.
                 robot["relay"] = {"url": config.relay_base(), "token": config.relay_token(),
@@ -160,6 +162,8 @@ def create_app(state: App) -> FastAPI:
             "stt": {"enabled": st.stt().enabled},
             "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice},
             "systemPrompt": s().system_prompt,
+            # The versions this Studio installs on robots (for the "update ready" notice).
+            "versions": {"software": daemon_swap.FORK_REF, "conversation": robot_conversation.CONVERSATION_REF},
         }
 
     # ------------------------------------------------------------ LLM relay
@@ -363,6 +367,54 @@ def create_app(state: App) -> FastAPI:
     async def robots_status(robot_id: str) -> dict[str, Any]:
         get_entry(robot_id)
         return await state.robots.status(robot_id)
+
+    @app.get("/api/robots/{robot_id}/health", dependencies=auth)
+    async def robot_health_check(robot_id: str) -> dict[str, Any]:
+        """The robot software's error and recent motor faults (from its log)."""
+        entry = get_entry(robot_id)
+        out: dict[str, Any] = {"reachable": False, "error": None, "motors": {}, "log": False}
+        try:
+            r = await state.robots.request("GET", "daemon/status", robot_id=robot_id, timeout=5)
+        except RobotUnavailable as e:
+            out["detail"] = str(e)
+            return out
+        out["reachable"] = r.status_code == 200
+        if r.status_code == 200:
+            out["error"] = robot_health.software_error(r.json())
+        if entry.connection == "local":
+            url = f"ws://{entry.host}:{entry.api_port}/api/logs/ws/daemon"
+            try:
+                lines = await robot_health.read_log(url, state.robots.headers(entry))
+                out["motors"], out["log"] = robot_health.motor_faults(lines), True
+            except Exception as e:  # noqa: BLE001 - an older robot, no log stream: just no motor details
+                log.debug("robot log stream: %s", e)
+        return out
+
+    @app.put("/api/robots/{robot_id}/name", dependencies=auth)
+    async def robot_rename(robot_id: str, request: Request) -> dict[str, Any]:
+        """Rename the robot (its own name, which other apps see too) and Studio's entry for it."""
+        entry = get_entry(robot_id)
+        name = str((await request.json()).get("name") or "").strip()
+        if not name or len(name) > 64:
+            raise HTTPException(status_code=400, detail="A name of 1 to 64 characters, please.")
+        try:
+            old = await state.robots.request("GET", "daemon/robot-name", robot_id=robot_id, timeout=5)
+            r = await state.robots.request("POST", "daemon/robot-name", robot_id=robot_id, json={"name": name},
+                                           timeout=10)
+        except RobotUnavailable as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        if r.status_code == 404:
+            raise HTTPException(status_code=409, detail="This robot's software can't be renamed (it's too old).")
+        if r.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"The robot said {r.status_code}: {r.text[:200]}")
+        stored = r.json().get("name") or name
+        changes: dict[str, Any] = {"name": stored}
+        # The relay finds the robot by its own name: keep Studio's copy in step.
+        previous = old.json().get("name") if old.status_code == 200 else None
+        if entry.relay_name and entry.relay_name == previous:
+            changes["relay_name"] = stored
+        config.update_robot(robot_id, **changes)
+        return {"name": stored}
 
     @app.get("/api/robots/{robot_id}/token", dependencies=auth)
     async def robots_token(robot_id: str) -> dict[str, Any]:
@@ -677,6 +729,11 @@ def create_app(state: App) -> FastAPI:
             except daemon_swap.SwapError as e:
                 raise HTTPException(status_code=404, detail=str(e)) from e
 
+        def remember_software(now: Any) -> None:
+            """Note the robot's software version, for the "update ready" notice."""
+            ref = (now.git_ref or "") if now.is_fork else f"pollen {now.version}" if now.source == "pypi" else ""
+            config.update_robot(entry.id, software_ref=ref)
+
         def run(emit) -> Any:  # type: ignore[no-untyped-def]
             daemon_swap.LOG_HOOK = emit
             robot = None
@@ -722,6 +779,7 @@ def create_app(state: App) -> FastAPI:
                     if token:
                         config.set_robot_token(entry.id, token)
                     emit(f"Installed: {now.describe()}")
+                    remember_software(now)
                     made = None
                     if b.get("autoBackup", True) and not robot_backup.has_verified(backups_root(), entry.id):
                         emit("There is no backup of this robot on this computer yet: making one now.")
@@ -736,6 +794,9 @@ def create_app(state: App) -> FastAPI:
                         "not installed" if not found.get("installed") else
                         f"{'ours' if found.get('ours') else 'Pollen’s'} {found.get('version')}"
                         + (f" ({found['release']})" if found.get("release") else "")))
+                    config.update_robot(entry.id, conversation_release=(
+                        "none" if not found.get("installed") else
+                        str(found.get("release") or "") if found.get("ours") else "pollen"))
                     return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
                 if action == "conversation-install":
                     wheel = robot_conversation.fetch_wheel(config.folder / "downloads" / "conversation", emit)
@@ -746,6 +807,8 @@ def create_app(state: App) -> FastAPI:
                         emit("Stopping the conversation app …")
                         http_robot("POST", "apps/stop-current-app")
                     found = robot_conversation.install(robot, wheel, emit)
+                    config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
+                                        or robot_conversation.CONVERSATION_REF)
                     if running:
                         emit("Starting it again …")
                         http_robot("POST", f"apps/start-app/{CONV}")
@@ -853,6 +916,7 @@ def create_app(state: App) -> FastAPI:
                     result = daemon_swap.change(robot, "restore", backup_to_restore=match)
                 # Keep the app's copy of the token in step with the robot.
                 config.set_robot_token(entry.id, result.token)
+                remember_software(result.installed)
                 return {"installed": result.installed.describe(), "token": result.token,
                         "new": result.new_token}
             finally:
