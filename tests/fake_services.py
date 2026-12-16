@@ -139,6 +139,14 @@ async def robot_echo(path: str, request: Request):
         "state/present_body_yaw": 0.25,
         "move/running": [{"uuid": "u1"}],
         "volume/current": {"volume": 40},
+        "state/doa": {"angle": 1.1, "speech_detected": True},
+        "state/full": {
+            # Head turned 0.3 rad left and a little tilted, 5 mm above its resting height.
+            "head_pose": {"m": [0.9506, -0.3022, -0.0715, 0.0, 0.294, 0.9499, -0.1058, 0.0,
+                                0.0998, 0.0795, 0.9918, 0.005, 0.0, 0.0, 0.0, 1.0]},
+            "body_yaw": 0.25, "antennas_position": [0.5, -0.5],
+            "doa": {"angle": 1.1, "speech_detected": True},
+        },
     }
     if path in canned and request.method == "GET":
         return canned[path]

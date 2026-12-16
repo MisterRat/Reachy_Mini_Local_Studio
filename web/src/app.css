@@ -124,3 +124,10 @@ a.button { display: inline-block; font: inherit; padding: 6px 14px; border-radiu
 a.button[aria-disabled=true] { opacity: .5; pointer-events: none; }
 #tab-conversation section { margin-bottom: 12px; }
 #tab-conversation .checks li.ok strong { color: var(--ok); }
+
+/* Live 3D view (Robot tab) */
+.live3d .robot3d { position: relative; width: 100%; height: 300px; border-radius: 8px; background: radial-gradient(circle at 50% 40%, rgba(128,144,160,.14), transparent 70%); }
+.live3d .robot3d canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.live3d p { margin: 4px 0 0; }
+.live3d #robot3d-msg:empty { display: none; }
+.sound-on { color: #16a34a; font-weight: 600; }
