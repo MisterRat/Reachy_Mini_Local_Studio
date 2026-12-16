@@ -3,6 +3,7 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation } from './conversation.js';
+import { initExtras } from './extras.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
@@ -329,6 +330,7 @@ async function start() {
     void connect();
     startDashboard();
     initLive3d(() => !!config?.robot);
+    initExtras();
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
     // marked done when a backup finishes, even with the wizard closed); the
@@ -371,6 +373,14 @@ $('update-pill').onclick = () => showTab('settings');
 window.addEventListener('studio:notice', (e) => addMessage('error', (e as CustomEvent<string>).detail));
 window.addEventListener('studio:tab', (e) => {
     if ((e as CustomEvent<string>).detail === 'quick') { void refreshDashboard(); void loadVolume(); }
+});
+// The camera view folds away like the 3D view, and stays the way it was left.
+const cameraBox = $<HTMLDetailsElement>('camera-box');
+cameraBox.open = store.get('camera') !== '0';
+cameraBox.addEventListener('toggle', () => {
+    store.set('camera', cameraBox.open ? '1' : '0');
+    // The video keeps playing while folded; start it again if the browser paused it.
+    if (cameraBox.open) void $<HTMLVideoElement>('video').play().catch(() => {});
 });
 $('open-settings').onclick = () => showTab('settings-home');
 $('settings-back').onclick = () => showTab('control');

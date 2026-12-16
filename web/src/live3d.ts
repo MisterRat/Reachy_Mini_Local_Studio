@@ -70,6 +70,7 @@ async function ensureView() {
             const v = new RobotView(host);
             await v.load('assets');
             view = v;
+            v.setFaults(faults);
             $('robot3d-msg').textContent = '';
         } catch (e) {
             $('robot3d-msg').textContent = `3D view unavailable: ${(e as Error).message}`;
@@ -105,6 +106,14 @@ async function poll() {
     } catch { /* robot offline: keep the last pose */ } finally {
         polling = false;
     }
+}
+
+let faults: string[] = [];
+
+/** Model groups to show in red because their motor reports a fault. */
+export function showFaults(groups: string[]) {
+    faults = groups;
+    view?.setFaults(groups);
 }
 
 /** Called for every state the robot streams over the live connection. */

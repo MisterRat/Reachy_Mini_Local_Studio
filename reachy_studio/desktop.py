@@ -212,11 +212,11 @@ class Studio:
             return
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.ellipse((8, 14, 56, 62), fill=(37, 99, 235, 255))
+        d.ellipse((8, 14, 56, 62), fill=(139, 111, 214, 255))
         d.ellipse((20, 30, 30, 40), fill="white")
         d.ellipse((34, 30, 44, 40), fill="white")
-        d.line((22, 16, 16, 2), fill=(37, 99, 235, 255), width=4)
-        d.line((42, 16, 48, 2), fill=(37, 99, 235, 255), width=4)
+        d.line((22, 16, 16, 2), fill=(139, 111, 214, 255), width=4)
+        d.line((42, 16, 48, 2), fill=(139, 111, 214, 255), width=4)
 
         def mcp_label(_item: Any) -> str:
             st = self.state.mcp_state
