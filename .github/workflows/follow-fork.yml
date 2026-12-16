@@ -1,10 +1,11 @@
-# Follow the fork: when the local-first fork publishes a release
-# (vX.Y.Z-local, Pollen's release + the fork's changes), open a pull request
-# that switches Studio to it (reachy_studio/fork_version.py).
+# Follow the forks: when one of our forks publishes a release (vX.Y.Z-local[.N],
+# Pollen's release + our changes), open a pull request that switches Studio to it:
+#   - the robot software (reachy_mini)          -> reachy_studio/fork_version.py
+#   - the conversation app (conversation app)   -> reachy_studio/conversation_version.py
 #
-# The pull request runs the normal build: web UI against that version's SDK,
-# tests, and the built app's self-test on Windows, macOS and Linux. All green:
-# click Merge. The next Studio release then installs that version on robots.
+# The pull request runs the normal build: web UI, tests, and the built app's
+# self-test on Windows and Linux. All green: click Merge. The next Studio release
+# then installs that version on robots.
 #
 # Starts when the fork announces a release, every day anyway, or now with
 # Actions -> "Follow the fork" -> Run workflow.
@@ -16,7 +17,7 @@ name: Follow the fork
 
 on:
   repository_dispatch:
-    types: [fork-release]
+    types: [fork-release, conversation-release]
   schedule:
     - cron: "53 16 * * *"  # every day 16:53 UTC, after the fork's release job
   workflow_dispatch:
@@ -27,15 +28,34 @@ permissions:
 concurrency:
   group: follow-fork
 
-env:
-  FORK_URL: https://github.com/MisterRat/reachy_mini.git
-  BRANCH: follow/fork
-  VERSION_FILE: reachy_studio/fork_version.py
-
 jobs:
   follow:
+    name: ${{ matrix.what }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: robot software
+            repo: MisterRat/reachy_mini
+            branch: follow/fork
+            file: reachy_studio/fork_version.py
+            var: FORK_REF
+            asset: ""
+          - what: conversation app
+            repo: MisterRat/reachy_mini_conversation_app
+            branch: follow/conversation
+            file: reachy_studio/conversation_version.py
+            var: CONVERSATION_REF
+            asset: ".whl"
+    env:
+      FORK_URL: https://github.com/${{ matrix.repo }}.git
+      REPO: ${{ matrix.repo }}
+      BRANCH: ${{ matrix.branch }}
+      VERSION_FILE: ${{ matrix.file }}
+      VAR: ${{ matrix.var }}
+      WHAT: ${{ matrix.what }}
     steps:
       - name: Check the one-time setup
         env:
@@ -58,7 +78,7 @@ jobs:
       - name: Newest fork release
         id: newest
         run: |
-          current=$(python3 -c "import runpy; print(runpy.run_path('$VERSION_FILE')['FORK_REF'])")
+          current=$(python3 -c "import runpy; print(runpy.run_path('$VERSION_FILE')['$VAR'])")
           newest=$(git ls-remote --tags --refs "$FORK_URL" 'v*-local*' | python3 -c '
           import re, sys
           best = None
@@ -74,15 +94,33 @@ jobs:
           echo "current=$current" >> "$GITHUB_OUTPUT"
           echo "newest=$newest" >> "$GITHUB_OUTPUT"
           if [ -z "$newest" ]; then
-            echo "The fork has no release yet; Studio stays on **$current**." >> "$GITHUB_STEP_SUMMARY"
+            echo "$WHAT: no release yet; Studio stays on **$current**." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$newest" = "$current" ]; then
-            echo "Studio already uses the newest fork release, **$current**." >> "$GITHUB_STEP_SUMMARY"
+            echo "$WHAT: Studio already uses the newest release, **$current**." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "New fork release **$newest** (Studio uses **$current**)." >> "$GITHUB_STEP_SUMMARY"
+            echo "$WHAT: new release **$newest** (Studio uses **$current**)." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Wait for the release's files
+        id: ready
+        if: matrix.asset != '' && steps.newest.outputs.newest != '' && steps.newest.outputs.newest != steps.newest.outputs.current
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          NEWEST: ${{ steps.newest.outputs.newest }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          # Studio installs the release's wheel: don't switch before it is attached.
+          for i in $(seq 1 20); do
+            if gh api "repos/$REPO/releases/tags/$NEWEST" --jq '.assets[].name' 2>/dev/null | grep -q -- "$ASSET\$"; then
+              echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            sleep 30
+          done
+          echo "$WHAT: **$NEWEST** has no $ASSET file yet; trying again tomorrow." >> "$GITHUB_STEP_SUMMARY"
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+
       - name: Open the pull request
-        if: steps.newest.outputs.newest != '' && steps.newest.outputs.newest != steps.newest.outputs.current
+        if: steps.newest.outputs.newest != '' && steps.newest.outputs.newest != steps.newest.outputs.current && steps.ready.outputs.ok != 'false'
         env:
           GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
           NEWEST: ${{ steps.newest.outputs.newest }}
@@ -91,24 +129,28 @@ jobs:
           git config user.name "follow-fork"
           git config user.email "follow-fork@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          sed -i -E "s/^FORK_REF = \".*\"$/FORK_REF = \"$NEWEST\"/" "$VERSION_FILE"
-          grep -q "^FORK_REF = \"$NEWEST\"$" "$VERSION_FILE" || { echo "Couldn't update $VERSION_FILE"; exit 1; }
-          git commit -q -am "Use the fork's release $NEWEST"
+          sed -i -E "s/^$VAR = \".*\"$/$VAR = \"$NEWEST\"/" "$VERSION_FILE"
+          grep -q "^$VAR = \"$NEWEST\"$" "$VERSION_FILE" || { echo "Couldn't update $VERSION_FILE"; exit 1; }
+          git commit -q -am "Use the $WHAT release $NEWEST"
           git push --force --quiet origin "$BRANCH"
           {
-            echo "The fork published **$NEWEST** (Pollen's release + the fork's changes, every fork check passed):"
-            echo "https://github.com/MisterRat/reachy_mini/releases/tag/$NEWEST"
+            echo "Our $WHAT fork published **$NEWEST** (Pollen's release + our changes, every check passed):"
+            echo "https://github.com/$REPO/releases/tag/$NEWEST"
             echo
-            echo "This switches Studio from \`$CURRENT\` to \`$NEWEST\`:"
-            echo "- *Install the local-first daemon* puts $NEWEST on the robot,"
-            echo "- the web UI is built against $NEWEST's JavaScript SDK."
+            echo "This switches Studio from \`$CURRENT\` to \`$NEWEST\`."
+            if [ "$VAR" = FORK_REF ]; then
+              echo "- *Install the local-first daemon* puts $NEWEST on the robot,"
+              echo "- the web UI is built against $NEWEST's JavaScript SDK."
+            else
+              echo "- *Install our conversation app* (and *Update*) puts $NEWEST on the robot."
+            fi
             echo
-            echo "**What to do:** wait for the build (Windows, macOS, Linux, with the app's self-test)."
+            echo "**What to do:** wait for the build (Windows and Linux, with the app's self-test)."
             echo "All green: click *Merge pull request*. Robots get it with the next Studio release."
           } > pr.md
           number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
           if [ -n "$number" ]; then
-            gh pr edit "$number" --title "Use the fork's release $NEWEST" --body-file pr.md
+            gh pr edit "$number" --title "Use the $WHAT release $NEWEST" --body-file pr.md
           else
-            gh pr create --base main --head "$BRANCH" --title "Use the fork's release $NEWEST" --body-file pr.md
+            gh pr create --base main --head "$BRANCH" --title "Use the $WHAT release $NEWEST" --body-file pr.md
           fi
