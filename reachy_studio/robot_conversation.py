@@ -274,3 +274,59 @@ def install(robot: Any, wheel: Path, emit: Callable[[str], None]) -> dict[str, A
                                     "app. Your backup can put things back (Backups, Restore).")
     emit(f"Installed our conversation app {now['version']} ({wheel.parent.name}).")
     return now
+
+
+# Finds Pollen's own copy of the app in the robot's factory copies (/restore), for
+# going back without the internet. Prints JSON {"site": ..., "version": ...} or {}.
+_FACTORY = r"""
+import glob, json, os
+best = {}
+for info in sorted(glob.glob("/restore/**/reachy_mini_conversation_app-*.dist-info", recursive=True)):
+    site = os.path.dirname(info)
+    if os.path.isdir(os.path.join(site, "reachy_mini_conversation_app")) and not os.path.exists(
+            os.path.join(site, "reachy_mini_conversation_app", "local_first.py")):
+        version = os.path.basename(info)[len("reachy_mini_conversation_app-"):-len(".dist-info")]
+        best = {"site": site, "info": info, "version": version}
+print(json.dumps(best))
+"""
+
+
+def install_pollen(robot: Any, emit: Callable[[str], None]) -> dict[str, Any]:
+    """Put Pollen's own conversation app back in the robot's apps environment.
+
+    From the robot's factory copy when it has one (no internet needed), otherwise
+    Pollen's package for the same version (needs internet). Your settings,
+    personalities and memories stay; only the app's code changes.
+    """
+    before = installed(robot)
+    if before.get("installed") and not before.get("ours"):
+        emit(f"The robot already has Pollen's conversation app {before.get('version')}.")
+        return before
+    pip = f"{APPS_VENV}/bin/python -m pip"
+    _, out = robot.run(f"{APPS_VENV}/bin/python -c {shlex.quote(_FACTORY)}", check=False)
+    try:
+        factory = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        factory = {}
+    site_code = "import sysconfig; print(sysconfig.get_paths()['purelib'])"
+    _, site = robot.run(f"{APPS_VENV}/bin/python -c {shlex.quote(site_code)}")
+    site = site.strip().splitlines()[-1]
+    if factory.get("site"):
+        emit(f"Using the robot's factory copy of Pollen's conversation app {factory['version']} …")
+        robot.run(f"{pip} uninstall --disable-pip-version-check -y {APP}", check=False, timeout=300)
+        src_pkg = f"{factory['site']}/reachy_mini_conversation_app"
+        robot.run(f"cp -a {shlex.quote(src_pkg)} {shlex.quote(factory['info'])} {shlex.quote(site)}/",
+                  timeout=300)
+    else:
+        version = str(before.get("version") or "").split("+")[0]
+        spec = f"{APP}=={version}" if version else APP
+        emit(f"No factory copy on the robot; installing Pollen's package {spec} (needs internet) …")
+        robot.run(f"{pip} install --disable-pip-version-check --force-reinstall --no-deps {shlex.quote(spec)}",
+                  timeout=900)
+    robot.run(f"rm -f {shlex.quote(robot.home() + '/' + MARKER)}", check=False)
+    now = installed(robot)
+    if not now.get("installed") or now.get("ours"):
+        raise daemon_swap.SwapError("Pollen's conversation app didn't come back. Your backup can put things "
+                                    "back (Backups, Restore).")
+    emit(f"Pollen's conversation app {now['version']} is back.")
+    return now

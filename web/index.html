@@ -137,6 +137,7 @@
   <section>
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
+    <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
     <label class="stack">AI model for the chat on the Reachy tab <select id="model" title="Model"></select></label>
     <p class="hint">When Reachy talks on its own (the talking-head button), it uses the model set up on your voice server instead.</p>
   </section>
@@ -152,6 +153,23 @@
     </div>
     <p class="hint">After it answers, you can keep the conversation going without saying its name for that long (0: say the name every time). Saving restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
+    <p id="q-live-off" class="hint">Personality, voice, language, memory and camera can be changed here while Reachy talks on its own.</p>
+    <div id="q-live" class="hidden">
+      <label class="stack">Personality <select id="q-personality"></select></label>
+      <label class="stack">Voice
+        <span class="row voice-row">
+          <input id="q-voice" type="text" list="cv-voices" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)">
+          <button id="q-voice-try" type="button" class="secondary small">Try</button>
+          <button id="q-voice-keep" type="button" class="secondary small">Keep</button>
+        </span>
+      </label>
+      <p class="hint">Pick one or type any voice your voice server knows, mixes included. <em>Try</em> uses it until the next restart, <em>Keep</em> saves it for this personality.</p>
+      <label class="stack">Language <select id="q-language"></select></label>
+      <label class="switch"><input id="q-memory" type="checkbox"><span></span> Remember things about you between conversations</label>
+      <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
+      <p id="q-live-note" class="hint"></p>
+    </div>
+    <datalist id="cv-voices"></datalist>
   </section>
 
   <section>
@@ -357,8 +375,64 @@
     </div>
     <div class="row">
       <button id="cv-save">Save on the robot</button>
-      <a id="cv-page" class="secondary button" target="_blank" rel="noopener">More settings: personalities, voices, memory…</a>
+      <a id="cv-page" class="secondary button" target="_blank" rel="noopener">Open the app's own page</a>
     </div>
+  </section>
+
+  <section>
+    <h2>Personalities</h2>
+    <p id="cv-live-off" class="hint">Start Reachy talking on its own (the talking-head button, or Start talking above) to see and change its personalities, memory and behaviour here.</p>
+    <div id="cv-live" class="hidden">
+      <div class="row">
+        <label class="stack grow">Personality <select id="cv-personality"></select></label>
+      </div>
+      <div class="grid2">
+        <label class="stack">Name <input id="cv-p-name" type="text" readonly></label>
+        <label class="stack">Voice (empty: the default)
+          <input id="cv-p-voice" type="text" list="cv-voices" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)"></label>
+      </div>
+      <label class="stack">Greeting (what it says first) <input id="cv-p-greeting" type="text"></label>
+      <label class="stack">Instructions <textarea id="cv-p-instructions" rows="8"></textarea></label>
+      <h3>What it may use</h3>
+      <div id="cv-p-tools" class="tools"></div>
+      <div class="row">
+        <button id="cv-p-use" type="button">Use now</button>
+        <button id="cv-p-start" type="button" class="secondary">Start with this one</button>
+        <button id="cv-p-save" type="button" class="secondary">Save changes</button>
+        <button id="cv-p-delete" type="button" class="secondary danger">Delete</button>
+      </div>
+      <div class="row">
+        <input id="cv-p-newname" type="text" placeholder="name for a new personality" maxlength="40">
+        <button id="cv-p-copy" type="button" class="secondary">Save as a new personality</button>
+      </div>
+      <p class="hint">Changing one of Pollen's personalities saves your own copy of it; Pollen's original stays.</p>
+      <p id="cv-p-note" class="hint"></p>
+
+      <h3>Language and behaviour</h3>
+      <div class="grid2">
+        <label class="stack">Language <select id="cv-language"></select></label>
+        <label class="stack">Gestures while talking <select id="cv-gestures-level">
+          <option value="when_necessary">Only when needed</option>
+          <option value="when_sure">When it is sure</option>
+          <option value="when_unsure">Also when unsure</option>
+          <option value="every_sentence">Every sentence</option>
+        </select></label>
+      </div>
+      <label class="switch"><input id="cv-gestures" type="checkbox"><span></span> Move its head and antennas with what it says</label>
+      <label class="switch"><input id="cv-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
+
+      <h3>Memory</h3>
+      <label class="switch"><input id="cv-memory" type="checkbox"><span></span> Remember things about you between conversations</label>
+      <div id="cv-memory-list" class="list"></div>
+      <div class="row"><button id="cv-memory-clear" type="button" class="secondary danger">Forget everything</button></div>
+      <p id="cv-memory-note" class="hint"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>If something goes wrong</h2>
+    <p class="hint">Puts Pollen's own conversation app back on the robot (from the robot's factory copy, so no internet is needed; Pollen's package otherwise). A fresh backup is made first, and your personalities, memories and settings stay. Pollen's app uses Pollen's cloud voice service unless the voice server above is set.</p>
+    <div class="row"><button id="cv-pollen" type="button" class="secondary">Go back to Pollen's conversation app</button></div>
   </section>
 
   <section>

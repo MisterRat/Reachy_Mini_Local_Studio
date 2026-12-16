@@ -2,8 +2,10 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
-import { initConversation } from './conversation.js';
+import { initConversation, isTalking } from './conversation.js';
 import { initExtras } from './extras.js';
+import { initConversationLive, sayToReachy } from './convlive.js';
+import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
@@ -61,6 +63,7 @@ function disconnect() {
     connectGeneration++;
     robot?.disconnect();
     robot = null;
+    setLink(null);
 }
 
 async function connect() {
@@ -93,13 +96,14 @@ async function connect() {
     // Events from a connection that was replaced since must not touch the UI.
     const current = () => generation === connectGeneration;
     r.attachVideo(video);
-    r.addEventListener('disconnected', () => { if (current()) setStatus('Disconnected', 'err'); });
+    r.addEventListener('disconnected', () => { if (current()) { setStatus('Disconnected', 'err'); setLink(null); } });
     r.addEventListener('sessionStopped', () => { if (current()) setStatus('Session ended', 'err'); });
     r.addEventListener('state', (e) => { if (current()) onRobotState((e as CustomEvent).detail); });
     r.addEventListener('sessionReconnecting', () => { if (current()) setStatus('Reconnecting…', 'busy'); });
     r.addEventListener('streaming', () => {
         if (!current()) return;
         setStatus('Connected', 'ok');
+        setLink(r);
         void voice.attach(r);
     });
     setStatus('Connecting…', 'busy');
@@ -117,6 +121,7 @@ async function connect() {
         }
         if (!current()) return;
         setStatus('Connected', 'ok');
+        setLink(r);
         await voice.attach(r);
         void loadEmotions();
     } catch (e) {
@@ -331,6 +336,7 @@ async function start() {
     startDashboard();
     initLive3d(() => !!config?.robot);
     initExtras();
+    initConversationLive({ addMessage });
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
     // marked done when a backup finishes, even with the wizard closed); the
@@ -432,7 +438,9 @@ $('chat-form').addEventListener('submit', (e) => {
     const input = $<HTMLTextAreaElement>('chat-input');
     const text = input.value;
     input.value = '';
-    void converse(text);
+    // While Reachy talks on its own, a typed message goes to it (it says it in its own voice).
+    if (isTalking() && linked()) void sayToReachy(text);
+    else void converse(text);
 });
 $('chat-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
