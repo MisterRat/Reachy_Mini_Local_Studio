@@ -409,3 +409,20 @@ def test_ai_answer_streamed_although_not_asked(local, config):
     r = local.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200
     assert r.json()["choices"][0]["message"]["content"] == "Hello there."
+
+
+def test_model_list_for_settings(local, config, fakes):
+    from conftest import LLM_PORT
+
+    # The saved server and key.
+    r = local.post("/api/models/lookup", json={}).json()
+    assert r == {"models": ["fake-small", "fake-vision"], "error": None}
+    assert fakes.LLM_REQUESTS[-1]["auth"] == "Bearer llm-key"
+    # A URL typed on the page but not saved yet; the saved key still goes with it.
+    r = local.post("/api/models/lookup", json={"base_url": f"http://127.0.0.1:{LLM_PORT}/v1/"}).json()
+    assert r["models"] == ["fake-small", "fake-vision"]
+    # Problems come back as a reason, not an error page.
+    r = local.post("/api/models/lookup", json={"base_url": "ftp://x"}).json()
+    assert r["models"] == [] and "http://" in r["error"]
+    r = local.post("/api/models/lookup", json={"base_url": "http://127.0.0.1:9/v1"}).json()
+    assert r["models"] == [] and "Can't reach" in r["error"]

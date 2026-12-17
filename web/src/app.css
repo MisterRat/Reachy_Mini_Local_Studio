@@ -232,3 +232,6 @@ button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: 
     padding: 6px 12px; border-radius: 6px; font: inherit; cursor: pointer;
 }
 .edit-menu button:hover { background: var(--accent-soft); }
+
+.model-pick { display: flex; gap: 6px; align-items: center; }
+.model-pick select { flex: 1; min-width: 0; }

@@ -192,6 +192,34 @@ def create_app(state: App) -> FastAPI:
             return await _upstream_error(r)
         return r.json()
 
+    @app.post("/api/models/lookup", dependencies=auth)
+    async def models_lookup(request: Request) -> dict[str, Any]:
+        """Model names on a server, for Settings → AI model: the URL and key typed on the
+        page (not saved yet), else the saved ones. Never raises: the page shows the reason."""
+        body = await request.json() if await request.body() else {}
+        saved = state.speech.llm()
+        base = str(body.get("base_url") or "").strip().rstrip("/") or saved.base_url
+        key = str(body.get("api_key") or "").strip() or saved.api_key
+        if not base:
+            return {"models": [], "error": "Enter the server URL first."}
+        if not base.startswith(("http://", "https://")):
+            return {"models": [], "error": "The server URL starts with http:// or https://."}
+        ep = Endpoint(base, key, "")
+        try:
+            r = await state.speech.client().get(f"{ep.base_url}/models", headers=ep.headers(), timeout=15)
+        except httpx.HTTPError as e:
+            return {"models": [], "error": f"Can't reach {base}: {e or type(e).__name__}"}
+        if r.status_code >= 400:
+            return {"models": [], "error": f"{base} answered HTTP {r.status_code}" + (" (check the API key)" if r.status_code in (401, 403) else "")}
+        try:
+            data = r.json()
+        except ValueError:
+            return {"models": [], "error": f"{base}/models didn't answer with a model list."}
+        items = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
+        names = sorted({str(m.get("id") or m.get("name")) if isinstance(m, dict) else str(m)
+                        for m in items or [] if m} - {"None", ""})
+        return {"models": names, "error": None if names else "The server lists no models."}
+
     @app.post("/api/chat", dependencies=auth)
     async def chat(request: Request) -> Any:
         ep = state.speech.llm()

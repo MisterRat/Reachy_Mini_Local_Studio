@@ -12,8 +12,54 @@ const SECRET_INPUTS: Record<string, string> = {
 
 const fieldsOf = () => document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-setting]');
 
+// ------------------------------------------------------------ AI model list
+
+let modelsAsked = 0;
+
+/** Make sure the model dropdown has *name* (the saved model, even if the server no longer lists it). */
+function keepModelOption(name: string) {
+    const select = $<HTMLSelectElement>('llm-model');
+    if (![...select.options].some((o) => o.value === name)) {
+        select.add(new Option(name || 'Not set: pick a model', name));
+    }
+}
+
+/** Fill the model dropdown from the server URL and key on the page (saved or just typed). */
+async function loadModelList() {
+    const ask = ++modelsAsked;
+    const select = $<HTMLSelectElement>('llm-model');
+    const note = $('llm-models-note');
+    const keep = select.value || String(current?.llm_model ?? '');
+    const url = (document.querySelector<HTMLInputElement>('[data-setting="llm_base_url"]')?.value ?? '').trim();
+    const key = (document.querySelector<HTMLInputElement>('[data-secret="llm_api_key"]')?.value ?? '').trim();
+    note.className = 'hint';
+    note.textContent = 'Asking the server for its models…';
+    let res: { models: string[]; error: string | null };
+    try {
+        res = await api.modelsLookup(url, key);
+    } catch (e) {
+        res = { models: [], error: errText(e) };
+    }
+    if (ask !== modelsAsked) return; // a newer request is on its way
+    select.replaceChildren();
+    if (!keep) select.add(new Option('Not set: pick a model', ''));
+    for (const name of res.models) select.add(new Option(name, name));
+    keepModelOption(keep);
+    select.value = keep;
+    if (res.error) {
+        note.className = 'hint error';
+        note.textContent = `${res.error} The model stays as it is.`;
+    } else {
+        const missing = keep && !res.models.includes(keep);
+        note.textContent = `${res.models.length} model${res.models.length === 1 ? '' : 's'} on the server.`
+            + (missing ? ` The saved model (${keep}) isn't one of them.` : '');
+        if (missing) note.className = 'hint error';
+    }
+}
+
 function fill(s: Settings) {
     current = s;
+    keepModelOption(String(s.llm_model ?? ''));
     for (const el of fieldsOf()) {
         const v = s[el.dataset.setting!];
         if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
@@ -30,6 +76,10 @@ function fill(s: Settings) {
         el.value = s.secretsSet[key] ? '••••••••••••••••' : '';
     }
     $('llm-test').onclick = () => void testAi('llm');
+    $('llm-models-refresh').onclick = () => void loadModelList();
+    document.querySelector<HTMLInputElement>('[data-setting="llm_base_url"]')!.onchange = () => void loadModelList();
+    document.querySelector<HTMLInputElement>('[data-secret="llm_api_key"]')!.onchange = () => void loadModelList();
+    void loadModelList();
     $('voice-test').onclick = () => void testAi('voice');
 
     document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => { b.textContent = 'Show'; });

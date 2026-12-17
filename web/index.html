@@ -455,9 +455,15 @@
       <p class="hint">Any OpenAI-compatible server: Open WebUI, Ollama, LM Studio, vLLM, llama.cpp… e.g. <code>http://192.168.1.20:3000/api</code> for Open WebUI.</p>
       <div class="grid2">
         <label class="stack">Server URL <input data-setting="llm_base_url" type="text" placeholder="http://localhost:11434/v1"></label>
-        <label class="stack">Model <input data-setting="llm_model" type="text" placeholder="llama3.2-vision"></label>
+        <label class="stack">Model
+          <span class="model-pick">
+            <select data-setting="llm_model" id="llm-model"></select>
+            <button type="button" id="llm-models-refresh" class="secondary small" title="Ask the server for its models again">Refresh</button>
+          </span>
+        </label>
         <label class="stack">API key <input data-secret="llm_api_key" type="password"></label>
       </div>
+      <p id="llm-models-note" class="hint"></p>
       <label class="stack">Personality / system prompt
         <textarea data-setting="system_prompt" rows="6" placeholder="Leave empty for the built-in personality"></textarea>
       </label>
