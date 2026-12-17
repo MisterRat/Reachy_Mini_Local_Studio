@@ -205,8 +205,6 @@ nav button.has-news::after { content: ""; display: inline-block; width: 7px; hei
 .camera-box video { display: block; }
 
 /* Conversation settings (live) */
-.voice-row { gap: 6px; flex-wrap: nowrap; }
-.voice-row input { flex: 1; min-width: 0; }
 .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; margin-bottom: 8px; }
 .tools .tool { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .grow { flex: 1; }
