@@ -382,7 +382,7 @@ def create_app(state: App) -> FastAPI:
         if r.status_code == 200:
             out["error"] = robot_health.software_error(r.json())
         if entry.connection == "local":
-            url = f"ws://{entry.host}:{entry.api_port}/api/logs/ws/daemon"
+            url = f"ws://{entry.host}:{entry.api_port}/logs/ws/daemon"
             try:
                 lines = await robot_health.read_log(url, state.robots.headers(entry))
                 out["motors"], out["log"] = robot_health.motor_faults(lines), True

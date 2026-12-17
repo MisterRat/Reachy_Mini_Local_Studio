@@ -120,7 +120,7 @@ ROBOT_NAME: dict[str, str] = {"value": "fakebot"}
 SOUNDS: list[str] = ["chime.wav"]
 
 
-@robot_api.websocket("/api/logs/ws/daemon")
+@robot_api.websocket("/logs/ws/daemon")
 async def robot_log(ws: WebSocket):
     token = ROBOT_TOKEN["value"]
     if token and ws.headers.get("authorization") != f"Bearer {token}":
