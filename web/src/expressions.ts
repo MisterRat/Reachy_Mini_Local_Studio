@@ -20,9 +20,11 @@ export function groupLabel(key: string): string {
 /**
  * Moves of the emotions library that aren't feelings. Dances, waiting and knocking are
  * idle moves (the robot plays them now and then while idle); waking and sleeping
- * belong to Wake up and Sleep. None of them are offered as expressions.
+ * belong to Wake up and Sleep; writing an NFC tag and switching personality belong to the
+ * conversation app. None of them are offered as expressions.
  */
-export const NOT_FEELINGS = new Set(['dance', 'waiting', 'toc-toc-toc', 'mini-deep-sleep', 'wake-mini-up']);
+export const NOT_FEELINGS = new Set(['dance', 'waiting', 'toc-toc-toc', 'mini-deep-sleep', 'wake-mini-up',
+    'write-tag', 'switch-personality']);
 
 /** Feelings grouped: key → every take of it, in a stable order (non-feelings left out). */
 export function groupMoves(names: string[]): Map<string, string[]> {

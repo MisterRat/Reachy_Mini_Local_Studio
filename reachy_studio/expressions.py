@@ -10,7 +10,8 @@ from __future__ import annotations
 import random
 import re
 
-NOT_FEELINGS = frozenset({"dance", "waiting", "toc-toc-toc", "mini-deep-sleep", "wake-mini-up"})
+NOT_FEELINGS = frozenset({"dance", "waiting", "toc-toc-toc", "mini-deep-sleep", "wake-mini-up",
+                          "write-tag", "switch-personality"})
 
 
 def group_key(name: str) -> str:
