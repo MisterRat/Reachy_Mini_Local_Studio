@@ -39,7 +39,7 @@ export interface StudioConfig {
     versions?: { software: string; conversation: string };
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
-    tts: { enabled: boolean; voice: string };
+    tts: { enabled: boolean; voice: string; speed: number };
     systemPrompt: string;
 }
 
@@ -71,6 +71,8 @@ export const api = {
     logout: () => request<{ ok: boolean }>('/api/logout', { method: 'POST' }),
     config: () => request<StudioConfig>('/api/config'),
     models: () => request<{ data?: Array<{ id: string }> }>('/api/models'),
+    modelsLookup: (base_url: string, api_key: string) =>
+        request<{ models: string[]; error: string | null }>('/api/models/lookup', json({ base_url, api_key })),
     chat: (body: { model?: string; messages: ChatMessage[]; tools?: ToolSpec[] }) =>
         request<{ choices: Array<{ message: ChatMessage; finish_reason?: string }> }>(
             '/api/chat', json(body)),
@@ -79,7 +81,7 @@ export const api = {
         form.append('file', audio, filename);
         return request<{ text: string }>('/api/stt', { method: 'POST', body: form });
     },
-    tts: (input: string, voice?: string) => request<Blob>('/api/tts', json({ input, voice })),
+    tts: (input: string, voice?: string, speed?: number) => request<Blob>('/api/tts', json({ input, voice, speed })),
     robot: <T>(path: string, body?: unknown) =>
         request<T>(`/api/robot/${path}`, body === undefined ? {} : json(body)),
     /** Any method on the robot's API, through Studio. */

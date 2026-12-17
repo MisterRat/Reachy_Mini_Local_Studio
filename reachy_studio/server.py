@@ -39,7 +39,7 @@ from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
 from reachy_studio.mcp_server import oauth_problem
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
-from reachy_studio.speech import Endpoint, Speech, completion_from
+from reachy_studio.speech import Endpoint, Speech, completion_from, speed_field
 
 log = logging.getLogger("studio.server")
 
@@ -160,7 +160,7 @@ def create_app(state: App) -> FastAPI:
             "robot": robot,
             "llm": {"enabled": st.llm().enabled, "model": s().llm_model},
             "stt": {"enabled": st.stt().enabled},
-            "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice},
+            "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice, "speed": s().tts_speed},
             "systemPrompt": s().system_prompt,
             # The versions this Studio installs on robots (for the "update ready" notice).
             "versions": {"software": daemon_swap.FORK_REF, "conversation": robot_conversation.CONVERSATION_REF},
@@ -191,6 +191,35 @@ def create_app(state: App) -> FastAPI:
         if r.status_code >= 400:
             return await _upstream_error(r)
         return r.json()
+
+    @app.post("/api/models/lookup", dependencies=auth)
+    async def models_lookup(request: Request) -> dict[str, Any]:
+        """Model names on a server, for Settings → AI model: the URL and key typed on the
+        page (not saved yet), else the saved ones. Never raises: the page shows the reason."""
+        body = await request.json() if await request.body() else {}
+        saved = state.speech.llm()
+        base = str(body.get("base_url") or "").strip().rstrip("/") or saved.base_url
+        key = str(body.get("api_key") or "").strip() or saved.api_key
+        if not base:
+            return {"models": [], "error": "Enter the server URL first."}
+        if not base.startswith(("http://", "https://")):
+            return {"models": [], "error": "The server URL starts with http:// or https://."}
+        ep = Endpoint(base, key, "")
+        try:
+            r = await state.speech.client().get(f"{ep.base_url}/models", headers=ep.headers(), timeout=15)
+        except httpx.HTTPError as e:
+            return {"models": [], "error": f"Can't reach {base}: {e or type(e).__name__}"}
+        if r.status_code >= 400:
+            hint = " (check the API key)" if r.status_code in (401, 403) else ""
+            return {"models": [], "error": f"{base} answered HTTP {r.status_code}{hint}"}
+        try:
+            data = r.json()
+        except ValueError:
+            return {"models": [], "error": f"{base}/models didn't answer with a model list."}
+        items = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
+        names = sorted({str(m.get("id") or m.get("name")) if isinstance(m, dict) else str(m)
+                        for m in items or [] if m} - {"None", ""})
+        return {"models": names, "error": None if names else "The server lists no models."}
 
     @app.post("/api/chat", dependencies=auth)
     async def chat(request: Request) -> Any:
@@ -282,7 +311,8 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=400, detail="input is required")
         payload = {"model": body.get("model") or ep.model, "input": text[:4000],
                    "voice": body.get("voice") or s().tts_voice,
-                   "response_format": body.get("response_format") or s().tts_format}
+                   "response_format": body.get("response_format") or s().tts_format,
+                   **speed_field(float(body["speed"]) if body.get("speed") is not None else s().tts_speed)}
         try:
             r = await state.speech.client().post(f"{ep.base_url}/audio/speech", json=payload,
                                                  headers=ep.headers())
@@ -382,7 +412,7 @@ def create_app(state: App) -> FastAPI:
         if r.status_code == 200:
             out["error"] = robot_health.software_error(r.json())
         if entry.connection == "local":
-            url = f"ws://{entry.host}:{entry.api_port}/api/logs/ws/daemon"
+            url = f"ws://{entry.host}:{entry.api_port}/logs/ws/daemon"
             try:
                 lines = await robot_health.read_log(url, state.robots.headers(entry))
                 out["motors"], out["log"] = robot_health.motor_faults(lines), True

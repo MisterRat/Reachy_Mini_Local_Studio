@@ -263,7 +263,8 @@ class Studio:
         if webview is not None:
             try:
                 self.window = webview.create_window(TITLE, self.ui_url, width=1280, height=860,
-                                                    min_size=(820, 600), hidden=start_hidden)
+                                                    min_size=(820, 600), hidden=start_hidden,
+                                                    text_select=True)
                 self.window.events.closing += self._on_closing
                 self.state.pick_folder = lambda start: self._pick_folder(webview, start)
                 webview.start(private_mode=False, storage_path=str(data_dir() / "webview"))

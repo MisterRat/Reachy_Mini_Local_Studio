@@ -3,16 +3,17 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation, isTalking } from './conversation.js';
+import { initEditMenu } from './editmenu.js';
 import { initExtras } from './extras.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
-import { initConversationLive, sayToReachy } from './convlive.js';
+import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed } from './convlive.js';
 import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
 import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
-import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, on, show, showTab } from './ui.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, errText, on, show, showTab } from './ui.js';
 import { Voice } from './voice.js';
 
 const store = {
@@ -205,8 +206,12 @@ async function reloadConfig(force = false) {
 function applyVoiceAvailability() {
     const speak = $<HTMLInputElement>('opt-speak');
     if (!config.tts.enabled) speak.checked = false;
-    else if (speak.disabled) speak.checked = true; // speech was just turned on
+    else if (speak.disabled) speak.checked = store.get('speak') !== '0'; // speech was just turned on
     $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
+    // The speed is for the chat's voice and for Reachy talking on its own; only "Hear it" needs speech here.
+    $<HTMLButtonElement>('voice-speed-try').disabled = !config.tts.enabled;
+    $<HTMLInputElement>('voice-speed').value = String(config.tts.speed ?? 1);
+    $<HTMLInputElement>('voice-speed').dispatchEvent(new Event('input'));
     $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
     $('talk').title = config.stt.enabled ? 'Hold to talk (or hold the space bar outside the text box)'
         : 'Turn on speech recognition in Settings → Voice';
@@ -342,17 +347,58 @@ async function loadModels() {
     select.onchange = () => { agent.model = select.value; store.set('model', select.value); };
 }
 
+/** Quick settings → Voice speed: saved in Studio's settings, used for Reachy's spoken replies. */
+function initVoiceSpeed() {
+    const slider = $<HTMLInputElement>('voice-speed');
+    const label = $('voice-speed-value');
+    const note = $('voice-speed-note');
+    const showValue = () => { label.textContent = `${Number(slider.value).toFixed(2).replace(/0$/, '')}×`; };
+    slider.value = String(config.tts.speed ?? 1);
+    showValue();
+    const save = async () => {
+        const speed = Number(slider.value);
+        try {
+            await api.saveSettings({ tts_speed: speed });
+            config.tts.speed = speed;
+            note.textContent = '';
+        } catch (e) { note.textContent = `Not saved: ${errText(e)}`; return; }
+        // Reachy talking on its own (the conversation app) uses the same speed.
+        try {
+            const live = await setLiveSpeed(speed);
+            note.textContent = live ? `Saved. Talking on its own: ${live}` : 'Saved.';
+        } catch (e) { note.textContent = `Saved for the chat. ${errText(e)}`; }
+    };
+    followVoiceSpeed(() => Number(slider.value));
+    slider.oninput = showValue;
+    slider.onchange = () => void save();
+    $('voice-speed-reset').onclick = () => { slider.value = '1'; showValue(); void save(); };
+    $('voice-speed-try').onclick = async () => {
+        if (!config.tts.enabled) { note.textContent = 'Set up speech first (Settings, AI & connections).'; return; }
+        note.textContent = 'Speaking…';
+        try {
+            const audio = new Audio(URL.createObjectURL(
+                await api.tts('Howdy! This is how fast I talk now.', undefined, Number(slider.value))));
+            await audio.play();
+            note.textContent = '';
+        } catch (e) { note.textContent = errText(e); }
+    };
+}
+
 async function start() {
     config = await api.config();
     agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
     $<HTMLInputElement>('opt-monitor').checked = store.get('monitor') === '1';
+    $<HTMLInputElement>('opt-frame').checked = agent.attachFrame = store.get('frame') === '1';
+    $<HTMLInputElement>('opt-speak').checked = store.get('speak') !== '0';
     voice.monitor = $<HTMLInputElement>('opt-monitor').checked;
     applyVoiceAvailability();
+    initVoiceSpeed();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
     startDashboard();
     initLive3d(() => !!config?.robot);
     initExtras();
+    initEditMenu();
     initConversationLive({ addMessage });
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
@@ -482,7 +528,13 @@ $<HTMLInputElement>('opt-monitor').onchange = (e) => {
     voice.monitor = (e.target as HTMLInputElement).checked;
     store.set('monitor', voice.monitor ? '1' : '0');
 };
-$<HTMLInputElement>('opt-frame').onchange = (e) => { agent.attachFrame = (e.target as HTMLInputElement).checked; };
+$<HTMLInputElement>('opt-frame').onchange = (e) => {
+    agent.attachFrame = (e.target as HTMLInputElement).checked;
+    store.set('frame', agent.attachFrame ? '1' : '0');
+};
+$<HTMLInputElement>('opt-speak').onchange = (e) => {
+    store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0');
+};
 $('new-chat').onclick = () => { agent.reset(); $('transcript').innerHTML = ''; };
 
 boot().catch((e) => addMessage('error', `Startup failed: ${(e as Error).message}`));

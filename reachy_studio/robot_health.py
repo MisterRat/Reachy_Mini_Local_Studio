@@ -3,7 +3,7 @@
 The robot software checks its motors every second and writes faults to its log
 ("Motor 'stewart_3' hardware errors: ['Overheating Error']"); they aren't in its
 REST API. Studio reads the last lines of that log through the robot's log
-stream (``/api/logs/ws/daemon``) and keeps the recent faults.
+stream (``/logs/ws/daemon``) and keeps the recent faults.
 """
 
 from __future__ import annotations

@@ -20,7 +20,7 @@ interface Personality {
 interface AllPersonalities extends Omit<Choices, 'choices'> { personalities: Personality[] }
 interface Status {
     personality: string | null; voice: string; language: string; memory_enabled: boolean;
-    gestures_enabled: boolean; gestures_level: string; vision_enabled: boolean;
+    gestures_enabled: boolean; gestures_level: string; vision_enabled: boolean; voice_speed?: number;
 }
 interface Language { language: string; default_language: string; choices: Array<{ code: string; label?: string; name?: string }> }
 interface Fact { id: string; text: string; createdAt?: string }
@@ -95,6 +95,11 @@ async function loadAll() {
         $<HTMLInputElement>('cv-gestures').checked = !!status.gestures_enabled;
         $<HTMLSelectElement>('cv-gestures-level').value = status.gestures_level;
         if (mem) fillMemory(mem.facts);
+        // Voice speed: Studio's slider is the one control; bring the app in line with it.
+        const wanted = speedWanted?.();
+        if (wanted !== undefined && status.voice_speed !== undefined && Math.abs(status.voice_speed - wanted) > 0.01) {
+            void setLiveSpeed(wanted).catch(() => { /* shown when the slider moves */ });
+        }
         loaded = true;
         note('q-live-note', '');
     } catch (e) {
@@ -194,6 +199,26 @@ async function savePersonality(asNew: string | null) {
 }
 
 /** Typed in the chat while Reachy talks on its own: it says it (in its own words and voice). */
+let speedWanted: (() => number) | null = null;
+
+/** Studio's voice speed, so a conversation app that starts later can be brought in line. */
+export function followVoiceSpeed(get: () => number) { speedWanted = get; }
+
+/** Send a voice speed to the conversation app, if it is running. Returns its answer, or null if it isn't running. */
+export async function setLiveSpeed(speed: number): Promise<string | null> {
+    if (!live()) return null;
+    try {
+        const r = await rpc<{ speed: number; status?: string }>('voice.set_speed', { speed });
+        return r.status ?? `Voice speed ${r.speed}×.`;
+    } catch (e) {
+        const text = errText(e);
+        if (/method not found|unknown method|-32601/i.test(text)) {
+            throw new Error('The conversation app on the robot is too old for voice speed: update it (Settings, Conversation app).');
+        }
+        throw e;
+    }
+}
+
 export async function sayToReachy(text: string) {
     if (!text.trim()) return;
     addMessage('user', text);

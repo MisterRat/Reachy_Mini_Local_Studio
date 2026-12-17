@@ -214,3 +214,24 @@ nav button.has-news::after { content: ""; display: inline-block; width: 7px; hei
 .error-text { color: var(--err); }
 .msg.heard { border-style: dashed; }
 .msg.partial { opacity: .7; }
+
+/* Text can be selected and copied (chat replies, logs); controls can't, so
+   clicking them doesn't highlight their labels. */
+button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: none; }
+.msg, pre, code { user-select: text; cursor: text; }
+
+.edit-menu {
+    position: fixed; z-index: 1000; min-width: 120px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+    display: flex; flex-direction: column;
+}
+.edit-menu.hidden { display: none; }
+.edit-menu button {
+    background: none; border: 0; color: inherit; text-align: left;
+    padding: 6px 12px; border-radius: 6px; font: inherit; cursor: pointer;
+}
+.edit-menu button:hover { background: var(--accent-soft); }
+
+.model-pick { display: flex; gap: 6px; align-items: center; }
+.model-pick select { flex: 1; min-width: 0; }

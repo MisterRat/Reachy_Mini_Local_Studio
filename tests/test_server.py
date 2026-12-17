@@ -409,3 +409,37 @@ def test_ai_answer_streamed_although_not_asked(local, config):
     r = local.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200
     assert r.json()["choices"][0]["message"]["content"] == "Hello there."
+
+
+def test_model_list_for_settings(local, config, fakes):
+    from conftest import LLM_PORT
+
+    # The saved server and key.
+    r = local.post("/api/models/lookup", json={}).json()
+    assert r == {"models": ["fake-small", "fake-vision"], "error": None}
+    assert fakes.LLM_REQUESTS[-1]["auth"] == "Bearer llm-key"
+    # A URL typed on the page but not saved yet; the saved key still goes with it.
+    r = local.post("/api/models/lookup", json={"base_url": f"http://127.0.0.1:{LLM_PORT}/v1/"}).json()
+    assert r["models"] == ["fake-small", "fake-vision"]
+    # Problems come back as a reason, not an error page.
+    r = local.post("/api/models/lookup", json={"base_url": "ftp://x"}).json()
+    assert r["models"] == [] and "http://" in r["error"]
+    r = local.post("/api/models/lookup", json={"base_url": "http://127.0.0.1:9/v1"}).json()
+    assert r["models"] == [] and "Can't reach" in r["error"]
+
+
+def test_voice_speed(local, config, fakes):
+    config.update(tts_enabled=True)
+    def sent():
+        return [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/speech"][-1]["body"]
+
+    local.post("/api/tts", json={"input": "hello"})
+    assert "speed" not in sent()  # normal speed: the field is left out
+    assert local.put("/api/settings", json={"tts_speed": 1.4}).status_code == 200
+    assert local.get("/api/config").json()["tts"]["speed"] == 1.4
+    local.post("/api/tts", json={"input": "hello"})
+    assert sent()["speed"] == 1.4
+    local.post("/api/tts", json={"input": "hello", "speed": 0.8})  # "Hear it" tries a speed before saving
+    assert sent()["speed"] == 0.8
+    local.put("/api/settings", json={"tts_speed": 9})
+    assert config.settings.tts_speed == 2.0  # kept within 0.5 to 2

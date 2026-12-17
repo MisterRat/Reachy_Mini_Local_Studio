@@ -168,6 +168,7 @@ class Settings:
     tts_model: str = "tts-1"
     tts_voice: str = "alloy"
     tts_format: str = "mp3"
+    tts_speed: float = 1.0  # 0.5 (slow) to 2.0 (fast); sent to the speech server only when not 1.0
     system_prompt: str = ""
 
     # This app's own web server (the window uses it on localhost).
@@ -286,6 +287,10 @@ class Config:
                         v = bool(v)
                     elif isinstance(current, int) and not isinstance(current, bool):
                         v = int(v)
+                    elif isinstance(current, float):
+                        v = float(v)
+                        if k == "tts_speed":
+                            v = round(min(2.0, max(0.5, v)), 2)
                     elif isinstance(current, str):
                         v = "" if v is None else str(v).strip()
                     setattr(self.settings, k, v)
