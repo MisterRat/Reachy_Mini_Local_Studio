@@ -713,6 +713,7 @@ def create_app(state: App) -> FastAPI:
                   "wifi-join": "Move the robot to another Wi-Fi network",
                   "conversation": "Check the conversation app on the robot",
                   "conversation-install": "Install our conversation app on the robot",
+                  "conversation-pollen": "Put Pollen's conversation app back on the robot",
                   "conversation-settings": "Save the conversation settings on the robot"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
@@ -720,7 +721,7 @@ def create_app(state: App) -> FastAPI:
         # Wi-Fi power saving is the exception: one network setting, easy to switch
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
-                   "conversation-install", "conversation-settings", "wifi-join"}
+                   "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -809,6 +810,19 @@ def create_app(state: App) -> FastAPI:
                     found = robot_conversation.install(robot, wheel, emit)
                     config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
                                         or robot_conversation.CONVERSATION_REF)
+                    if running:
+                        emit("Starting it again …")
+                        http_robot("POST", f"apps/start-app/{CONV}")
+                    return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
+                if action == "conversation-pollen":
+                    emit("A fresh backup first …")
+                    backup()
+                    running = conv_running()
+                    if running:
+                        emit("Stopping the conversation app …")
+                        http_robot("POST", "apps/stop-current-app")
+                    found = robot_conversation.install_pollen(robot, emit)
+                    config.update_robot(entry.id, conversation_release="pollen")
                     if running:
                         emit("Starting it again …")
                         http_robot("POST", f"apps/start-app/{CONV}")

@@ -135,3 +135,68 @@ def test_completion_from_streamed_tool_calls():
     assert msg["finish_reason"] == "tool_calls"
     assert msg["message"]["tool_calls"] == [{"id": "c1", "type": "function",
                                              "function": {"name": "look", "arguments": '{"a":1}'}}]
+
+
+class ScriptedRobot:
+    """Answers each command from a script: (substring, (exit code, output)); records what ran."""
+
+    def __init__(self, script):
+        self.script, self.ran = script, []
+
+    def home(self):
+        return "/home/pollen"
+
+    def run(self, cmd, *, timeout=120, check=True, stream=False):
+        self.ran.append(cmd)
+        for key, answer in self.script:
+            if key in cmd:
+                return answer() if callable(answer) else answer
+        return 0, ""
+
+
+def _probe_answers(states):
+    """The installed probe answers these states in turn."""
+    it = iter(states)
+    return lambda: (0, json.dumps(next(it)))
+
+
+def test_pollen_comes_back_from_the_factory_copy():
+    factory = {"site": "/restore/venvs/apps_venv/lib/python3.12/site-packages",
+               "info": "/restore/venvs/apps_venv/lib/python3.12/site-packages/"
+                       "reachy_mini_conversation_app-1.3.1.dist-info", "version": "1.3.1"}
+    robot = ScriptedRobot([
+        ("glob.glob", (0, json.dumps(factory))),
+        ("sysconfig", (0, "/venvs/apps_venv/lib/python3.12/site-packages\n")),
+        ("md.version", _probe_answers([{"installed": True, "version": "1.3.1", "ours": True},
+                                       {"installed": True, "version": "1.3.1", "ours": False}])),
+        ("cat ", (0, "v1.3.1-local.3\n")),
+    ])
+    lines = []
+    found = rc.install_pollen(robot, lines.append)
+    assert found == {"installed": True, "version": "1.3.1", "ours": False}
+    assert any("pip uninstall" in c for c in robot.ran)
+    assert any(c.startswith("cp -a ") and "/venvs/apps_venv/lib/python3.12/site-packages/" in c for c in robot.ran)
+    assert not any("pip install" in c for c in robot.ran)
+    assert any(c.startswith("rm -f ") and rc.MARKER in c for c in robot.ran)
+    assert "factory copy" in lines[0]
+
+
+def test_pollen_comes_back_from_its_package_without_a_factory_copy():
+    robot = ScriptedRobot([
+        ("glob.glob", (0, "{}")),
+        ("sysconfig", (0, "/venvs/apps_venv/lib/python3.12/site-packages\n")),
+        ("md.version", _probe_answers([{"installed": True, "version": "1.3.1", "ours": True},
+                                       {"installed": True, "version": "1.3.1", "ours": False}])),
+    ])
+    rc.install_pollen(robot, lambda _l: None)
+    assert any("pip install" in c and "reachy_mini_conversation_app==1.3.1" in c for c in robot.ran)
+
+
+def test_pollen_back_fails_loudly_when_ours_stays():
+    robot = ScriptedRobot([
+        ("glob.glob", (0, "{}")),
+        ("sysconfig", (0, "/x\n")),
+        ("md.version", (0, json.dumps({"installed": True, "version": "1.3.1", "ours": True}))),
+    ])
+    with pytest.raises(daemon_swap.SwapError, match="backup"):
+        rc.install_pollen(robot, lambda _l: None)

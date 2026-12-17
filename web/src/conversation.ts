@@ -17,6 +17,7 @@ let backedUp = false;
 let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
 let state: ConversationState | null = null;
 let settingsLoaded = false;
+let lastTalking: boolean | null = null;
 const NAME_FIELDS = ['name', 'followUpSeconds'] as const;
 
 function sshBody(): Record<string, string> {
@@ -71,6 +72,9 @@ function render() {
         : 'Install our conversation app';
     $<HTMLButtonElement>('cv-install').disabled = !ready || !backedUp;
     $<HTMLButtonElement>('cv-install').title = backedUp ? '' : NEED_BACKUP;
+    // Going back to Pollen's app only makes sense while ours is installed.
+    $<HTMLButtonElement>('cv-pollen').disabled = !ready || !backedUp || !installed?.ours;
+    $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
     $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed;
     $<HTMLButtonElement>('cv-stop').disabled = !ready;
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
@@ -89,6 +93,10 @@ function syncQuick() {
     const canSave = !$<HTMLButtonElement>('cv-save').disabled && settingsLoaded;
     for (const id of ['q-cv-nameMode', 'q-cv-name', 'q-cv-followUpSeconds']) $<HTMLInputElement>(id).disabled = !canSave;
     const running = isTalking();
+    if (running !== lastTalking) {
+        lastTalking = running;
+        window.dispatchEvent(new CustomEvent('studio:talking', { detail: running }));
+    }
 
     // Reachy tab: the talking-head button turns the conversation on and off.
     const head = $<HTMLButtonElement>('converse');
@@ -117,7 +125,8 @@ function fill(s: ConversationSettings) {
     for (const f of NAME_FIELDS) $<HTMLInputElement>(`q-cv-${f}`).value = String(s[f] ?? '');
 }
 
-function isTalking(): boolean {
+/** Is the conversation app running on the robot (Reachy talking on its own)? */
+export function isTalking(): boolean {
     return !!state?.reachable && state.running?.name === state.app
         && !/stopped|error|done/i.test(state.running?.state ?? '');
 }
@@ -232,6 +241,15 @@ export function initConversation() {
         if (!ok) return;
         const job = await task('conversation-install');
         if (job?.state === 'done') { note('Installed. Set the voice server below, then press Start talking.'); await loadState(); }
+    };
+    $('cv-pollen').onclick = async () => {
+        const ok = await confirmBox(`Put Pollen's own conversation app back on ${robotName}?\n\n`
+            + "Studio makes a fresh backup first, then puts Pollen's copy back from the robot's factory copy "
+            + "(Pollen's package if it has none, which needs internet). Your personalities, memory and settings stay. "
+            + 'You can install ours again any time.', "Use Pollen's app");
+        if (!ok) return;
+        const job = await task('conversation-pollen');
+        if (job?.state === 'done') { note("Pollen's conversation app is back."); await refreshConversation(); }
     };
     $('cv-save').onclick = async () => {
         const job = await task('conversation-settings', { settings: collect() });
