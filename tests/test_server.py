@@ -222,8 +222,10 @@ def test_idle_settings_round_trip(local, config):
     _verified_backup(config, rid)
     got = local.get(f"/api/robots/{rid}/idle").json()
     assert got["supported"] and got["settings"]["enabled"] is False
-    saved = local.put(f"/api/robots/{rid}/idle", json={"enabled": True, "pace": "calm", "junk": 1}).json()
+    saved = local.put(f"/api/robots/{rid}/idle", json={"enabled": True, "pace": "calm", "moves": True,
+                                                         "junk": 1}).json()
     assert saved["settings"]["enabled"] is True and saved["settings"]["pace"] == "calm"
+    assert saved["settings"]["moves"] is True
     assert "junk" not in fs.IDLE["settings"]
     fs.IDLE["supported"] = False
     try:
@@ -233,6 +235,7 @@ def test_idle_settings_round_trip(local, config):
     finally:
         fs.IDLE["supported"] = True
         fs.IDLE["settings"]["enabled"] = False
+        fs.IDLE["settings"]["moves"] = False
 
 
 def test_daemon_job_on_simulator_explains(local, config, monkeypatch):

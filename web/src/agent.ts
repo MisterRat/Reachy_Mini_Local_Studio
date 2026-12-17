@@ -43,6 +43,8 @@ export class Agent {
             }
             : { role: 'user', content: text });
 
+        // The robot's feelings change with the robot: tell the AI each turn which it can act out.
+        this.messages[0] = { role: 'system', content: this.systemPrompt + (this.ctx.promptExtra?.() ?? '') };
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
             const tools = round < MAX_TOOL_ROUNDS ? toolSpecs(this.ctx) : undefined;
             const res = await api.chat({

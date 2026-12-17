@@ -164,6 +164,8 @@ export interface RobotStatus {
 }
 export interface IdleSettings {
     enabled: boolean; breathing: boolean; look_around: boolean; antennas: boolean;
+    /** Dances and other non-feeling moves now and then (newer robot software only). */
+    moves?: boolean;
     pace: 'calm' | 'normal' | 'lively'; start_after_s: number; time_limit_min: number;
 }
 export interface IdleInfo {

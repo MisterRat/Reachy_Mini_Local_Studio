@@ -4,6 +4,7 @@ import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation, isTalking } from './conversation.js';
 import { initExtras } from './extras.js';
+import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
 import { initConversationLive, sayToReachy } from './convlive.js';
 import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
@@ -239,7 +240,22 @@ const toolCtx: ToolContext = {
     },
     snapshot,
     emotions: () => emotions,
+    promptExtra: () => tagInstructions(groupMoves(emotions)),
 };
+
+/** The AI's [feeling] tags: act them out (a random take of each), and keep them out of the chat and speech. */
+function actOut(reply: string): string {
+    const groups = groupMoves(emotions);
+    const { text, feelings } = parseTags(reply, groups);
+    const first = feelings[0];
+    const move = first ? pickTake(groups.get(first) ?? []) : undefined;
+    if (move && robot) {
+        try {
+            robot.playRecordedMove(move, { dataset: EMOTIONS_DATASET, initialGotoDuration: 0.5 });
+        } catch { /* not connected right now: just no gesture */ }
+    }
+    return text;
+}
 let agent: Agent;
 let busy = false;
 
@@ -264,10 +280,11 @@ async function converse(text: string) {
             },
         });
         pending.remove();
-        if (reply) {
-            addMessage('assistant', reply);
+        const said = reply ? actOut(reply) : '';
+        if (said) {
+            addMessage('assistant', said);
             if ($<HTMLInputElement>('opt-speak').checked && config.tts.enabled && robot?.state === 'streaming') {
-                await voice.speak(reply).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
+                await voice.speak(said).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
             }
         }
     } catch (e) {

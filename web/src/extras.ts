@@ -5,11 +5,11 @@
 //                    "update ready" for the robot software and the conversation app.
 
 import { api, type RobotHealth, type StudioConfig } from './api.js';
+import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
 import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show, showTab } from './ui.js';
 
 export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
-export const DANCES = 'pollen-robotics/reachy-mini-dances-library';
 
 let cfg: StudioConfig | null = null;
 const robotId = () => cfg?.robot?.id ?? null;
@@ -21,12 +21,6 @@ const visible = (tab: string) => !document.hidden && !$(`tab-${tab}`).classList.
 
 // ------------------------------------------------------------------ expressions and dances
 
-/** "surprised2" → "Surprised 2", "hip_hop" → "Hip hop". */
-export function moveLabel(name: string): string {
-    const words = name.replace(/[_-]+/g, ' ').replace(/(\D)(\d+)$/, '$1 $2').trim();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 let lastMove: string | null = null;
 let movesFor: string | null = null;
 
@@ -35,35 +29,32 @@ async function loadMoves() {
     if (!id || movesFor === id) return;
     movesFor = id;
     const note = $('moves-note');
+    const el = $('moves-emotions');
     note.textContent = 'Loading…';
-    let missing = 0;
-    for (const [dataset, box] of [[EMOTIONS, 'moves-emotions'], [DANCES, 'moves-dances']] as const) {
-        const el = $(box);
-        el.innerHTML = '';
-        try {
-            const names = (await api.robot<string[]>(`move/recorded-move-datasets/list/${dataset}`)).slice().sort();
-            for (const name of names) {
-                el.append(h('button', {
-                    type: 'button', className: 'chip', textContent: moveLabel(name), title: name,
-                    onclick: () => void playMove(dataset, name),
-                }));
-            }
-            if (!names.length) missing++;
-        } catch {
-            missing++;
-            el.append(h('span', { className: 'hint', textContent: 'Not on this robot.' }));
+    el.innerHTML = '';
+    try {
+        const groups = groupMoves(await api.robot<string[]>(`move/recorded-move-datasets/list/${EMOTIONS}`));
+        // One button per feeling; each press plays a random take of it.
+        for (const [key, takes] of groups) {
+            el.append(h('button', {
+                type: 'button', className: 'chip', textContent: groupLabel(key),
+                onclick: () => void playMove(EMOTIONS, key, takes),
+            }));
         }
+        note.textContent = groups.size ? '' : "This robot's expressions library is empty.";
+    } catch {
+        movesFor = null; // try again later, e.g. once the robot is reachable
+        note.textContent = "This robot doesn't have Pollen's expressions library (it comes with its software).";
     }
-    note.textContent = missing === 2
-        ? "This robot doesn't have Pollen's moves libraries (they come with its software)." : '';
-    if (missing === 2) movesFor = null; // try again later, e.g. once the robot is reachable
 }
 
-async function playMove(dataset: string, name: string) {
+async function playMove(dataset: string, key: string, takes: string[]) {
+    const name = pickTake(takes);
+    if (!name) return;
     try {
         const r = await api.robot<{ uuid: string }>(`move/play/recorded-move-dataset/${dataset}/${encodeURIComponent(name)}`, {});
         lastMove = r.uuid;
-        $('moves-note').textContent = `Playing ${moveLabel(name)}…`;
+        $('moves-note').textContent = `${groupLabel(key)}…`;
     } catch (e) {
         $('moves-note').textContent = errText(e);
     }

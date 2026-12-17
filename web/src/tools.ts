@@ -7,6 +7,8 @@ import { degToRad, matrixToRpy, radToDeg, rpyToMatrix } from '@pollen-robotics/r
 
 import type { ToolSpec } from './api.js';
 
+import { feelingFor, groupMoves, pickTake } from './expressions.js';
+
 export const EMOTIONS_DATASET = 'pollen-robotics/reachy-mini-emotions-library';
 
 export interface ToolContext {
@@ -15,6 +17,8 @@ export interface ToolContext {
     snapshot: () => string | null;
     /** Move names available in the emotions library (may be empty). */
     emotions: () => string[];
+    /** Extra instructions for the AI (how to show feelings with [brackets]). */
+    promptExtra?: () => string;
 }
 
 /** Result handed back to the model; `image` (a data URL) is attached as a follow-up user message. */
@@ -49,7 +53,7 @@ function currentPose(robot: ReachyMini) {
 const round = (n: number) => Math.round(n * 10) / 10;
 
 export function toolSpecs(ctx: ToolContext): ToolSpec[] {
-    const emotions = ctx.emotions();
+    const emotions = [...groupMoves(ctx.emotions()).keys()];
     const specs: ToolSpec[] = [
         {
             type: 'function',
@@ -135,7 +139,8 @@ export function toolSpecs(ctx: ToolContext): ToolSpec[] {
             type: 'function',
             function: {
                 name: 'play_emotion',
-                description: 'Play a pre-recorded expressive animation (motion and sound).',
+                description: 'Act out a feeling with your body (motion and sound). '
+                    + 'Writing the same word in [brackets] in your reply does the same.',
                 parameters: {
                     type: 'object',
                     properties: { name: { type: 'string', enum: emotions } },
@@ -197,10 +202,13 @@ export async function runTool(ctx: ToolContext, name: string, rawArgs: string): 
             await robot.gotoSleep();
             return { text: 'ok, asleep' };
         case 'play_emotion': {
-            const move = String(args.name ?? '');
-            if (!ctx.emotions().includes(move)) return { text: `error: unknown emotion ${move}` };
+            const want = String(args.name ?? '');
+            const groups = groupMoves(ctx.emotions());
+            const feeling = feelingFor(want, groups);
+            const move = feeling ? pickTake(groups.get(feeling) ?? []) : undefined;
+            if (!move) return { text: `error: unknown feeling ${want}` };
             robot.playRecordedMove(move, { dataset: EMOTIONS_DATASET, initialGotoDuration: 0.5 });
-            return { text: `playing ${move}` };
+            return { text: `acting out ${feeling}` };
         }
         default:
             return { text: `error: unknown tool ${name}` };

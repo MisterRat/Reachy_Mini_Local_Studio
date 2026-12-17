@@ -448,7 +448,8 @@ def create_app(state: App) -> FastAPI:
         if not await nothing_to_back_up(entry):
             require_backup(entry)
         b = await request.json()
-        allowed = {"enabled", "breathing", "look_around", "antennas", "pace", "start_after_s", "time_limit_min"}
+        allowed = {"enabled", "breathing", "look_around", "antennas", "moves", "pace", "start_after_s",
+                   "time_limit_min"}
         body = {k: v for k, v in (b or {}).items() if k in allowed}
         try:
             r = await state.robots.request("PUT", "idle", robot_id=robot_id, json=body, timeout=8)

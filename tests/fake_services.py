@@ -109,7 +109,8 @@ ROBOT_REQUESTS: list[dict] = []
 
 ROBOT_TOKEN: dict[str, str | None] = {"value": None}
 IDLE: dict = {"supported": True, "settings": {"enabled": False, "breathing": True, "look_around": True,
-                                              "antennas": True, "pace": "normal", "start_after_s": 30,
+                                              "antennas": True, "moves": False, "pace": "normal",
+                                              "start_after_s": 30,
                                               "time_limit_min": 0}}
 
 
@@ -153,7 +154,9 @@ async def robot_echo(path: str, request: Request):
     if path == "idle":
         return JSONResponse({"detail": "Not Found"}, status_code=404)
     if path.startswith("move/recorded-move-datasets/list/"):
-        return ["dance_groove", "hip_hop"] if "dances" in path else ["happy1", "sad1", "surprised1"]
+        return (["chicken_peck", "simple_nod"] if "dances" in path else
+                ["amazed1", "cheerful1", "relief1", "relief2", "sad1", "sad2", "thoughtful1", "thoughtful2",
+                 "dance1", "waiting", "toc-toc-toc", "wake-mini-up", "yes1", "no1"])
     if path.startswith("move/play/recorded-move-dataset/"):
         return {"uuid": "move-1"}
     if path == "daemon/robot-name":
