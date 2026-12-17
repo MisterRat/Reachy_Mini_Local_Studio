@@ -13,7 +13,7 @@ import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
 import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
-import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, on, show, showTab } from './ui.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, errText, on, show, showTab } from './ui.js';
 import { Voice } from './voice.js';
 
 const store = {
@@ -208,6 +208,11 @@ function applyVoiceAvailability() {
     if (!config.tts.enabled) speak.checked = false;
     else if (speak.disabled) speak.checked = store.get('speak') !== '0'; // speech was just turned on
     $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
+    for (const id of ['voice-speed', 'voice-speed-try', 'voice-speed-reset']) {
+        $<HTMLInputElement>(id).disabled = !config.tts.enabled;
+    }
+    $<HTMLInputElement>('voice-speed').value = String(config.tts.speed ?? 1);
+    $<HTMLInputElement>('voice-speed').dispatchEvent(new Event('input'));
     $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
     $('talk').title = config.stt.enabled ? 'Hold to talk (or hold the space bar outside the text box)'
         : 'Turn on speech recognition in Settings → Voice';
@@ -343,6 +348,37 @@ async function loadModels() {
     select.onchange = () => { agent.model = select.value; store.set('model', select.value); };
 }
 
+/** Quick settings → Voice speed: saved in Studio's settings, used for Reachy's spoken replies. */
+function initVoiceSpeed() {
+    const slider = $<HTMLInputElement>('voice-speed');
+    const label = $('voice-speed-value');
+    const note = $('voice-speed-note');
+    const showValue = () => { label.textContent = `${Number(slider.value).toFixed(2).replace(/0$/, '')}×`; };
+    slider.value = String(config.tts.speed ?? 1);
+    showValue();
+    const save = async () => {
+        const speed = Number(slider.value);
+        try {
+            await api.saveSettings({ tts_speed: speed });
+            config.tts.speed = speed;
+            note.textContent = '';
+        } catch (e) { note.textContent = `Not saved: ${errText(e)}`; }
+    };
+    slider.oninput = showValue;
+    slider.onchange = () => void save();
+    $('voice-speed-reset').onclick = () => { slider.value = '1'; showValue(); void save(); };
+    $('voice-speed-try').onclick = async () => {
+        if (!config.tts.enabled) { note.textContent = 'Set up speech first (Settings, AI & connections).'; return; }
+        note.textContent = 'Speaking…';
+        try {
+            const audio = new Audio(URL.createObjectURL(
+                await api.tts('Howdy! This is how fast I talk now.', undefined, Number(slider.value))));
+            await audio.play();
+            note.textContent = '';
+        } catch (e) { note.textContent = errText(e); }
+    };
+}
+
 async function start() {
     config = await api.config();
     agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
@@ -351,6 +387,7 @@ async function start() {
     $<HTMLInputElement>('opt-speak').checked = store.get('speak') !== '0';
     voice.monitor = $<HTMLInputElement>('opt-monitor').checked;
     applyVoiceAvailability();
+    initVoiceSpeed();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
     startDashboard();

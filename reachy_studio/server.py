@@ -39,7 +39,7 @@ from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
 from reachy_studio.mcp_server import oauth_problem
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
-from reachy_studio.speech import Endpoint, Speech, completion_from
+from reachy_studio.speech import Endpoint, Speech, completion_from, speed_field
 
 log = logging.getLogger("studio.server")
 
@@ -160,7 +160,7 @@ def create_app(state: App) -> FastAPI:
             "robot": robot,
             "llm": {"enabled": st.llm().enabled, "model": s().llm_model},
             "stt": {"enabled": st.stt().enabled},
-            "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice},
+            "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice, "speed": s().tts_speed},
             "systemPrompt": s().system_prompt,
             # The versions this Studio installs on robots (for the "update ready" notice).
             "versions": {"software": daemon_swap.FORK_REF, "conversation": robot_conversation.CONVERSATION_REF},
@@ -310,7 +310,8 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(status_code=400, detail="input is required")
         payload = {"model": body.get("model") or ep.model, "input": text[:4000],
                    "voice": body.get("voice") or s().tts_voice,
-                   "response_format": body.get("response_format") or s().tts_format}
+                   "response_format": body.get("response_format") or s().tts_format,
+                   **speed_field(float(body["speed"]) if body.get("speed") is not None else s().tts_speed)}
         try:
             r = await state.speech.client().post(f"{ep.base_url}/audio/speech", json=payload,
                                                  headers=ep.headers())

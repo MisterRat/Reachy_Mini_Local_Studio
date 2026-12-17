@@ -39,7 +39,7 @@ export interface StudioConfig {
     versions?: { software: string; conversation: string };
     llm: { enabled: boolean; model: string };
     stt: { enabled: boolean };
-    tts: { enabled: boolean; voice: string };
+    tts: { enabled: boolean; voice: string; speed: number };
     systemPrompt: string;
 }
 
@@ -81,7 +81,7 @@ export const api = {
         form.append('file', audio, filename);
         return request<{ text: string }>('/api/stt', { method: 'POST', body: form });
     },
-    tts: (input: string, voice?: string) => request<Blob>('/api/tts', json({ input, voice })),
+    tts: (input: string, voice?: string, speed?: number) => request<Blob>('/api/tts', json({ input, voice, speed })),
     robot: <T>(path: string, body?: unknown) =>
         request<T>(`/api/robot/${path}`, body === undefined ? {} : json(body)),
     /** Any method on the robot's API, through Studio. */

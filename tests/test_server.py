@@ -426,3 +426,18 @@ def test_model_list_for_settings(local, config, fakes):
     assert r["models"] == [] and "http://" in r["error"]
     r = local.post("/api/models/lookup", json={"base_url": "http://127.0.0.1:9/v1"}).json()
     assert r["models"] == [] and "Can't reach" in r["error"]
+
+
+def test_voice_speed(local, config, fakes):
+    config.update(tts_enabled=True)
+    sent = lambda: [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/speech"][-1]["body"]
+    local.post("/api/tts", json={"input": "hello"})
+    assert "speed" not in sent()  # normal speed: the field is left out
+    assert local.put("/api/settings", json={"tts_speed": 1.4}).status_code == 200
+    assert local.get("/api/config").json()["tts"]["speed"] == 1.4
+    local.post("/api/tts", json={"input": "hello"})
+    assert sent()["speed"] == 1.4
+    local.post("/api/tts", json={"input": "hello", "speed": 0.8})  # "Hear it" tries a speed before saving
+    assert sent()["speed"] == 0.8
+    local.put("/api/settings", json={"tts_speed": 9})
+    assert config.settings.tts_speed == 2.0  # kept within 0.5 to 2

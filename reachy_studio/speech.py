@@ -18,6 +18,11 @@ class SpeechError(Exception):
     pass
 
 
+def speed_field(speed: float) -> dict[str, float]:
+    """The OpenAI speech "speed" field, left out at normal speed (not every server knows it)."""
+    return {} if abs(speed - 1.0) < 0.01 else {"speed": speed}
+
+
 @dataclass
 class Endpoint:
     base_url: str
@@ -135,7 +140,7 @@ class Speech:
         s = self.config.settings
         fmt = fmt or s.tts_format or "mp3"
         payload = {"model": ep.model, "input": text[:4000], "voice": voice or s.tts_voice,
-                   "response_format": fmt}
+                   "response_format": fmt, **speed_field(s.tts_speed)}
         try:
             r = await self.client().post(f"{ep.base_url}/audio/speech", json=payload, headers=ep.headers())
         except httpx.HTTPError as e:
