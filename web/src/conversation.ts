@@ -5,7 +5,7 @@
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
-import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show } from './ui.js';
+import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'name', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
@@ -75,12 +75,18 @@ function render() {
     // Going back to Pollen's app only makes sense while ours is installed.
     $<HTMLButtonElement>('cv-pollen').disabled = !ready || !backedUp || !installed?.ours;
     $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
-    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed;
-    $<HTMLButtonElement>('cv-stop').disabled = !ready;
+    // Start while it isn't talking, Stop while it is.
+    const talking = isTalking();
+    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed || talking;
+    $<HTMLButtonElement>('cv-start').title = talking ? 'Reachy is already talking on its own.' : '';
+    $<HTMLButtonElement>('cv-stop').disabled = !ready || !talking;
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
     $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
-    $('cv-page').setAttribute('aria-disabled', String(!ready || !installed?.installed));
+    // The app serves its own page only while it runs (while Reachy talks on its own).
+    const pageUp = ready && !!installed?.installed && isTalking();
+    $('cv-page').setAttribute('aria-disabled', String(!pageUp));
+    $('cv-page').title = pageUp ? '' : "The app's page is there only while Reachy talks on its own: press Start talking first.";
     if (robotId && !backedUp) note(NEED_BACKUP, true);
     syncQuick();
 }
@@ -168,11 +174,16 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
         return null;
     }
     busy = true;
+    const quiet = action === 'conversation';
+    const done = quiet ? () => {} : working();
     render();
     const panel = $('cv-job');
     const log = $('cv-job-log');
-    const quiet = action === 'conversation';
-    if (!quiet) { show(panel, true); log.textContent = ''; }
+    if (!quiet) {
+        show(panel, true);
+        log.textContent = '';
+        panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
     let since = 0;
     let job: Job;
     try {
@@ -184,7 +195,12 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
                 const st = $('cv-job-state');
                 st.textContent = job.state === 'running' ? 'working…' : job.state;
                 st.className = `pill ${job.state === 'running' ? 'busy' : job.state === 'done' ? 'ok' : 'err'}`;
-                if (job.lines.length) { log.textContent += job.lines.join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+                if (job.lines.length) {
+                    log.textContent += job.lines.join('\n') + '\n';
+                    log.scrollTop = log.scrollHeight;
+                    // The latest step, next to the buttons too: the log may be out of sight.
+                    if (job.state === 'running') note(`Working: ${job.lines[job.lines.length - 1]}`);
+                }
             }
             if (job.state !== 'running') break;
             await new Promise((r) => setTimeout(r, 700));
@@ -198,6 +214,7 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
         note(errText(e), true);
         return null;
     } finally {
+        done();
         busy = false;
         render();
     }

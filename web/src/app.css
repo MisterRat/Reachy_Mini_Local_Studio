@@ -239,3 +239,14 @@ button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: 
 .person { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
 .person .row input[type="text"] { flex: 1; min-width: 0; }
 .person textarea { width: 100%; }
+
+/* A task is running: a spinner on the button that started it, and on the "working…" badge. */
+@keyframes spin { to { transform: rotate(360deg); } }
+.working::after, .pill.busy::before {
+    content: ""; display: inline-block; width: .85em; height: .85em; vertical-align: -.12em;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spin .8s linear infinite;
+}
+.working::after { margin-left: .5em; }
+.pill.busy::before { margin-right: .4em; }
+button.working:disabled { opacity: .9; }
