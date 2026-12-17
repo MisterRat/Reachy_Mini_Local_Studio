@@ -104,19 +104,19 @@
 
 <!-- ============================================================ Quick settings -->
 <main id="tab-quick" class="tab page hidden">
-  <p class="hint save-note">Changes save as soon as you make them. In a text box, press Enter or click outside it.</p>
-  <section>
+  <p class="hint save-note">Press a section's Save button to keep its changes. Volume and microphone change right away.</p>
+  <section data-save>
     <h2>Sound</h2>
-    <label class="volume">Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
+    <label class="volume" data-live>Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
     <label class="switch"><input id="opt-speak" type="checkbox" checked><span></span> Reachy speaks its replies</label>
     <label class="volume">Speed <input id="voice-speed" title="How fast Reachy talks: in the chat and when it talks on its own" type="range" min="0.5" max="2" step="0.05" value="1"><span id="voice-speed-value">1.0×</span></label>
     <div class="row"><button id="voice-speed-try" type="button" class="secondary small">Hear it</button><button id="voice-speed-reset" type="button" class="secondary small">Normal speed</button><span id="voice-speed-note" class="hint"></span></div>
     <label class="switch"><input id="opt-monitor" type="checkbox"><span></span> Also play Reachy's voice on this computer</label>
-    <label class="volume">Microphone <input id="mic" type="range" min="0" max="100" value="50"><span id="mic-value"></span></label>
+    <label class="volume" data-live>Microphone <input id="mic" type="range" min="0" max="100" value="50"><span id="mic-value"></span></label>
     <div class="row"><button id="test-sound" type="button" class="secondary">Play a test sound</button></div>
   </section>
 
-  <section>
+  <section data-save>
     <h2>How Reachy moves</h2>
     <label class="switch"><input id="opt-tracking" type="checkbox"><span></span> Follow faces with its head</label>
     <label class="switch"><input id="opt-wobble" type="checkbox"><span></span> Move its head while it talks or plays sounds</label>
@@ -135,7 +135,7 @@
     <p id="sounds-note" class="hint"></p>
   </section>
 
-  <section>
+  <section data-save>
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
     <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
@@ -143,28 +143,20 @@
     <p class="hint">When Reachy talks on its own (the talking-head button), it uses the model set up on your voice server instead.</p>
   </section>
 
-  <section>
+  <section data-save>
     <h2>Talking on its own</h2>
     <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Turn it on and off with the talking-head button next to the microphone on the Reachy tab.</p>
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
-    <label class="switch"><input id="q-cv-nameMode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
+    <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <div class="row name-fields">
-      <label class="stack">Its name <input id="q-cv-name" type="text" placeholder="Reachy"></label>
-      <label class="stack">Follow-up time (seconds) <input id="q-cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
+      <label class="stack">Its name <input id="q-cv-name" data-save-group="name-mode" type="text" placeholder="Reachy"></label>
+      <label class="stack">Follow-up time (seconds) <input id="q-cv-followUpSeconds" data-save-group="name-mode" type="number" min="0" max="120" placeholder="8"></label>
     </div>
     <p class="hint">After it answers, you can keep the conversation going without saying its name for that long (0: say the name every time). Saving restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
-    <p id="q-live-off" class="hint">Personality, voice, language, memory and camera can be changed here while Reachy talks on its own.</p>
+    <p id="q-live-off" class="hint">Personality, language, memory and camera can be changed here while Reachy talks on its own.</p>
     <div id="q-live" class="hidden">
       <label class="stack">Personality <select id="q-personality"></select></label>
-      <label class="stack">Voice
-        <span class="row voice-row">
-          <input id="q-voice" type="text" list="cv-voices" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)">
-          <button id="q-voice-try" type="button" class="secondary small">Try</button>
-          <button id="q-voice-keep" type="button" class="secondary small">Keep</button>
-        </span>
-      </label>
-      <p class="hint">Pick one or type any voice your voice server knows, mixes included. <em>Try</em> uses it until the next restart, <em>Keep</em> saves it for this personality.</p>
       <label class="stack">Language <select id="q-language"></select></label>
       <label class="switch"><input id="q-memory" type="checkbox"><span></span> Remember things about you between conversations</label>
       <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
@@ -173,7 +165,7 @@
     <datalist id="cv-voices"></datalist>
   </section>
 
-  <section>
+  <section data-save>
     <h2>Look</h2>
     <label class="stack">Theme
       <select id="theme">

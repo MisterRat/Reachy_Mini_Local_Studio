@@ -85,7 +85,6 @@ async function loadAll() {
         // Voice: suggestions from the app; the box stays editable for mixes and your server's own names.
         const list = $('cv-voices');
         list.replaceChildren(...voices.map((v) => h('option', { value: v })));
-        $<HTMLInputElement>('q-voice').value = status.voice ?? '';
         // Language.
         for (const id of ['q-language', 'cv-language']) {
             const sel = $<HTMLSelectElement>(id);
@@ -311,15 +310,6 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
 
     // Quick settings
     $('q-personality').onchange = () => void usePersonality($<HTMLSelectElement>('q-personality').value, true, 'q-live-note');
-    $('q-voice-try').onclick = () => {
-        const voice = $<HTMLInputElement>('q-voice').value.trim();
-        void rpc<{ status?: string }>('voices.apply', { voice }).then((r) => note('q-live-note', r.status ?? 'Voice changed.'), fail('q-live-note'));
-    };
-    $('q-voice-keep').onclick = () => {
-        const voice = $<HTMLInputElement>('q-voice').value.trim();
-        void rpc<{ status?: string }>('voices.save', { voice })
-            .then((r) => note('q-live-note', `${r.status ?? 'Voice changed.'} Kept for this personality.`), fail('q-live-note'));
-    };
     for (const [q, cv, method] of [['q-memory', 'cv-memory', 'memory.set_enabled'], ['q-camera', 'cv-camera', 'vision.set']] as const) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;
