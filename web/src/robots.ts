@@ -1,6 +1,6 @@
 /** Robots tab: find robots, keep a list, manage their daemon and access token. */
 
-import { ApiError, api, type BackupList, type IdleInfo, type Job, type Robot, type WifiStatus } from './api.js';
+import { ApiError, api, type BackupList, type IdleInfo, type IdleSettings, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
 import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
 
@@ -182,6 +182,8 @@ function idleStateText(info: IdleInfo): string {
     return `Now: ${label[st.state] ?? st.state}. ${st.reason}.`.replace('..', '.');
 }
 
+let idleSeen: IdleSettings | null = null;
+
 async function loadIdle(id: string) {
     idleFor = id;
     $('idle-note').textContent = 'Asking the robot…';
@@ -195,10 +197,15 @@ async function loadIdle(id: string) {
         return;
     }
     const s = info.settings;
+    idleSeen = s;
     $<HTMLInputElement>('idle-enabled').checked = s.enabled;
     $<HTMLInputElement>('idle-breathing').checked = s.breathing;
     $<HTMLInputElement>('idle-look').checked = s.look_around;
     $<HTMLInputElement>('idle-antennas').checked = s.antennas;
+    // Older robot software has no idle moves: the option only shows when the robot knows it.
+    const moves = $<HTMLInputElement>('idle-moves');
+    moves.checked = !!s.moves;
+    show(moves.closest('label')!, typeof s.moves === 'boolean');
     $<HTMLSelectElement>('idle-pace').value = s.pace;
     $<HTMLInputElement>('idle-after').value = String(s.start_after_s);
     $<HTMLInputElement>('idle-limit').value = String(s.time_limit_min);
@@ -225,6 +232,7 @@ async function saveIdle() {
             breathing: $<HTMLInputElement>('idle-breathing').checked,
             look_around: $<HTMLInputElement>('idle-look').checked,
             antennas: $<HTMLInputElement>('idle-antennas').checked,
+            ...(typeof idleSeen?.moves === 'boolean' ? { moves: $<HTMLInputElement>('idle-moves').checked } : {}),
             pace: $<HTMLSelectElement>('idle-pace').value as 'calm' | 'normal' | 'lively',
             start_after_s: after,
             time_limit_min: limit,

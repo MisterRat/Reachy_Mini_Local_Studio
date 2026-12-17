@@ -25,7 +25,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from reachy_studio import __version__
+from reachy_studio import __version__, expressions
 from reachy_studio.config import Config
 from reachy_studio.mcp_auth import SCOPE, StudioOAuthProvider
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
@@ -145,13 +145,26 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MC
 
     @mcp.tool(annotations=READ)
     async def list_emotions(robot: str | None = None) -> str:
-        """Recorded expressive animations available on the robot."""
-        return await call("GET", f"move/recorded-move-datasets/list/{EMOTIONS_DATASET}", robot)
+        """Feelings the robot can act out (see play_emotion)."""
+        try:
+            names = await robots.json("GET", f"move/recorded-move-datasets/list/{EMOTIONS_DATASET}",
+                                      robot_id=rid(robot))
+            return json.dumps(list(expressions.group_moves(names or [])))
+        except (RobotUnavailable, KeyError, TypeError) as e:
+            return _err(e)
 
     @mcp.tool(annotations=ACT)
     async def play_emotion(name: str, robot: str | None = None) -> str:
-        """Play a recorded expressive animation (see list_emotions)."""
-        return await call("POST", f"move/play/recorded-move-dataset/{EMOTIONS_DATASET}/{name}", robot)
+        """Act out a feeling with the robot's body (one of list_emotions); a random take plays each time."""
+        try:
+            r = rid(robot)
+            names = await robots.json("GET", f"move/recorded-move-datasets/list/{EMOTIONS_DATASET}", robot_id=r)
+            take = expressions.pick_take(names or [], name)
+            if take is None:
+                return _err(ValueError(f"unknown feeling {name!r}; see list_emotions"))
+            return await call("POST", f"move/play/recorded-move-dataset/{EMOTIONS_DATASET}/{take}", robot)
+        except (RobotUnavailable, KeyError, TypeError) as e:
+            return _err(e)
 
     @mcp.tool(annotations=ACT)
     async def stop_moves(robot: str | None = None) -> str:

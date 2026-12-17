@@ -7,6 +7,7 @@
 
 import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
+import { parseTags } from './expressions.js';
 import { $, errText, h, show } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
@@ -210,7 +211,8 @@ const partial: Record<string, HTMLElement | null> = { user: null, assistant: nul
 function onTranscript(p: Record<string, unknown>) {
     if (!$<HTMLInputElement>('opt-transcript').checked) return;
     const role = p.role === 'assistant' ? 'assistant' : 'user';
-    const text = String(p.text ?? '').trim();
+    // [feeling] tags are for the body, never shown.
+    const text = parseTags(String(p.text ?? ''), new Map()).text;
     if (!text) return;
     let el = partial[role];
     if (!el) {
