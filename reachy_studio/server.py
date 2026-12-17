@@ -210,7 +210,8 @@ def create_app(state: App) -> FastAPI:
         except httpx.HTTPError as e:
             return {"models": [], "error": f"Can't reach {base}: {e or type(e).__name__}"}
         if r.status_code >= 400:
-            return {"models": [], "error": f"{base} answered HTTP {r.status_code}" + (" (check the API key)" if r.status_code in (401, 403) else "")}
+            hint = " (check the API key)" if r.status_code in (401, 403) else ""
+            return {"models": [], "error": f"{base} answered HTTP {r.status_code}{hint}"}
         try:
             data = r.json()
         except ValueError:

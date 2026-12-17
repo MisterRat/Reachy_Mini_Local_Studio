@@ -430,7 +430,9 @@ def test_model_list_for_settings(local, config, fakes):
 
 def test_voice_speed(local, config, fakes):
     config.update(tts_enabled=True)
-    sent = lambda: [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/speech"][-1]["body"]
+    def sent():
+        return [x for x in fakes.LLM_REQUESTS if x["path"] == "/v1/audio/speech"][-1]["body"]
+
     local.post("/api/tts", json={"input": "hello"})
     assert "speed" not in sent()  # normal speed: the field is left out
     assert local.put("/api/settings", json={"tts_speed": 1.4}).status_code == 200
