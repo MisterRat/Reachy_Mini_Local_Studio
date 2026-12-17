@@ -80,7 +80,10 @@ function render() {
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
     $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
-    $('cv-page').setAttribute('aria-disabled', String(!ready || !installed?.installed));
+    // The app serves its own page only while it runs (while Reachy talks on its own).
+    const pageUp = ready && !!installed?.installed && isTalking();
+    $('cv-page').setAttribute('aria-disabled', String(!pageUp));
+    $('cv-page').title = pageUp ? '' : "The app's page is there only while Reachy talks on its own: press Start talking first.";
     if (robotId && !backedUp) note(NEED_BACKUP, true);
     syncQuick();
 }
