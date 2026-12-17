@@ -117,10 +117,8 @@ jobs:
         include:
           - { name: Windows, os: windows-latest, artifact: ReachyMiniLocalStudio-windows-x64 }
           - { name: Linux, os: ubuntu-22.04, artifact: ReachyMiniLocalStudio-linux-x64 }
+    # No Mac builds: Mac support is paused (the last Mac app is in v0.2.4).
     runs-on: ${{ matrix.os }}
-    # GitHub often has no Mac machine free: a Mac build that fails or never starts
-    # doesn't hold up the release (it goes out with Windows and Linux).
-    continue-on-error: ${{ matrix.name == 'macOS' }}
     env:
       REACHY_STUDIO_NO_KEYRING: "1"
     steps:
@@ -161,13 +159,6 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item dist\ReachyMiniLocalStudio.exe out\
-      - name: Self-test and package (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          export REACHY_STUDIO_HOME="$RUNNER_TEMP/studio-home"
-          "dist/Reachy Mini Local Studio.app/Contents/MacOS/Reachy Mini Local Studio" --self-test
-          mkdir -p out
-          ditto -c -k --keepParent "dist/Reachy Mini Local Studio.app" "out/${{ matrix.artifact }}.zip"
       - name: Self-test and package (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -199,17 +190,13 @@ jobs:
           merge-multiple: true
       - name: Name the Windows exe after the release
         run: mv out/ReachyMiniLocalStudio.exe "out/ReachyMiniLocalStudio-windows-x64.exe"
-      - name: Windows and Linux are required, Mac is optional
+      - name: Windows and Linux are required
         id: files
         run: |
           ls -l out
           test -f out/ReachyMiniLocalStudio-windows-x64.exe || { echo "::error::No Windows build"; exit 1; }
           test -f out/ReachyMiniLocalStudio-linux-x64.tar.gz || { echo "::error::No Linux build"; exit 1; }
-          if [ -f out/ReachyMiniLocalStudio-macos-arm64.zip ]; then
-            echo "note=" >> "$GITHUB_OUTPUT"
-          else
-            echo "note=No Mac app: macOS builds are paused. The last one is in v0.2.4." >> "$GITHUB_OUTPUT"
-          fi
+          echo "note=No Mac app: macOS builds are paused. The last one is in v0.2.4." >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
