@@ -3,6 +3,7 @@ import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-ro
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation, isTalking } from './conversation.js';
+import { initEditMenu } from './editmenu.js';
 import { initExtras } from './extras.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
 import { initConversationLive, sayToReachy } from './convlive.js';
@@ -353,6 +354,7 @@ async function start() {
     startDashboard();
     initLive3d(() => !!config?.robot);
     initExtras();
+    initEditMenu();
     initConversationLive({ addMessage });
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
