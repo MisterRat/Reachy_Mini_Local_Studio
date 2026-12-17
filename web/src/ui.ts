@@ -91,3 +91,23 @@ function modal(message: string, opts: { input?: boolean; cancel?: boolean; ok?: 
 export const ask = (message: string) => modal(message, { input: true, cancel: true });
 export const confirmBox = async (message: string, ok = 'OK') => (await modal(message, { cancel: true, ok })) !== null;
 export const alertBox = async (message: string) => { await modal(message, {}); };
+
+// ------------------------------------------------------------ busy buttons
+
+let lastPressed: HTMLElement | null = null;
+let lastPressedAt = 0;
+document.addEventListener('click', (e) => {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('button, label');
+    // A confirmation box's own buttons don't count: the button that opened it does.
+    if (el && !el.closest('dialog')) { lastPressed = el; lastPressedAt = Date.now(); }
+}, true);
+
+/** Show a spinner on the button (or switch) the user just pressed, until the returned function is called.
+ *  A task that started without a press (or after a confirmation) still marks the button pressed for it. */
+export function working(el: HTMLElement | null = null): () => void {
+    el ??= Date.now() - lastPressedAt < 60_000 ? lastPressed : null;
+    if (!el || !el.isConnected) return () => {};
+    el.classList.add('working');
+    el.setAttribute('aria-busy', 'true');
+    return () => { el.classList.remove('working'); el.removeAttribute('aria-busy'); };
+}

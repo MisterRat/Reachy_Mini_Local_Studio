@@ -5,7 +5,7 @@
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
-import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show } from './ui.js';
+import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'name', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
@@ -168,11 +168,16 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
         return null;
     }
     busy = true;
+    const quiet = action === 'conversation';
+    const done = quiet ? () => {} : working();
     render();
     const panel = $('cv-job');
     const log = $('cv-job-log');
-    const quiet = action === 'conversation';
-    if (!quiet) { show(panel, true); log.textContent = ''; }
+    if (!quiet) {
+        show(panel, true);
+        log.textContent = '';
+        panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
     let since = 0;
     let job: Job;
     try {
@@ -184,7 +189,12 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
                 const st = $('cv-job-state');
                 st.textContent = job.state === 'running' ? 'working…' : job.state;
                 st.className = `pill ${job.state === 'running' ? 'busy' : job.state === 'done' ? 'ok' : 'err'}`;
-                if (job.lines.length) { log.textContent += job.lines.join('\n') + '\n'; log.scrollTop = log.scrollHeight; }
+                if (job.lines.length) {
+                    log.textContent += job.lines.join('\n') + '\n';
+                    log.scrollTop = log.scrollHeight;
+                    // The latest step, next to the buttons too: the log may be out of sight.
+                    if (job.state === 'running') note(`Working: ${job.lines[job.lines.length - 1]}`);
+                }
             }
             if (job.state !== 'running') break;
             await new Promise((r) => setTimeout(r, 700));
@@ -198,6 +208,7 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
         note(errText(e), true);
         return null;
     } finally {
+        done();
         busy = false;
         render();
     }

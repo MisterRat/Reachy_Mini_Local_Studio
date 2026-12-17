@@ -2,7 +2,7 @@
 
 import { ApiError, api, type BackupList, type IdleInfo, type IdleSettings, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
-import { $, ROBOTS_CHANGED, alertBox, ask, confirmBox, copy, emit, errText, h, on, show } from './ui.js';
+import { $, alertBox, ask, confirmBox, copy, emit, errText, h, on, ROBOTS_CHANGED, show, working } from './ui.js';
 
 let robots: Robot[] = [];
 let selected: string | null = null; // robot shown in the detail panel
@@ -307,8 +307,10 @@ async function runDaemon(action: string) {
  *  started somewhere else (the setup wizard, or before this window was opened). */
 async function followJob(jobId: string, action: string) {
     jobRunning = true;
+    const done = working();
     setDaemonButtons(false);
     show($('job'), true);
+    $('job').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     $('job-log').textContent = '';
     let since = 0;
     let job: Job;
@@ -333,6 +335,7 @@ async function followJob(jobId: string, action: string) {
     } catch (e) {
         $('job-log').textContent += `\nLost track of this task: ${errText(e)}\n`;
     } finally {
+        done();
         jobRunning = false;
         setDaemonButtons(true);
         if (selected) await loadBackups(selected);
