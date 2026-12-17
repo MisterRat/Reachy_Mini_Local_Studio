@@ -94,6 +94,11 @@ async def transcriptions(request: Request):
     return {"text": "hello robot"}
 
 
+@llm.get("/v1/audio/voices")
+async def voices_list():
+    return {"voices": ["am_fenrir", "af_heart", "bm_george"]}
+
+
 @llm.post("/v1/audio/speech")
 async def speech(request: Request):
     body = await request.json()

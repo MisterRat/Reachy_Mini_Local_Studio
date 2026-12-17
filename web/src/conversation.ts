@@ -14,6 +14,8 @@ let robotId: string | null = null;
 let robotName = '';
 let busy = false;
 let backedUp = false;
+interface AppBackup { name: string; version: string | null; release: string; bytes: number; created: string }
+let appBackups: AppBackup[] = [];
 let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
 let state: ConversationState | null = null;
 let settingsLoaded = false;
@@ -74,6 +76,11 @@ function render() {
     $<HTMLButtonElement>('cv-install').title = backedUp ? '' : NEED_BACKUP;
     // Going back to Pollen's app only makes sense while ours is installed.
     $<HTMLButtonElement>('cv-pollen').disabled = !ready || !backedUp || !installed?.ours;
+    const last = appBackups[0];
+    $<HTMLButtonElement>('cv-undo').disabled = !ready || !backedUp || !last;
+    $('cv-undo-note').textContent = last
+        ? `Would put back ${last.release || last.version} (backed up ${last.created.replace('T', ' ')}).`
+        : 'No backup of the conversation app on this computer yet.';
     $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
     // Start while it isn't talking, Stop while it is.
     const talking = isTalking();
@@ -206,8 +213,10 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
             await new Promise((r) => setTimeout(r, 700));
         }
         if (job.state === 'failed') note(job.error?.split('\n')[0] ?? 'Failed.', true);
-        const res = job.result as { conversation?: typeof installed; settings?: ConversationSettings } | null;
+        const res = job.result as { conversation?: typeof installed; settings?: ConversationSettings;
+            appBackups?: AppBackup[] } | null;
         if (res?.conversation) installed = res.conversation;
+        if (res?.appBackups) appBackups = res.appBackups;
         if (res?.settings) fill(res.settings);
         return job;
     } catch (e) {
@@ -271,21 +280,30 @@ export function initConversation() {
     $('cv-install').onclick = async () => {
         const ours = !!installed?.ours;
         const ok = await confirmBox(`${ours ? 'Update' : 'Install'} our conversation app on ${robotName}?\n\n`
-            + 'Studio downloads it from GitHub on this computer, makes a fresh backup of the robot, then installs it '
-            + "in place of Pollen's copy (a few minutes). Your personalities, memory and settings are kept. "
-            + 'To go back, restore that backup (Robots tab, Backups).', ours ? 'Update' : 'Install');
+            + 'Studio downloads it from GitHub on this computer, backs up the conversation app and its settings '
+            + "as they are now (a few MB), then installs it in place of the one there. Your personalities, memory and "
+            + 'settings are kept. To go back, press Undo the last update (If something goes wrong).', ours ? 'Update' : 'Install');
         if (!ok) return;
         const job = await task('conversation-install');
         if (job?.state === 'done') { note('Installed. Set the voice server below, then press Start talking.'); await loadState(); }
     };
     $('cv-pollen').onclick = async () => {
         const ok = await confirmBox(`Put Pollen's own conversation app back on ${robotName}?\n\n`
-            + "Studio makes a fresh backup first, then puts Pollen's copy back from the robot's factory copy "
+            + "Studio backs up the conversation app first, then puts Pollen's copy back from the robot's factory copy "
             + "(Pollen's package if it has none, which needs internet). Your personalities, memory and settings stay. "
             + 'You can install ours again any time.', "Use Pollen's app");
         if (!ok) return;
         const job = await task('conversation-pollen');
         if (job?.state === 'done') { note("Pollen's conversation app is back."); await refreshConversation(); }
+    };
+    $('cv-undo').onclick = async () => {
+        const last = appBackups[0];
+        if (!last) return;
+        const ok = await confirmBox(`Put back the conversation app ${last.release || last.version} on ${robotName}, `
+            + `with its settings as they were on ${last.created.replace('T', ' at ')}?`, 'Put it back');
+        if (!ok) return;
+        const job = await task('conversation-undo', { backup: last.name });
+        if (job?.state === 'done') { note('The conversation app from before is back.'); await refreshConversation(); }
     };
     $('cv-save').onclick = async () => {
         const job = await task('conversation-settings', { settings: collect() });
