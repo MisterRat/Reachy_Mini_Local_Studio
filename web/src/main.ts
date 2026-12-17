@@ -6,7 +6,7 @@ import { initConversation, isTalking } from './conversation.js';
 import { initEditMenu } from './editmenu.js';
 import { initExtras } from './extras.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
-import { initConversationLive, sayToReachy } from './convlive.js';
+import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed } from './convlive.js';
 import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
@@ -208,9 +208,8 @@ function applyVoiceAvailability() {
     if (!config.tts.enabled) speak.checked = false;
     else if (speak.disabled) speak.checked = store.get('speak') !== '0'; // speech was just turned on
     $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
-    for (const id of ['voice-speed', 'voice-speed-try', 'voice-speed-reset']) {
-        $<HTMLInputElement>(id).disabled = !config.tts.enabled;
-    }
+    // The speed is for the chat's voice and for Reachy talking on its own; only "Hear it" needs speech here.
+    $<HTMLButtonElement>('voice-speed-try').disabled = !config.tts.enabled;
     $<HTMLInputElement>('voice-speed').value = String(config.tts.speed ?? 1);
     $<HTMLInputElement>('voice-speed').dispatchEvent(new Event('input'));
     $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
@@ -362,8 +361,14 @@ function initVoiceSpeed() {
             await api.saveSettings({ tts_speed: speed });
             config.tts.speed = speed;
             note.textContent = '';
-        } catch (e) { note.textContent = `Not saved: ${errText(e)}`; }
+        } catch (e) { note.textContent = `Not saved: ${errText(e)}`; return; }
+        // Reachy talking on its own (the conversation app) uses the same speed.
+        try {
+            const live = await setLiveSpeed(speed);
+            note.textContent = live ? `Saved. Talking on its own: ${live}` : 'Saved.';
+        } catch (e) { note.textContent = `Saved for the chat. ${errText(e)}`; }
     };
+    followVoiceSpeed(() => Number(slider.value));
     slider.oninput = showValue;
     slider.onchange = () => void save();
     $('voice-speed-reset').onclick = () => { slider.value = '1'; showValue(); void save(); };
