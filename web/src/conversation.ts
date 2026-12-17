@@ -75,8 +75,11 @@ function render() {
     // Going back to Pollen's app only makes sense while ours is installed.
     $<HTMLButtonElement>('cv-pollen').disabled = !ready || !backedUp || !installed?.ours;
     $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
-    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed;
-    $<HTMLButtonElement>('cv-stop').disabled = !ready;
+    // Start while it isn't talking, Stop while it is.
+    const talking = isTalking();
+    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed || talking;
+    $<HTMLButtonElement>('cv-start').title = talking ? 'Reachy is already talking on its own.' : '';
+    $<HTMLButtonElement>('cv-stop').disabled = !ready || !talking;
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
     $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
