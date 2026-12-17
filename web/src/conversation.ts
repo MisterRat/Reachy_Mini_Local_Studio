@@ -5,7 +5,7 @@
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
-import { $, confirmBox, errText, h, show } from './ui.js';
+import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'name', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
@@ -117,8 +117,22 @@ function syncQuick() {
                         : running ? 'Reachy is talking on its own now.' : 'Ready.';
 }
 
+/** Built-in voice or the user's own speech-to-speech server: show what applies. */
+function showVoiceSource() {
+    const builtin = $<HTMLSelectElement>('cv-voiceSource').value === 'builtin';
+    show($('cv-voiceUrl-row'), !builtin);
+    $('cv-voice-hint').textContent = builtin
+        ? 'Built in: the conversation app on the robot listens, asks your AI model and speaks with your voice server, '
+          + 'using Settings, AI & connections (pick the model there). Studio copies them to the robot when you save, '
+          + 'and again whenever you change them.'
+        : 'Your own speech-to-speech server: its address, e.g. ws://192.168.1.20:8765/v1/realtime.';
+}
+
 function fill(s: ConversationSettings) {
     for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
+    // Not set up yet (no voice server address): the built-in voice is the natural start.
+    $<HTMLSelectElement>('cv-voiceSource').value = s.voiceSource === 'builtin' || !s.voiceUrl ? 'builtin' : 'server';
+    showVoiceSource();
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
     settingsLoaded = true;
     $<HTMLInputElement>('q-cv-nameMode').checked = !!s.nameMode;
@@ -132,7 +146,10 @@ export function isTalking(): boolean {
 }
 
 function collect(): Record<string, unknown> {
-    const out: Record<string, unknown> = { nameMode: $<HTMLInputElement>('cv-nameMode').checked };
+    const out: Record<string, unknown> = {
+        nameMode: $<HTMLInputElement>('cv-nameMode').checked,
+        voiceSource: $<HTMLSelectElement>('cv-voiceSource').value,
+    };
     for (const f of FIELDS) out[f] = $<HTMLInputElement>(`cv-${f}`).value.trim();
     return out;
 }
@@ -255,6 +272,15 @@ export function initConversation() {
         const job = await task('conversation-settings', { settings: collect() });
         if (job?.state === 'done') note('Saved on the robot.');
     };
+    $<HTMLSelectElement>('cv-voiceSource').onchange = showVoiceSource;
+    // The built-in voice uses Studio's AI and voice settings: when they change, copy them to the robot.
+    on(SETTINGS_CHANGED, () => {
+        if (!settingsLoaded || busy || !installed?.ours || !backedUp) return;
+        if ($<HTMLSelectElement>('cv-voiceSource').value !== 'builtin') return;
+        void task('conversation-settings', { settings: collect() }).then((job) => {
+            if (job?.state === 'done') note('Your new AI and voice settings are on the robot too.');
+        });
+    });
     $('cv-start').onclick = () => void control('start');
     $('cv-stop').onclick = () => void control('stop');
     $<HTMLInputElement>('cv-wake').onchange = () => void control('wake', { on: $<HTMLInputElement>('cv-wake').checked });

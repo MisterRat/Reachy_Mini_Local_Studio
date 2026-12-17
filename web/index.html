@@ -345,7 +345,7 @@
       <span id="cv-robot" class="hint"></span>
       <button id="cv-refresh" class="secondary">Check again</button>
     </div>
-    <p class="hint">Reachy talks by itself with the conversation app on the robot: it works with this computer off, and can start when you touch an antenna. Studio installs our local-first version of Pollen's app (nothing goes to the internet unless you turn it on) and sets it up; the voice comes from your own speech-to-speech server.</p>
+    <p class="hint">Reachy talks by itself with the conversation app on the robot: it works with this computer off, and can start when you touch an antenna. Studio installs our local-first version of Pollen's app (nothing goes to the internet unless you turn it on) and sets it up. Its voice comes from your own AI model and voice servers (Settings, AI &amp; connections), or from a speech-to-speech server of your own.</p>
     <p id="cv-note" class="hint"></p>
     <ul id="cv-status" class="checks"></ul>
     <div class="row">
@@ -359,8 +359,15 @@
   <section>
     <h2>Settings</h2>
     <p class="hint">Saved on the robot. The conversation restarts to use them.</p>
+    <p id="cv-voice-hint" class="hint"></p>
     <div class="grid2">
-      <label class="stack">Voice server (speech-to-speech) <input id="cv-voiceUrl" type="text" placeholder="ws://192.168.1.20:8765/v1/realtime"></label>
+      <label class="stack">Reachy's voice
+        <select id="cv-voiceSource">
+          <option value="builtin">Built in: my AI model, speech recognition and voice</option>
+          <option value="server">My own voice server (speech-to-speech)</option>
+        </select>
+      </label>
+      <label class="stack" id="cv-voiceUrl-row">Voice server address <input id="cv-voiceUrl" type="text" placeholder="ws://192.168.1.20:8765/v1/realtime"></label>
       <label class="stack">Time zone <input id="cv-timezone" type="text" placeholder="e.g. Europe/Paris (empty: the robot's)"></label>
     </div>
     <h3>Answer only when it hears its name</h3>

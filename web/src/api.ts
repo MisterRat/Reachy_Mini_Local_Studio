@@ -153,7 +153,7 @@ export interface ConversationState {
     telemetry?: { enabled: boolean; blocked: boolean } | null;
 }
 export interface ConversationSettings {
-    voiceUrl: string; voiceMode?: string; nameMode: boolean; name: string; followUpSeconds: string;
+    voiceUrl: string; voiceMode?: string; voiceSource?: 'builtin' | 'server'; nameMode: boolean; name: string; followUpSeconds: string;
     searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
 }
 export interface Robot {

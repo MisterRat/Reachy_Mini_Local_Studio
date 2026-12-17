@@ -200,3 +200,28 @@ def test_pollen_back_fails_loudly_when_ours_stays():
     ])
     with pytest.raises(daemon_swap.SwapError, match="backup"):
         rc.install_pollen(robot, lambda _l: None)
+
+
+@posix_only
+def test_builtin_voice_writes_the_bridge_settings(robot, tmp_path):
+    """The built-in voice: the app talks to its own voice server, which gets Studio's servers; keys stay private."""
+    folder = tmp_path / rc.INSTANCE
+    servers = {"llm_url": "http://ai.example/v1", "llm_key": "llm-secret", "llm_model": "my-model",
+               "stt_url": "http://ai.example/v1", "stt_key": "llm-secret", "stt_model": "whisper-1",
+               "tts_url": "http://voice.example/v1", "tts_key": "tts-secret", "tts_model": "kokoro",
+               "tts_voice": "am_fenrir"}
+    saved = rc.write_settings(robot, {"voiceSource": "builtin", "name": "Luna"}, servers)
+    assert saved["voiceSource"] == "builtin" and saved["voiceUrl"] == ""
+    bridge_file = folder / "voice_bridge.json"
+    bridge = json.loads(bridge_file.read_text())
+    assert bridge["enabled"] is True and bridge["port"] == rc.BRIDGE_PORT
+    assert bridge["llm_model"] == "my-model" and bridge["tts_key"] == "tts-secret"
+    assert (bridge_file.stat().st_mode & 0o777) == 0o600
+    js = json.loads((folder / "settings.json").read_text())
+    assert js["hf_ws_url"] == rc.BRIDGE_URL and js["hf_connection_mode"] == "local"
+    assert rc.read_settings(robot)["voiceSource"] == "builtin"
+    # Back to an own speech-to-speech server: the bridge is switched off, its servers are kept.
+    saved = rc.write_settings(robot, {"voiceSource": "server", "voiceUrl": "ws://voice-server:8765/v1/realtime"})
+    assert saved["voiceSource"] == "server" and saved["voiceUrl"] == "ws://voice-server:8765/v1/realtime"
+    bridge = json.loads(bridge_file.read_text())
+    assert bridge["enabled"] is False and bridge["llm_key"] == "llm-secret"

@@ -149,7 +149,8 @@ def create_app(state: App) -> FastAPI:
             robot = {"id": entry.id, "name": entry.name, "host": entry.host,
                      "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id),
                      "connection": entry.connection, "relay": None,
-                     "softwareRef": entry.software_ref, "conversationRelease": entry.conversation_release}
+                     "softwareRef": entry.software_ref, "conversationRelease": entry.conversation_release,
+                     "conversationVoice": entry.conversation_voice}
             if entry.connection == "relay":
                 # The browser SDK's relay mode: same protocol for Hugging Face and your Worker.
                 robot["relay"] = {"url": config.relay_base(), "token": config.relay_token(),
@@ -724,6 +725,25 @@ def create_app(state: App) -> FastAPI:
 
     # ------------------------------------------------------------ daemon management (SSH)
 
+    def bridge_servers() -> dict[str, Any]:
+        """Studio's AI, speech recognition and voice settings, for the robot's built-in voice server."""
+        st, sp = s(), state.speech
+        llm = sp.llm()
+        if not llm.base_url:
+            raise daemon_swap.SwapError("Set up the AI model first (Settings, AI & connections).")
+        if not st.llm_model:
+            raise daemon_swap.SwapError("Pick the AI model first (Settings, AI & connections, Model).")
+        # The same addresses and keys Studio itself uses (an empty speech URL means the AI model's server).
+        stt_url = sp._voice_base(st.stt_base_url, llm.base_url)
+        tts_url = sp._voice_base(st.tts_base_url, llm.base_url)
+        return {
+            "llm_url": llm.base_url, "llm_key": llm.api_key or "", "llm_model": st.llm_model,
+            "stt_url": stt_url, "stt_model": st.stt_model,
+            "stt_key": (config.secrets.get("stt_api_key") if st.stt_base_url else llm.api_key) or "",
+            "tts_url": tts_url, "tts_model": st.tts_model, "tts_voice": st.tts_voice,
+            "tts_key": (config.secrets.get("tts_api_key") if st.tts_base_url else llm.api_key) or "",
+        }
+
     @app.post("/api/robots/{robot_id}/daemon", dependencies=auth)
     async def daemon_action(robot_id: str, request: Request) -> dict[str, Any]:
         entry = get_entry(robot_id)
@@ -829,7 +849,9 @@ def create_app(state: App) -> FastAPI:
                     config.update_robot(entry.id, conversation_release=(
                         "none" if not found.get("installed") else
                         str(found.get("release") or "") if found.get("ours") else "pollen"))
-                    return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
+                    current = robot_conversation.read_settings(robot)
+                    config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
+                    return {"conversation": found, "settings": current}
                 if action == "conversation-install":
                     wheel = robot_conversation.fetch_wheel(config.folder / "downloads" / "conversation", emit)
                     emit("A fresh backup first …")
@@ -859,7 +881,13 @@ def create_app(state: App) -> FastAPI:
                         http_robot("POST", f"apps/start-app/{CONV}")
                     return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
                 if action == "conversation-settings":
-                    saved = robot_conversation.write_settings(robot, b.get("settings") or {})
+                    wanted = b.get("settings") or {}
+                    servers = bridge_servers() if wanted.get("voiceSource") == "builtin" else None
+                    if servers is not None:
+                        emit("Reachy's built-in voice uses your AI model, speech recognition and voice "
+                             "from Settings, AI & connections.")
+                    saved = robot_conversation.write_settings(robot, wanted, servers)
+                    config.update_robot(entry.id, conversation_voice=saved.get("voiceSource") or "server")
                     emit("Saved on the robot.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses them …")
