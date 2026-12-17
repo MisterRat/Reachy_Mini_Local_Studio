@@ -7,4 +7,4 @@ checks it against GitHub's SHA-256 and installs it on the robot.
 """
 
 CONVERSATION_REPO = "MisterRat/reachy_mini_conversation_app"
-CONVERSATION_REF = "v1.3.1-local.4"
+CONVERSATION_REF = "v1.3.1-local.6"
