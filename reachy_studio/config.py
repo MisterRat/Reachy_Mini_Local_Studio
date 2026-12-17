@@ -144,6 +144,9 @@ class RobotEntry:
     software_ref: str = ""
     #: Its conversation app, last time Studio looked: our release tag, "pollen", "none" or "".
     conversation_release: str = ""
+    #: Where its conversation app gets its voice: "builtin" (the app's own voice server, fed
+    #: with Studio's AI and voice settings, kept in step) or "server" (an address the user gave).
+    conversation_voice: str = ""
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -322,7 +325,7 @@ class Config:
             entry = self.settings.robot(robot_id)
             if entry is None:
                 raise KeyError(robot_id)
-            for k in ("name", "host", "relay_name", "software_ref", "conversation_release"):
+            for k in ("name", "host", "relay_name", "software_ref", "conversation_release", "conversation_voice"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, str(changes[k]).strip())
             if changes.get("connection") in ("local", "relay"):

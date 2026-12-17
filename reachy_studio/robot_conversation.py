@@ -34,6 +34,11 @@ APPS_VENV = daemon_swap.APPS_VENV
 INSTANCE = ".config/reachy_mini/conversation_app"  # in the robot user's home
 SETTINGS_PAGE_PORT = 7860
 DEFAULT_VOICE_URL = "ws://127.0.0.1:8765/v1/realtime"
+# The conversation app's built-in voice server (its voice_bridge.py), on the robot itself.
+BRIDGE_PORT = 8770
+BRIDGE_URL = f"ws://127.0.0.1:{BRIDGE_PORT}/v1"
+BRIDGE_FIELDS = ("llm_url", "llm_key", "llm_model", "stt_url", "stt_key", "stt_model",
+                 "tts_url", "tts_key", "tts_model", "tts_voice")
 
 # Studio's fields -> the app's environment variables (in the instance .env).
 ENV_KEYS: dict[str, str] = {
@@ -92,6 +97,23 @@ if json_path.exists():
     except ValueError:
         saved = {}
 
+bridge_path = folder / "voice_bridge.json"
+bridge = {}
+if bridge_path.exists():
+    try:
+        bridge = json.loads(bridge_path.read_text(encoding="utf-8")) or {}
+    except ValueError:
+        bridge = {}
+if req.get("bridge") is not None:
+    folder.mkdir(parents=True, exist_ok=True)
+    # A key left out (None) keeps the one already on the robot.
+    bridge.update({k: v for k, v in req["bridge"].items() if v is not None})
+    tmp = bridge_path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds API keys
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(bridge, indent=2, sort_keys=True) + "\n")
+    tmp.replace(bridge_path)
+
 values = req.get("values")
 if values is not None:
     folder.mkdir(parents=True, exist_ok=True)
@@ -123,6 +145,11 @@ out = {f: current.get(env, "") for f, env in keys.items()}
 if saved.get("hf_ws_url") and saved.get("hf_connection_mode", "local") == "local":
     out["voiceUrl"] = saved["hf_ws_url"]
 out["voiceMode"] = saved.get("hf_connection_mode") or current.get("HF_REALTIME_CONNECTION_MODE") or ""
+builtin = bool(bridge.get("enabled")) and out.get("voiceUrl", "").startswith(req["bridge_url"])
+out["voiceSource"] = "builtin" if builtin else "server"
+out["facesEnabled"] = bool(saved.get("faces_enabled"))
+if builtin:
+    out["voiceUrl"] = ""
 print(json.dumps(out))
 """
 
@@ -143,8 +170,10 @@ def installed(robot: Any) -> dict[str, Any]:
     return data
 
 
-def _settings_call(robot: Any, values: dict[str, Any] | None) -> dict[str, Any]:
-    req = {"keys": ENV_KEYS, "instance": INSTANCE, "home": robot.home(), "values": values}
+def _settings_call(robot: Any, values: dict[str, Any] | None,
+                   bridge: dict[str, Any] | None = None) -> dict[str, Any]:
+    req = {"keys": ENV_KEYS, "instance": INSTANCE, "home": robot.home(), "values": values,
+           "bridge": bridge, "bridge_url": BRIDGE_URL}
     buf = io.BytesIO()
     code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_SETTINGS)}", buf,
                                   stdin_text=json.dumps(req), timeout=60)
@@ -175,6 +204,9 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
                 raise daemon_swap.SwapError("Follow-up window: a number of seconds, please.") from None
         else:
             out[field] = str(v or "").strip()
+    out["voiceSource"] = "builtin" if values.get("voiceSource") == "builtin" else "server"
+    if out["voiceSource"] == "builtin":
+        out["voiceUrl"] = BRIDGE_URL
     url = out.get("voiceUrl", "")
     if url and not url.startswith(("ws://", "wss://")):
         raise daemon_swap.SwapError("The voice server address starts with ws:// or wss://, e.g. "
@@ -182,8 +214,15 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def write_settings(robot: Any, values: dict[str, Any]) -> dict[str, Any]:
-    return _settings_call(robot, clean_settings(values))
+def write_settings(robot: Any, values: dict[str, Any], servers: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Save the settings; with the built-in voice server, *servers* are the AI and voice servers it uses."""
+    clean = clean_settings(values)
+    if clean["voiceSource"] == "builtin":
+        bridge: dict[str, Any] = {"enabled": True, "port": BRIDGE_PORT}
+        bridge.update({k: (servers or {}).get(k) for k in BRIDGE_FIELDS})
+    else:
+        bridge = {"enabled": False}
+    return _settings_call(robot, clean, bridge)
 
 
 # ------------------------------------------------------------------ install

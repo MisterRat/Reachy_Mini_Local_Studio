@@ -235,3 +235,7 @@ button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: 
 
 .model-pick { display: flex; gap: 6px; align-items: center; }
 .model-pick select { flex: 1; min-width: 0; }
+
+.person { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.person .row input[type="text"] { flex: 1; min-width: 0; }
+.person textarea { width: 100%; }

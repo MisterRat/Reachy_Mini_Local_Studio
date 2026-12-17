@@ -8,7 +8,7 @@
 import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
-import { $, errText, h, show } from './ui.js';
+import { $, confirmBox, errText, h, show } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
 
@@ -24,6 +24,8 @@ interface Status {
 }
 interface Language { language: string; default_language: string; choices: Array<{ code: string; label?: string; name?: string }> }
 interface Fact { id: string; text: string; createdAt?: string }
+interface Person { id: string; name: string; details: string[]; first_seen: number; last_seen: number; times_seen: number; faceprints: number }
+interface People { people: Person[]; enabled: boolean; models_ready: boolean; watching: boolean; error: string | null }
 
 export const GESTURE_LEVELS: Record<string, string> = {
     when_necessary: 'Only when needed', when_sure: 'When it is sure',
@@ -60,6 +62,8 @@ function fail(id: string) {
 function setAvailable(up: boolean) {
     for (const id of ['q-live', 'cv-live']) show($(id), up);
     for (const id of ['q-live-off', 'cv-live-off']) show($(id), !up);
+    show($('cv-people-live'), up);
+    show($('cv-people-off'), !up);
     if (!up) loaded = false;
 }
 
@@ -95,6 +99,7 @@ async function loadAll() {
         $<HTMLInputElement>('cv-gestures').checked = !!status.gestures_enabled;
         $<HTMLSelectElement>('cv-gestures-level').value = status.gestures_level;
         if (mem) fillMemory(mem.facts);
+        void refreshPeople().catch(() => { /* an older app without face recognition */ });
         // Voice speed: Studio's slider is the one control; bring the app in line with it.
         const wanted = speedWanted?.();
         if (wanted !== undefined && status.voice_speed !== undefined && Math.abs(status.voice_speed - wanted) > 0.01) {
@@ -148,6 +153,49 @@ function fillMemory(facts: Fact[]) {
         h('button', { type: 'button', className: 'secondary small', textContent: 'Forget',
             onclick: () => void rpc('memory.forget', { id: f.id }).then(refreshMemory, fail('cv-memory-note')) }),
     )) : [h('p', { className: 'hint', textContent: 'Reachy remembers nothing yet.' })]));
+}
+
+// ------------------------------------------------------------------ people (face recognition)
+
+function seen(seconds: number): string {
+    if (!seconds) return '';
+    const d = new Date(seconds * 1000);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function fillPeople(p: People) {
+    const box = $('cv-people');
+    if (!p.people.length) {
+        box.replaceChildren(h('p', { className: 'hint', textContent: p.enabled
+            ? 'Nobody yet: Reachy remembers people once it has learned their name.'
+            : 'Nobody yet. Turn on "Recognise people" above.' }));
+    } else {
+        box.replaceChildren(...p.people.map((person) => {
+            const name = h('input', { type: 'text', value: person.name, title: 'Name' });
+            const details = h('textarea', { rows: Math.max(2, person.details.length), value: person.details.join('\n'),
+                title: 'What Reachy remembers, one thing per line' });
+            const info = h('span', { className: 'hint', textContent:
+                `Met ${seen(person.first_seen)}, last seen ${seen(person.last_seen)}, ${person.times_seen} time${person.times_seen === 1 ? '' : 's'}` });
+            const save = h('button', { type: 'button', className: 'secondary small', textContent: 'Save',
+                onclick: () => void rpc('faces.update', {
+                    id: person.id, name: name.value.trim(),
+                    details: details.value.split('\n').map((l) => l.trim()).filter(Boolean),
+                }).then(() => note('cv-people-note', `Saved ${name.value.trim()}.`), fail('cv-people-note')) });
+            const forget = h('button', { type: 'button', className: 'secondary small', textContent: 'Forget',
+                onclick: async () => {
+                    if (!(await confirmBox(`Forget ${person.name} completely: their faceprints and everything Reachy remembers about them?`, 'Forget'))) return;
+                    void rpc('faces.forget', { id: person.id }).then(refreshPeople, fail('cv-people-note'));
+                } });
+            return h('div', { className: 'person' }, h('div', { className: 'row' }, name, save, forget), details, info);
+        }));
+    }
+    const state = !p.enabled ? '' : p.error ? p.error : !p.models_ready ? 'The face models are not on the robot yet: turn the switch off and on again.'
+        : p.watching ? 'Watching for faces.' : '';
+    note('cv-people-note', state, !!p.error);
+}
+
+async function refreshPeople() {
+    fillPeople(await rpc<People>('faces.list'));
 }
 
 async function refreshMemory() {
@@ -254,6 +302,11 @@ function onTranscript(p: Record<string, unknown>) {
 // ------------------------------------------------------------------ wiring
 
 export function initConversationLive(opts: { addMessage: AddMessage }) {
+    $('cv-people-refresh').onclick = () => void refreshPeople().catch(fail('cv-people-note'));
+    $('cv-people-forget-all').onclick = async () => {
+        if (!(await confirmBox('Forget everyone Reachy knows? Their faceprints and what it remembered about them are deleted.', 'Forget everyone'))) return;
+        void rpc('faces.forget', { all: true }).then(refreshPeople, fail('cv-people-note'));
+    };
     addMessage = opts.addMessage;
 
     // Quick settings
