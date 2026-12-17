@@ -79,6 +79,7 @@ function render() {
     $<HTMLButtonElement>('cv-stop').disabled = !ready;
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
+    $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
     $('cv-page').setAttribute('aria-disabled', String(!ready || !installed?.installed));
     if (robotId && !backedUp) note(NEED_BACKUP, true);
     syncQuick();
@@ -130,6 +131,7 @@ function showVoiceSource() {
 
 function fill(s: ConversationSettings) {
     for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
+    $<HTMLInputElement>('cv-faces').checked = !!s.facesEnabled;
     // Not set up yet (no voice server address): the built-in voice is the natural start.
     $<HTMLSelectElement>('cv-voiceSource').value = s.voiceSource === 'builtin' || !s.voiceUrl ? 'builtin' : 'server';
     showVoiceSource();
@@ -273,6 +275,12 @@ export function initConversation() {
         if (job?.state === 'done') note('Saved on the robot.');
     };
     $<HTMLSelectElement>('cv-voiceSource').onchange = showVoiceSource;
+    $<HTMLInputElement>('cv-faces').onchange = async () => {
+        const on = $<HTMLInputElement>('cv-faces').checked;
+        const job = await task(on ? 'faces-on' : 'faces-off');
+        if (job?.state !== 'done') $<HTMLInputElement>('cv-faces').checked = !on;
+        else note(on ? 'Face recognition is on. Reachy greets people while it talks on its own.' : 'Face recognition is off.');
+    };
     // The built-in voice uses Studio's AI and voice settings: when they change, copy them to the robot.
     on(SETTINGS_CHANGED, () => {
         if (!settingsLoaded || busy || !installed?.ours || !backedUp) return;

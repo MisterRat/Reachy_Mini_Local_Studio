@@ -147,6 +147,7 @@ if saved.get("hf_ws_url") and saved.get("hf_connection_mode", "local") == "local
 out["voiceMode"] = saved.get("hf_connection_mode") or current.get("HF_REALTIME_CONNECTION_MODE") or ""
 builtin = bool(bridge.get("enabled")) and out.get("voiceUrl", "").startswith(req["bridge_url"])
 out["voiceSource"] = "builtin" if builtin else "server"
+out["facesEnabled"] = bool(saved.get("faces_enabled"))
 if builtin:
     out["voiceUrl"] = ""
 print(json.dumps(out))

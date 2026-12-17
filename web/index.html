@@ -363,8 +363,8 @@
     <div class="grid2">
       <label class="stack">Reachy's voice
         <select id="cv-voiceSource">
-          <option value="builtin">Built in: my AI model, speech recognition and voice</option>
-          <option value="server">My own voice server (speech-to-speech)</option>
+          <option value="builtin">Built in (my AI model and voice)</option>
+          <option value="server">My own speech-to-speech server</option>
         </select>
       </label>
       <label class="stack" id="cv-voiceUrl-row">Voice server address <input id="cv-voiceUrl" type="text" placeholder="ws://192.168.1.20:8765/v1/realtime"></label>
@@ -435,6 +435,21 @@
       <div id="cv-memory-list" class="list"></div>
       <div class="row"><button id="cv-memory-clear" type="button" class="secondary danger">Forget everything</button></div>
       <p id="cv-memory-note" class="hint"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>People Reachy knows</h2>
+    <label class="row"><input id="cv-faces" type="checkbox"> Recognise people: greet someone new, learn their name and a few things about them, and know them next time</label>
+    <p id="cv-faces-note" class="hint">Reachy keeps faceprints (numbers worked out from a face), never pictures, on the robot only. Needs the camera on.</p>
+    <p id="cv-people-off" class="hint">The people Reachy knows show here while it talks on its own.</p>
+    <div id="cv-people-live" class="hidden">
+      <div id="cv-people" class="list"></div>
+      <div class="row">
+        <button id="cv-people-refresh" type="button" class="secondary small">Refresh</button>
+        <button id="cv-people-forget-all" type="button" class="secondary small">Forget everyone</button>
+        <span id="cv-people-note" class="hint"></span>
+      </div>
     </div>
   </section>
 

@@ -30,6 +30,7 @@ from reachy_studio import (
     discovery,
     robot_backup,
     robot_conversation,
+    robot_faces,
     robot_health,
     robot_wifi,
     updates,
@@ -765,14 +766,17 @@ def create_app(state: App) -> FastAPI:
                   "conversation": "Check the conversation app on the robot",
                   "conversation-install": "Install our conversation app on the robot",
                   "conversation-pollen": "Put Pollen's conversation app back on the robot",
-                  "conversation-settings": "Save the conversation settings on the robot"}
+                  "conversation-settings": "Save the conversation settings on the robot",
+                  "faces-on": "Turn on face recognition on the robot",
+                  "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
         # Anything that changes the robot needs a verified backup on this computer first.
         # Wi-Fi power saving is the exception: one network setting, easy to switch
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
-                   "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join"}
+                   "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join",
+                   "faces-on", "faces-off"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -893,6 +897,18 @@ def create_app(state: App) -> FastAPI:
                         emit("Restarting the conversation app so it uses them …")
                         http_robot("POST", "apps/restart-current-app")
                     return {"settings": saved}
+                if action in ("faces-on", "faces-off"):
+                    on = action == "faces-on"
+                    if on:
+                        models = robot_faces.fetch_models(config.folder / "downloads" / "faces", emit)
+                        robot_faces.put_models(robot, models, emit)
+                    enabled = robot_faces.set_enabled(robot, on)
+                    emit("Face recognition is on: Reachy greets people and remembers them."
+                         if enabled else "Face recognition is off. The people Reachy knows are kept.")
+                    if conv_running():
+                        emit("Restarting the conversation app so it uses it …")
+                        http_robot("POST", "apps/restart-current-app")
+                    return {"faces": enabled}
                 if action == "wifi":
                     st = robot_wifi.status(robot)
                     emit(robot_wifi.describe(st))
