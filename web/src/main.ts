@@ -206,7 +206,7 @@ async function reloadConfig(force = false) {
 function applyVoiceAvailability() {
     const speak = $<HTMLInputElement>('opt-speak');
     if (!config.tts.enabled) speak.checked = false;
-    else if (speak.disabled) speak.checked = true; // speech was just turned on
+    else if (speak.disabled) speak.checked = store.get('speak') !== '0'; // speech was just turned on
     $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
     $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
     $('talk').title = config.stt.enabled ? 'Hold to talk (or hold the space bar outside the text box)'
@@ -347,6 +347,8 @@ async function start() {
     config = await api.config();
     agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
     $<HTMLInputElement>('opt-monitor').checked = store.get('monitor') === '1';
+    $<HTMLInputElement>('opt-frame').checked = agent.attachFrame = store.get('frame') === '1';
+    $<HTMLInputElement>('opt-speak').checked = store.get('speak') !== '0';
     voice.monitor = $<HTMLInputElement>('opt-monitor').checked;
     applyVoiceAvailability();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
@@ -484,7 +486,13 @@ $<HTMLInputElement>('opt-monitor').onchange = (e) => {
     voice.monitor = (e.target as HTMLInputElement).checked;
     store.set('monitor', voice.monitor ? '1' : '0');
 };
-$<HTMLInputElement>('opt-frame').onchange = (e) => { agent.attachFrame = (e.target as HTMLInputElement).checked; };
+$<HTMLInputElement>('opt-frame').onchange = (e) => {
+    agent.attachFrame = (e.target as HTMLInputElement).checked;
+    store.set('frame', agent.attachFrame ? '1' : '0');
+};
+$<HTMLInputElement>('opt-speak').onchange = (e) => {
+    store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0');
+};
 $('new-chat').onclick = () => { agent.reset(); $('transcript').innerHTML = ''; };
 
 boot().catch((e) => addMessage('error', `Startup failed: ${(e as Error).message}`));
