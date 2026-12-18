@@ -66,3 +66,31 @@ def test_models_copied_and_switch_saved(tmp_path, fake_models, monkeypatch):
     saved = json.loads(settings.read_text())
     assert saved["faces_enabled"] is True and saved["memory_enabled"] is True
     assert rf.set_enabled(robot, False) is False
+
+
+def test_studio_does_the_face_work_from_a_photo(monkeypatch, tmp_path):
+    """A JPEG in; for each face a box and a 128-number faceprint out (no models needed here)."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from reachy_studio import face_engine
+
+    seen = {}
+
+    class Stub:
+        def detect(self, bgr):
+            seen["shape"] = bgr.shape
+            marks = face_engine._TEMPLATE.copy()
+            return [face_engine.FoundFace(box=(10.0, 20.0, 80.0, 90.0), landmarks=marks, score=0.9)]
+
+        def faceprint(self, bgr, face):
+            return np.full(128, 1 / np.sqrt(128), dtype=np.float32)
+
+    monkeypatch.setattr(face_engine, "_engine", Stub())
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 10, 10)).save(buf, "JPEG")
+    found = face_engine.analyze_jpeg(tmp_path, buf.getvalue())
+    assert seen["shape"] == (48, 64, 3)
+    assert found[0]["box"] == [10.0, 20.0, 80.0, 90.0] and len(found[0]["faceprint"]) == 128

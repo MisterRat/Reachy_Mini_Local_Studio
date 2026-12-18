@@ -248,3 +248,4 @@ button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: 
 .working::after { margin-left: .5em; }
 .pill.busy::before { margin-right: .4em; }
 button.working:disabled { opacity: .9; }
+.hint.warn { color: var(--warn, #b4690e); }

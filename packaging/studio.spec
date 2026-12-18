@@ -22,6 +22,7 @@ hidden = (
     + collect_submodules("keyring.backends")
     + collect_submodules("zeroconf")
     + collect_submodules("mcp.server")
+    + ["reachy_studio.face_engine", "onnxruntime"]
     + ["pystray._win32", "pystray._darwin", "pystray._xorg", "pystray._appindicator", "pystray._gtk"]
 )
 excludes = ["tkinter", "pytest"]

@@ -11,6 +11,9 @@ zeroconf>=0.132
 mcp>=2,<3
 pystray>=0.19
 pillow>=10
+# Face recognition work for the robot while Studio runs (YuNet + SFace).
+numpy>=1.26
+onnxruntime>=1.17
 # Embedded window: WebView2 on Windows, WKWebView on macOS. On Linux Studio
 # opens your browser instead (pywebview there needs GTK/Qt system packages).
 pywebview>=5.3; sys_platform != "linux"

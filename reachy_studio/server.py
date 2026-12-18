@@ -215,6 +215,23 @@ def create_app(state: App) -> FastAPI:
                         for v in items or []} - {""})
         return {"voices": names, "error": None if names else "The voice server lists no voices."}
 
+    @app.post("/api/faces/analyze", dependencies=auth)
+    async def faces_analyze(request: Request) -> dict[str, Any]:
+        """Face work for the robot: a JPEG photo in, face boxes and faceprints out (nothing kept)."""
+        jpeg = await request.body()
+        if not jpeg:
+            raise HTTPException(400, "Send the photo as the request body.")
+        folder = config.folder / "downloads" / "faces"
+        try:
+            from reachy_studio import face_engine
+
+            if not all((folder / name).is_file() for name in face_engine.MODEL_SHA256):
+                await asyncio.to_thread(robot_faces.fetch_models, folder, lambda _m: None)
+            found = await asyncio.to_thread(face_engine.analyze_jpeg, folder, jpeg)
+        except Exception as e:  # noqa: BLE001 - the page falls back to letting the robot do it
+            raise HTTPException(503, f"Studio couldn't do the face work: {e}") from e
+        return {"faces": found}
+
     @app.post("/api/models/lookup", dependencies=auth)
     async def models_lookup(request: Request) -> dict[str, Any]:
         """Model names on a server, for Settings → AI model: the URL and key typed on the
