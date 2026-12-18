@@ -119,6 +119,13 @@
   <section data-save>
     <h2>How Reachy moves</h2>
     <label class="switch"><input id="opt-tracking" type="checkbox"><span></span> Follow faces with its head</label>
+    <label class="stack">How closely it follows
+      <select id="opt-tracking-rate">
+        <option value="smooth">Smooth: 10 checks a second (most of one of the robot's 4 cores)</option>
+        <option value="balanced">Balanced: 5 a second (about half of that)</option>
+        <option value="light">Light: 2 a second (lightest on the robot, a bit jerky)</option>
+      </select>
+    </label>
     <label class="switch"><input id="opt-wobble" type="checkbox"><span></span> Move its head while it talks or plays sounds</label>
     <p id="moves-switch-note" class="hint"></p>
   </section>
@@ -174,7 +181,8 @@
         <option value="dark">Dark lavender</option>
       </select>
     </label>
-    <label class="switch"><input id="opt-camera-view" type="checkbox"><span></span> Show the camera on the Reachy tab (the robot then sends video, which keeps its processor busy)</label>
+    <label class="switch"><input id="opt-camera-view" type="checkbox"><span></span> Streaming video: show the camera live on the Reachy tab</label>
+    <p class="hint warn">Streaming video keeps the robot's processor busy (about half of one of its 4 cores) and can make Reachy's speech choppy and its moves laggy. Off, anything that needs the camera takes a photo when it needs one.</p>
     <label class="switch"><input id="opt-3d" type="checkbox" checked><span></span> Show the live 3D view on the Reachy tab</label>
   </section>
 

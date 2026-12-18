@@ -144,6 +144,19 @@ async function restoreSwitches() {
     }
 }
 
+/** How closely the head follows faces (our robot software; saved on the robot). */
+async function loadTrackingRate() {
+    const sel = $<HTMLSelectElement>('opt-tracking-rate');
+    try {
+        sel.value = (await api.robot<{ rate: string }>('media/tracking/rate')).rate;
+        sel.disabled = false;
+        sel.title = '';
+    } catch {
+        sel.disabled = true;
+        sel.title = 'Needs our latest robot software (Settings, Robots)';
+    }
+}
+
 async function loadMic() {
     try {
         const v = (await api.robot<{ volume: number }>('volume/microphone/current')).volume;
@@ -245,6 +258,10 @@ export function initExtras() {
     for (const sw of SWITCHES) {
         $<HTMLInputElement>(sw.id).onchange = () => void applySwitch(sw, $<HTMLInputElement>(sw.id).checked);
     }
+    $<HTMLSelectElement>('opt-tracking-rate').onchange = () => void api.robot('media/tracking/rate',
+        { rate: $<HTMLSelectElement>('opt-tracking-rate').value })
+        .then(() => { $('moves-switch-note').textContent = ''; })
+        .catch((e) => { $('moves-switch-note').textContent = `Couldn't change it: ${errText(e)}`; void loadTrackingRate(); });
     const mic = $<HTMLInputElement>('mic');
     mic.oninput = () => { $('mic-value').textContent = `${mic.value}%`; };
     mic.onchange = () => void api.robot('volume/microphone/set', { volume: Number(mic.value) })
@@ -303,6 +320,7 @@ export function initExtras() {
             renderVersions();
             void checkHealth();
             void restoreSwitches();
+            void loadTrackingRate();
             if ($<HTMLDetailsElement>('moves').open) void loadMoves();
         })();
     });
@@ -314,6 +332,7 @@ export function initExtras() {
         if (!robotId()) return;
         void checkHealth();
         void restoreSwitches();
+        void loadTrackingRate();
         if ($<HTMLDetailsElement>('moves').open) void loadMoves();
     })();
 }
