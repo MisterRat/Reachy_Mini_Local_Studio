@@ -72,7 +72,7 @@ def fetch_models(folder: Path, emit: Callable[[str], None], client: httpx.Client
     for name, (url, checksum) in MODELS.items():
         path = folder / name
         if path.exists() and _sha256(path) == checksum:
-            emit(f"Using the downloaded {name}.")
+            emit(f"{name}: already saved on this computer, nothing to download.")
             paths.append(path)
             continue
         emit(f"Downloading {name} from OpenCV's model collection on GitHub …")
@@ -98,7 +98,7 @@ def put_models(robot: Any, paths: list[Path], emit: Callable[[str], None]) -> No
         remote = f"{remote_dir}/{path.name}"
         _, out = robot.run(f"sha256sum {shlex.quote(remote)} 2>/dev/null", check=False)
         if out.strip().split(" ")[0] == MODELS[path.name][1]:
-            emit(f"{path.name} is already on the robot.")
+            emit(f"{path.name}: already saved on the robot, nothing to copy.")
             continue
         emit(f"Copying {path.name} to the robot …")
         robot.upload(str(path), remote)
