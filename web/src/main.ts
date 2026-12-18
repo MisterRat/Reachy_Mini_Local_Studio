@@ -186,7 +186,11 @@ function setVolume() {
     const value = Number($<HTMLInputElement>('volume').value);
     $('volume-value').textContent = `${value}%`;
     clearTimeout(volumeTimer);
-    volumeTimer = window.setTimeout(() => void api.robot('volume/set', { volume: value }).catch(() => {}), 250);
+    // The slider is also the volume Reachy starts with (our robot software remembers it).
+    volumeTimer = window.setTimeout(() => {
+        void api.robot('volume/set', { volume: value }).catch(() => {});
+        void api.robot('volume/startup', { volume: value }).catch(() => {});
+    }, 250);
 }
 
 function startDashboard() {

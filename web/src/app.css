@@ -253,3 +253,5 @@ button.working:disabled { opacity: .9; }
 button.flash { animation: flash-ring 0.8s ease-in-out 3; }
 .control.one-col { grid-template-columns: minmax(320px, 900px); justify-content: center; }
 .chat > .actions { margin-bottom: 8px; }
+.version.greyed { opacity: 0.45; }
+.version.greyed span { color: var(--muted); font-weight: normal; }

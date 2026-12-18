@@ -4,10 +4,10 @@
 //                    test sound, custom sounds, rename, restart the robot software,
 //                    "update ready" for the robot software and the conversation app.
 
-import { api, type RobotHealth, type StudioConfig } from './api.js';
+import { api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
 import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
-import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show, showTab } from './ui.js';
+import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, h, on, show, showTab } from './ui.js';
 
 export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
 
@@ -208,40 +208,117 @@ export function versionStatus(what: 'software' | 'conversation', seen: string, o
     return { kind: 'update', text: `${name}: ${seen}. Update ready: ${ours}.` };
 }
 
+type Row = { name: string; text: string; update: boolean; act?: () => void; label?: string };
+
+let checking = false;
+let studioUpdate: UpdateInfo | null = null;
+
+const INSTALL: Record<'software' | 'conversation', { action: string; ask: string; label: string }> = {
+    software: {
+        action: 'fork', label: 'robot software',
+        ask: 'Update the robot software?\n\nStudio backs it up first, and it rolls back by itself if the robot '
+            + "doesn't come back. The robot restarts (about a minute).",
+    },
+    conversation: {
+        action: 'conversation-install', label: 'conversation app',
+        ask: 'Update the conversation app?\n\nStudio backs up the app and its settings first (a few MB). Your '
+            + 'personalities, memory and settings are kept. To go back: Settings, Conversation app, Undo the last update.',
+    },
+};
+let installing: { what: 'software' | 'conversation'; line: string } | null = null;
+
+/** Update right here: ask, run the robot job, and show how it goes in the row. */
+async function install(what: 'software' | 'conversation') {
+    const id = robotId();
+    const it = INSTALL[what];
+    if (!id || installing || !(await confirmBox(it.ask, 'Update'))) return;
+    installing = { what, line: 'Starting…' };
+    renderVersions();
+    const user = document.getElementById('ssh-user') as HTMLInputElement | null;
+    const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
+    try {
+        const { job: jobId } = await api.daemon(id, {
+            action: it.action, sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root',
+        });
+        let since = 0;
+        for (;;) {
+            const job = await api.job(jobId, since);
+            since = job.next;
+            if (job.lines.length) installing = { what, line: job.lines[job.lines.length - 1] ?? '' };
+            renderVersions();
+            if (job.state === 'failed') throw new Error(job.error?.split('\n')[0] ?? 'The update failed.');
+            if (job.state === 'done') break;
+            await new Promise((r) => setTimeout(r, 700));
+        }
+        installing = null;
+        cfg = await api.config().catch(() => cfg);
+        window.dispatchEvent(new Event(ROBOTS_CHANGED));
+    } catch (e) {
+        installing = null;
+        void alertBox(`Couldn't update the ${it.label}: ${errText(e)}`);
+    }
+    renderVersions();
+}
+
+/** Studio, then the robot software, then the conversation app: each waits for the one before it. */
 function renderVersions() {
     const box = $('versions');
     box.innerHTML = '';
+    $<HTMLInputElement>('opt-check-updates').checked = checking;
+    const rows: Row[] = [];
+    const u = studioUpdate;
+    const current = u?.current ?? appVersion;
+    if (!checking) {
+        rows.push({ name: 'Studio', text: `Studio: ${current || '–'}.`, update: false });
+    } else if (u && u.ok === false) {
+        rows.push({ name: 'Studio', text: `Studio: ${current}. Couldn't check: ${u.error ?? 'no answer'}.`, update: false });
+    } else if (u?.available && u.latest) {
+        const url = u.url;
+        rows.push({ name: 'Studio', text: `Studio: ${current}. Update ready: ${u.latest}.`, update: true,
+            act: url ? () => window.open(url, '_blank', 'noopener') : undefined, label: 'Update' });
+    } else {
+        rows.push({ name: 'Studio', text: u ? `Studio: ${current}, up to date.` : `Studio: ${current}. Checking…`, update: false });
+    }
     const r = cfg?.robot;
-    let news = false;
     if (r && cfg?.versions) {
         for (const what of ['software', 'conversation'] as const) {
             const st = versionStatus(what, (what === 'software' ? r.softwareRef : r.conversationRelease) ?? '',
                 cfg.versions[what]);
-            news ||= st.kind === 'update';
-            const tab = what === 'software' ? 'robots' : 'conversation';
-            const act = st.kind === 'ok' ? null : h('button', {
-                type: 'button', className: st.kind === 'update' ? 'small' : 'secondary small',
-                textContent: st.kind === 'update' ? 'Update' : st.kind === 'unknown' ? 'Check' : 'Open',
-                onclick: () => {
-                    showTab(tab);
-                    if (st.kind !== 'update') return;
-                    // Straight to the install: its own box says what happens and asks first.
-                    const btn = document.querySelector<HTMLButtonElement>(
-                        what === 'software' ? '[data-daemon="fork"]' : '#cv-install');
-                    if (!btn) return;
-                    btn.scrollIntoView({ block: 'center' });
-                    if (btn.disabled) {
-                        btn.classList.add('flash');
-                        window.setTimeout(() => btn.classList.remove('flash'), 2500);
-                    } else {
-                        btn.click();
-                    }
-                },
+            rows.push({
+                name: what, text: st.text, update: st.kind === 'update',
+                act: st.kind === 'ok' ? undefined : st.kind === 'update' ? () => void install(what)
+                    : () => showTab(what === 'software' ? 'robots' : 'conversation'),
+                label: st.kind === 'update' ? 'Update' : st.kind === 'unknown' ? 'Check' : 'Open',
             });
-            box.append(h('div', { className: `row version ${st.kind}` }, h('span', { textContent: st.text }), ...(act ? [act] : [])));
         }
     }
-    document.querySelector('[data-tab=quick]')?.classList.toggle('has-news', news);
+    let waitFor = '';
+    for (const row of rows) {
+        const off = !checking || !!waitFor || !!installing;
+        let text = checking && waitFor && row.update ? `${row.text} Update ${waitFor} first.` : row.text;
+        if (installing && installing.what === row.name) text = `Updating… ${installing.line}`;
+        const btn = row.act ? h('button', {
+            type: 'button', className: row.update ? 'small' : 'secondary small', textContent: row.label ?? 'Open',
+            disabled: off, onclick: row.act,
+        }) : null;
+        box.append(h('div', { className: `row version ${row.update ? 'update' : 'ok'}${off ? ' greyed' : ''}` },
+            h('span', { textContent: text }), ...(btn ? [btn] : [])));
+        if (checking && row.update && !waitFor) waitFor = row.name === 'Studio' ? 'Studio' : 'the robot software';
+    }
+    document.querySelector('[data-tab=quick]')?.classList.toggle('has-news', checking && rows.some((x) => x.update));
+}
+
+let appVersion = '';
+
+async function loadUpdateChecks() {
+    try {
+        const [settings, app] = await Promise.all([api.settings(), api.app()]);
+        checking = !!(settings as unknown as { check_updates?: boolean }).check_updates;
+        appVersion = app.version;
+        studioUpdate = checking ? (app.update ?? null) : null;
+        if (checking && !studioUpdate) studioUpdate = await api.checkUpdate().catch(() => null);
+    } catch { /* shown as it was */ }
+    renderVersions();
 }
 
 async function loadName() {
@@ -265,6 +342,17 @@ async function refreshQuick() {
 
 export function initExtras() {
     $('moves-stop').onclick = () => void stopMove();
+    $<HTMLInputElement>('opt-check-updates').onchange = async () => {
+        checking = $<HTMLInputElement>('opt-check-updates').checked;
+        studioUpdate = null;
+        renderVersions();
+        try {
+            await api.saveSettings({ check_updates: checking });
+            if (checking) studioUpdate = await api.checkUpdate();
+        } catch { /* the row says it couldn't check */ }
+        renderVersions();
+    };
+    void loadUpdateChecks();
     $<HTMLDetailsElement>('moves').addEventListener('toggle', () => {
         if ($<HTMLDetailsElement>('moves').open) void loadMoves();
     });
