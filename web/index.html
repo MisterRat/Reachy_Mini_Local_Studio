@@ -55,28 +55,19 @@
       <summary>Camera</summary>
       <video id="video" autoplay playsinline muted></video>
     </details>
-    <div class="row actions">
-      <button id="wake">Wake up</button>
-      <button id="sleep" class="secondary">Sleep</button>
-      <button id="center" class="secondary">Look ahead</button>
-      <button id="stop" class="secondary">Stop</button>
-      <div class="spacer"></div>
-      <button id="connect" class="secondary small">Reconnect</button>
-    </div>
-    <p id="health" class="health hidden" role="status"></p>
     <details id="live3d" class="live3d" open>
       <summary>Live 3D view</summary>
       <div id="robot3d" class="robot3d" title="Drag to turn, scroll to zoom, double-click to reset"></div>
       <p id="robot3d-msg" class="hint"></p>
       <p id="sound-dir" class="hint">Sound direction: waiting for the robot</p>
     </details>
-    <details id="moves" class="moves" open>
+    <details id="moves" class="moves hidden" open>
       <summary>Expressions</summary>
       <div id="moves-emotions" class="chips"></div>
       <p class="hint">Each press plays one of Reachy's takes of that feeling, picked at random. Dances play by themselves while Reachy is idle (Settings, Robots, Idle behaviours).</p>
       <div class="row"><button id="moves-stop" type="button" class="secondary small">Stop</button><span id="moves-note" class="hint"></span></div>
     </details>
-    <details>
+    <details id="manual" class="hidden">
       <summary>Move Reachy by hand</summary>
       <label>Head roll <input data-axis="roll" type="range" min="-30" max="30" value="0"></label>
       <label>Head pitch <input data-axis="pitch" type="range" min="-30" max="30" value="0"></label>
@@ -88,6 +79,15 @@
   </section>
 
   <section class="chat">
+    <div class="row actions">
+      <button id="wake">Wake up</button>
+      <button id="sleep" class="secondary">Sleep</button>
+      <button id="center" class="secondary">Look ahead</button>
+      <button id="stop" class="secondary">Stop</button>
+      <div class="spacer"></div>
+      <button id="connect" class="secondary small">Reconnect</button>
+    </div>
+    <p id="health" class="health hidden" role="status"></p>
     <div id="transcript" aria-live="polite"></div>
     <form id="chat-form">
       <textarea id="chat-input" rows="2" placeholder="Talk to Reachy… (Enter to send)"></textarea>
@@ -183,7 +183,10 @@
     </label>
     <label class="switch"><input id="opt-camera-view" type="checkbox"><span></span> Streaming video: show the camera live on the Reachy tab</label>
     <p class="hint warn">Streaming video keeps the robot's processor busy (about half of one of its 4 cores) and can make Reachy's speech choppy and its moves laggy. Off, anything that needs the camera takes a photo when it needs one.</p>
-    <label class="switch"><input id="opt-3d" type="checkbox" checked><span></span> Show the live 3D view on the Reachy tab</label>
+    <label class="switch"><input id="opt-3d" type="checkbox"><span></span> Show the live 3D view on the Reachy tab</label>
+    <label class="switch"><input id="opt-expressions" type="checkbox"><span></span> Show the Expressions buttons on the Reachy tab</label>
+    <label class="switch"><input id="opt-manual" type="checkbox"><span></span> Show Move Reachy by hand on the Reachy tab</label>
+    <p class="hint">With none of these on, the Reachy tab is just the conversation, in one column.</p>
   </section>
 
   <section>
