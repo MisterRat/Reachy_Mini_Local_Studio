@@ -37,7 +37,7 @@ def test_models_are_checked_before_use(tmp_path, fake_models):
     assert sorted(p.name for p in paths) == sorted(fake_models)
     # Second time: reused, no download.
     rf.fetch_models(tmp_path, lines.append, httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500))))
-    assert sum("Using the downloaded" in line for line in lines) == 2
+    assert sum("already saved on this computer" in line for line in lines) == 2
     with pytest.raises(daemon_swap.SwapError, match="fingerprint"):
         rf.fetch_models(tmp_path / "other", lines.append, _client(fake_models, bad=True))
 
@@ -58,7 +58,7 @@ def test_models_copied_and_switch_saved(tmp_path, fake_models, monkeypatch):
     on_robot = tmp_path / "home" / rf.MODELS_DIR
     assert sorted(p.name for p in on_robot.iterdir()) == sorted(fake_models)
     rf.put_models(robot, paths, lines.append)
-    assert sum("already on the robot" in line for line in lines) == 2
+    assert sum("already saved on the robot" in line for line in lines) == 2
 
     settings = tmp_path / "home" / rc.INSTANCE / "settings.json"
     settings.write_text(json.dumps({"version": 1, "memory_enabled": True}))
