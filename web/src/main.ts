@@ -108,6 +108,7 @@ async function connect() {
         setStatus('Connected', 'ok');
         setLink(r);
         void voice.attach(r);
+        applyVideoWanted();
     });
     setStatus('Connecting…', 'busy');
     try {
@@ -394,13 +395,14 @@ async function start() {
     voice.monitor = $<HTMLInputElement>('opt-monitor').checked;
     applyVoiceAvailability();
     initVoiceSpeed();
+    initQuickSave();
+    applyVideoWanted();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
     startDashboard();
     initLive3d(() => !!config?.robot);
     initExtras();
     initEditMenu();
-    initQuickSave();
     initConversationLive({ addMessage });
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
@@ -465,6 +467,21 @@ const themeSelect = $<HTMLSelectElement>('theme');
 themeSelect.value = store.get('theme') ?? 'auto';
 applyTheme(themeSelect.value);
 themeSelect.onchange = () => { store.set('theme', themeSelect.value); applyTheme(themeSelect.value); };
+// The camera view is off unless chosen: video costs the robot a good share of its processor.
+// The robot gets no video to send while nothing here needs it (the view, or the chat's camera).
+const cameraView = $<HTMLInputElement>('opt-camera-view');
+cameraView.checked = store.get('camera-view') === '1';
+function applyVideoWanted() {
+    show($('camera-box'), cameraView.checked);
+    const wanted = cameraView.checked || !!agent?.attachFrame;
+    (robot as unknown as { setVideo?: (on: boolean) => boolean } | null)?.setVideo?.(wanted);
+    if (wanted) void $<HTMLVideoElement>('video').play().catch(() => {});
+}
+cameraView.onchange = () => {
+    store.set('camera-view', cameraView.checked ? '1' : '0');
+    applyVideoWanted();
+};
+show($('camera-box'), cameraView.checked);
 const show3d = $<HTMLInputElement>('opt-3d');
 show3d.checked = store.get('show3d') !== '0';
 show($('live3d'), show3d.checked);
@@ -533,6 +550,7 @@ $<HTMLInputElement>('opt-monitor').onchange = (e) => {
 $<HTMLInputElement>('opt-frame').onchange = (e) => {
     agent.attachFrame = (e.target as HTMLInputElement).checked;
     store.set('frame', agent.attachFrame ? '1' : '0');
+    applyVideoWanted();
 };
 $<HTMLInputElement>('opt-speak').onchange = (e) => {
     store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0');
