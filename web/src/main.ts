@@ -70,7 +70,10 @@ function disconnect() {
     setLink(null);
 }
 
-async function connect() {
+const STUCK_MS = 30000;
+let stuckTimer: number | undefined;
+
+async function connect(auto = false) {
     const target = config.robot;
     show($('no-robot'), !target);
     show($('video'), !!target);
@@ -100,12 +103,23 @@ async function connect() {
     // Events from a connection that was replaced since must not touch the UI.
     const current = () => generation === connectGeneration;
     r.attachVideo(video);
-    r.addEventListener('disconnected', () => { if (current()) { setStatus('Disconnected', 'err'); setLink(null); } });
-    r.addEventListener('sessionStopped', () => { if (current()) setStatus('Session ended', 'err'); });
+    // If the robot software restarted (an update, say), the robot comes back under a
+    // new id and the SDK can keep calling the old one. Not live again within a while:
+    // start over, which finds the robot afresh.
+    const recover = () => {
+        window.clearTimeout(stuckTimer);
+        stuckTimer = window.setTimeout(() => {
+            if (current() && r.state !== 'streaming') { setStatus('Reconnecting…', 'busy'); void connect(true); }
+        }, STUCK_MS);
+    };
+    recover();
+    r.addEventListener('disconnected', () => { if (current()) { setStatus('Disconnected', 'err'); setLink(null); recover(); } });
+    r.addEventListener('sessionStopped', () => { if (current()) { setStatus('Session ended', 'err'); recover(); } });
     r.addEventListener('state', (e) => { if (current()) onRobotState((e as CustomEvent).detail); });
-    r.addEventListener('sessionReconnecting', () => { if (current()) setStatus('Reconnecting…', 'busy'); });
+    r.addEventListener('sessionReconnecting', () => { if (current()) { setStatus('Reconnecting…', 'busy'); recover(); } });
     r.addEventListener('streaming', () => {
         if (!current()) return;
+        window.clearTimeout(stuckTimer);
         setStatus('Connected', 'ok');
         setLink(r);
         void voice.attach(r);
@@ -125,6 +139,7 @@ async function connect() {
             await r.autoConnect();
         }
         if (!current()) return;
+        window.clearTimeout(stuckTimer);
         setStatus('Connected', 'ok');
         setLink(r);
         await voice.attach(r);
@@ -132,7 +147,8 @@ async function connect() {
     } catch (e) {
         if (!current()) return;
         setStatus('Not connected', 'err');
-        addMessage('error', `Could not connect to ${target.name} (${url}): ${(e as Error).message}`);
+        if (!auto) addMessage('error', `Could not connect to ${target.name} (${url}): ${(e as Error).message}`);
+        recover(); // keep trying quietly, so Studio is back as soon as the robot is
     }
 }
 
@@ -475,6 +491,7 @@ const cameraView = $<HTMLInputElement>('opt-camera-view');
 cameraView.checked = store.get('camera-view') === '1';
 function applyVideoWanted() {
     show($('camera-box'), cameraView.checked);
+    applyLayout();
     const wanted = cameraView.checked || !!agent?.attachFrame;
     (robot as unknown as { setVideo?: (on: boolean) => boolean } | null)?.setVideo?.(wanted);
     if (wanted) void $<HTMLVideoElement>('video').play().catch(() => {});
@@ -484,13 +501,33 @@ cameraView.onchange = () => {
     applyVideoWanted();
 };
 show($('camera-box'), cameraView.checked);
-const show3d = $<HTMLInputElement>('opt-3d');
-show3d.checked = store.get('show3d') !== '0';
-show($('live3d'), show3d.checked);
-show3d.onchange = () => {
-    store.set('show3d', show3d.checked ? '1' : '0');
-    show($('live3d'), show3d.checked);
-};
+// What the Reachy tab shows beside the conversation (Quick settings, Look). With
+// none of it on, the tab is the conversation alone, in one column.
+const PANELS: Array<[string, string, string]> = [  // switch, saved as, panel
+    ['opt-3d', 'show3d', 'live3d'],
+    ['opt-expressions', 'show-expressions', 'moves'],
+    ['opt-manual', 'show-manual', 'manual'],
+];
+function applyLayout() {
+    let side = cameraView.checked;
+    for (const [sw, , panel] of PANELS) {
+        const on = $<HTMLInputElement>(sw).checked;
+        show($(panel), on);
+        side ||= on;
+    }
+    show(document.querySelector<HTMLElement>('#tab-control > .robot')!, side);
+    $('tab-control').classList.toggle('one-col', !side);
+}
+for (const [sw, key, panel] of PANELS) {
+    const input = $<HTMLInputElement>(sw);
+    input.checked = store.get(key) === '1';
+    input.onchange = () => {
+        store.set(key, input.checked ? '1' : '0');
+        applyLayout();
+        if (input.checked && panel === 'moves') $<HTMLDetailsElement>('moves').dispatchEvent(new Event('toggle'));
+    };
+}
+applyLayout();
 $<HTMLSelectElement>('robot-select').onchange = async (e) => {
     await api.selectRobot((e.target as HTMLSelectElement).value);
     window.dispatchEvent(new Event(ROBOTS_CHANGED));

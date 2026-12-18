@@ -222,7 +222,21 @@ function renderVersions() {
             const act = st.kind === 'ok' ? null : h('button', {
                 type: 'button', className: st.kind === 'update' ? 'small' : 'secondary small',
                 textContent: st.kind === 'update' ? 'Update' : st.kind === 'unknown' ? 'Check' : 'Open',
-                onclick: () => showTab(tab),
+                onclick: () => {
+                    showTab(tab);
+                    if (st.kind !== 'update') return;
+                    // Straight to the install: its own box says what happens and asks first.
+                    const btn = document.querySelector<HTMLButtonElement>(
+                        what === 'software' ? '[data-daemon="fork"]' : '#cv-install');
+                    if (!btn) return;
+                    btn.scrollIntoView({ block: 'center' });
+                    if (btn.disabled) {
+                        btn.classList.add('flash');
+                        window.setTimeout(() => btn.classList.remove('flash'), 2500);
+                    } else {
+                        btn.click();
+                    }
+                },
             });
             box.append(h('div', { className: `row version ${st.kind}` }, h('span', { textContent: st.text }), ...(act ? [act] : [])));
         }

@@ -249,3 +249,7 @@ button, .chip, nav, summary, label:has(> input[type="checkbox"]) { user-select: 
 .pill.busy::before { margin-right: .4em; }
 button.working:disabled { opacity: .9; }
 .hint.warn { color: var(--warn, #b4690e); }
+@keyframes flash-ring { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 3px var(--warn, #b4690e); } }
+button.flash { animation: flash-ring 0.8s ease-in-out 3; }
+.control.one-col { grid-template-columns: minmax(320px, 900px); justify-content: center; }
+.chat > .actions { margin-bottom: 8px; }
