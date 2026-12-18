@@ -5,6 +5,7 @@
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
+import { rpc } from './link.js';
 import { $, SETTINGS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'name', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
@@ -313,8 +314,16 @@ export function initConversation() {
     $<HTMLInputElement>('cv-faces').onchange = async () => {
         const on = $<HTMLInputElement>('cv-faces').checked;
         const job = await task(on ? 'faces-on' : 'faces-off');
-        if (job?.state !== 'done') $<HTMLInputElement>('cv-faces').checked = !on;
-        else note(on ? 'Face recognition is on. Reachy greets people while it talks on its own.' : 'Face recognition is off.');
+        if (job?.state !== 'done') { $<HTMLInputElement>('cv-faces').checked = !on; return; }
+        if (on) {
+            // Recognising people needs the camera: switch it on too, so Reachy can look.
+            try {
+                await rpc('vision.set', { enabled: true });
+                for (const id of ['q-camera', 'cv-camera']) $<HTMLInputElement>(id).checked = true;
+            } catch { /* the app isn't running: the camera switch is set when it starts */ }
+        }
+        note(on ? 'Face recognition is on (and the camera with it). Reachy greets people while it talks on its own.'
+            : 'Face recognition is off.');
     };
     // The built-in voice uses Studio's AI and voice settings: when they change, copy them to the robot.
     on(SETTINGS_CHANGED, () => {
