@@ -912,15 +912,15 @@ def create_app(state: App) -> FastAPI:
                 if action == "conversation-undo":
                     saved = robot_conversation.list_app_backups(backups_root(), entry.id)
                     wanted = str(b.get("backup") or "")
-                    chosen = next((x for x in saved if x["name"] == wanted), None) if wanted else (
+                    picked = next((x for x in saved if x["name"] == wanted), None) if wanted else (
                         saved[0] if saved else None)
-                    if chosen is None:
+                    if picked is None:
                         raise daemon_swap.SwapError("There is no backup of the conversation app on this computer yet.")
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
                         http_robot("POST", "apps/stop-current-app")
-                    found = robot_conversation.restore_app(robot, chosen, emit)
+                    found = robot_conversation.restore_app(robot, picked, emit)
                     config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
                                         if found.get("ours") else "pollen")
                     if running:
