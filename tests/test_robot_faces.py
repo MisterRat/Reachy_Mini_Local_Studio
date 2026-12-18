@@ -65,6 +65,7 @@ def test_models_copied_and_switch_saved(tmp_path, fake_models, monkeypatch):
     assert rf.set_enabled(robot, True) is True
     saved = json.loads(settings.read_text())
     assert saved["faces_enabled"] is True and saved["memory_enabled"] is True
+    assert saved["camera_enabled"] is True  # recognising people needs the camera
     assert rf.set_enabled(robot, False) is False
 
 

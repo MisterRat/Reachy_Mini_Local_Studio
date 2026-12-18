@@ -47,6 +47,8 @@ if path.exists():
     except ValueError:
         saved = {}
 saved["faces_enabled"] = bool(req["on"])
+if req["on"]:
+    saved["camera_enabled"] = True  # recognising people needs the camera
 saved.setdefault("version", 1)
 path.parent.mkdir(parents=True, exist_ok=True)
 tmp = path.with_suffix(".tmp")
