@@ -140,7 +140,7 @@
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
     <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
     <label class="stack">AI model for the chat on the Reachy tab <select id="model" title="Model"></select></label>
-    <p class="hint">When Reachy talks on its own (the talking-head button), it uses the model set up on your voice server instead.</p>
+    <p class="hint">When Reachy talks on its own (the talking-head button), it uses the AI model from Settings, AI &amp; connections with the built-in voice, or your own voice server's model.</p>
   </section>
 
   <section data-save>
@@ -389,9 +389,11 @@
       </div>
       <div class="grid2">
         <label class="stack">Name <input id="cv-p-name" type="text" readonly></label>
-        <label class="stack">Voice (empty: the default)
-          <input id="cv-p-voice" type="text" list="cv-voices" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)"></label>
+        <label class="stack">Voice
+          <select id="cv-p-voice-pick"></select>
+          <input id="cv-p-voice" type="text" class="hidden" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)"></label>
       </div>
+      <p id="cv-p-voice-note" class="hint"></p>
       <label class="stack">Greeting (what it says first) <input id="cv-p-greeting" type="text"></label>
       <label class="stack">Instructions <textarea id="cv-p-instructions" rows="8"></textarea></label>
       <h3>What it may use</h3>
@@ -447,7 +449,9 @@
 
   <section>
     <h2>If something goes wrong</h2>
-    <p class="hint">Puts Pollen's own conversation app back on the robot (from the robot's factory copy, so no internet is needed; Pollen's package otherwise). A fresh backup is made first, and your personalities, memories and settings stay. Pollen's app uses Pollen's cloud voice service unless the voice server above is set.</p>
+    <p class="hint">Before each install or update, Studio backs up the conversation app and its settings to this computer (a few MB; the last five are kept). <em>Undo the last update</em> puts the one from before back, settings included.</p>
+    <div class="row"><button id="cv-undo" type="button" class="secondary">Undo the last update</button><span id="cv-undo-note" class="hint"></span></div>
+    <p class="hint">Puts Pollen's own conversation app back on the robot (from the robot's factory copy, so no internet is needed; Pollen's package otherwise). Your personalities, memories and settings stay. Pollen's app uses Pollen's cloud voice service unless the voice server above is set.</p>
     <div class="row"><button id="cv-pollen" type="button" class="secondary">Go back to Pollen's conversation app</button></div>
   </section>
 

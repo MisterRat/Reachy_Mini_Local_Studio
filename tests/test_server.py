@@ -443,3 +443,9 @@ def test_voice_speed(local, config, fakes):
     assert sent()["speed"] == 0.8
     local.put("/api/settings", json={"tts_speed": 9})
     assert config.settings.tts_speed == 2.0  # kept within 0.5 to 2
+
+
+def test_voice_list_from_the_voice_server(local, config):
+    """The personality voice dropdown lists what the voice server really has."""
+    r = local.get("/api/voices").json()
+    assert r == {"voices": ["af_heart", "am_fenrir", "bm_george"], "error": None}

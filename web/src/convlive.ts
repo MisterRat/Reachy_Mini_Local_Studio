@@ -8,6 +8,7 @@
 import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
+import { api } from './api.js';
 import { $, confirmBox, errText, h, show } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
@@ -82,9 +83,17 @@ async function loadAll() {
         ]);
         all = people;
         fillPersonalities(people, status.personality ?? people.current);
-        // Voice: suggestions from the app; the box stays editable for mixes and your server's own names.
-        const list = $('cv-voices');
-        list.replaceChildren(...voices.map((v) => h('option', { value: v })));
+        // Voice: the voices your voice server really has (the app's own list is stock names it may lack);
+        // the box stays editable for mixes like af_bella(.4)+am_adam(.6).
+        const served = await api.voices().catch(() => ({ voices: [] as string[], error: null }));
+        const names = served.voices.length ? served.voices : voices;
+        $('cv-voices').replaceChildren(...names.map((v) => h('option', { value: v })));
+        voiceChoices = names;
+        syncVoicePick();
+        const voiceNote = $('cv-p-voice-note');
+        voiceNote.textContent = served.voices.length
+            ? `${served.voices.length} voices on your voice server; pick one or type a mix.`
+            : served.error ?? '';
         // Language.
         for (const id of ['q-language', 'cv-language']) {
             const sel = $<HTMLSelectElement>(id);
@@ -133,7 +142,8 @@ function showPersonality(name: string) {
     $<HTMLInputElement>('cv-p-greeting').value = p?.greeting ?? '';
     $<HTMLTextAreaElement>('cv-p-instructions').value = p?.instructions ?? '';
     $<HTMLInputElement>('cv-p-voice').value = p && !p.uses_default_voice ? p.voice : '';
-    $<HTMLInputElement>('cv-p-voice').placeholder = p?.uses_default_voice ? `${p.voice} (the default)` : '';
+    defaultVoice = p?.uses_default_voice ? p.voice : '';
+    syncVoicePick();
     const tools = $('cv-p-tools');
     tools.replaceChildren(...(p?.available_tools ?? []).map((t) => h('label', { className: 'tool' },
         h('input', { type: 'checkbox', value: t, checked: p!.enabled_tools.includes(t), disabled: !editable }),
@@ -300,7 +310,39 @@ function onTranscript(p: Record<string, unknown>) {
 
 // ------------------------------------------------------------------ wiring
 
+// ------------------------------------------------------------------ personality voice dropdown
+
+const CUSTOM = '\u0000custom';
+let voiceChoices: string[] = [];
+let defaultVoice = '';
+
+/** Fill the voice dropdown (the default, the voice server's voices, a mix) to match the voice box. */
+function syncVoicePick() {
+    const pick = $<HTMLSelectElement>('cv-p-voice-pick');
+    const box = $<HTMLInputElement>('cv-p-voice');
+    const value = box.value.trim();
+    pick.replaceChildren(
+        h('option', { value: '', textContent: defaultVoice ? `The default (${defaultVoice})` : 'The default' }),
+        ...voiceChoices.map((v) => h('option', { value: v, textContent: v })),
+        h('option', { value: CUSTOM, textContent: 'A mix or another name…' }),
+    );
+    const listed = value === '' || voiceChoices.includes(value);
+    pick.value = listed ? value : CUSTOM;
+    show(box, !listed);
+}
+
 export function initConversationLive(opts: { addMessage: AddMessage }) {
+    $<HTMLSelectElement>('cv-p-voice-pick').onchange = () => {
+        const pick = $<HTMLSelectElement>('cv-p-voice-pick');
+        const box = $<HTMLInputElement>('cv-p-voice');
+        if (pick.value === CUSTOM) {
+            show(box, true);
+            box.focus();
+        } else {
+            box.value = pick.value;
+            show(box, false);
+        }
+    };
     $('cv-people-refresh').onclick = () => void refreshPeople().catch(fail('cv-people-note'));
     $('cv-people-forget-all').onclick = async () => {
         if (!(await confirmBox('Forget everyone Reachy knows? Their faceprints and what it remembered about them are deleted.', 'Forget everyone'))) return;

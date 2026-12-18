@@ -194,6 +194,27 @@ def create_app(state: App) -> FastAPI:
             return await _upstream_error(r)
         return r.json()
 
+    @app.get("/api/voices", dependencies=auth)
+    async def voices() -> dict[str, Any]:
+        """The voices the voice server offers (Kokoro-FastAPI and others: GET /audio/voices). Never raises."""
+        ep = state.speech.tts()
+        if not ep.base_url:
+            return {"voices": [], "error": "No voice server is set up (Settings, AI & connections)."}
+        try:
+            r = await state.speech.client().get(f"{ep.base_url}/audio/voices", headers=ep.headers(), timeout=15)
+        except httpx.HTTPError as e:
+            return {"voices": [], "error": f"Can't reach the voice server: {e or type(e).__name__}"}
+        if r.status_code >= 400:
+            return {"voices": [], "error": f"The voice server answered HTTP {r.status_code} for its voice list."}
+        try:
+            data = r.json()
+        except ValueError:
+            return {"voices": [], "error": "The voice server didn't send a voice list."}
+        items = data.get("voices", data.get("data", [])) if isinstance(data, dict) else data
+        names = sorted({str(v.get("id") or v.get("name") or "") if isinstance(v, dict) else str(v)
+                        for v in items or []} - {""})
+        return {"voices": names, "error": None if names else "The voice server lists no voices."}
+
     @app.post("/api/models/lookup", dependencies=auth)
     async def models_lookup(request: Request) -> dict[str, Any]:
         """Model names on a server, for Settings → AI model: the URL and key typed on the
@@ -767,6 +788,7 @@ def create_app(state: App) -> FastAPI:
                   "conversation-install": "Install our conversation app on the robot",
                   "conversation-pollen": "Put Pollen's conversation app back on the robot",
                   "conversation-settings": "Save the conversation settings on the robot",
+                  "conversation-undo": "Put back the conversation app from before",
                   "faces-on": "Turn on face recognition on the robot",
                   "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
@@ -776,7 +798,7 @@ def create_app(state: App) -> FastAPI:
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
                    "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join",
-                   "faces-on", "faces-off"}
+                   "faces-on", "faces-off", "conversation-undo"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -855,11 +877,14 @@ def create_app(state: App) -> FastAPI:
                         str(found.get("release") or "") if found.get("ours") else "pollen"))
                     current = robot_conversation.read_settings(robot)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
-                    return {"conversation": found, "settings": current}
+                    return {"conversation": found, "settings": current,
+                            "appBackups": [{k: x.get(k) for k in ("name", "version", "release", "bytes", "created")}
+                                           for x in robot_conversation.list_app_backups(backups_root(), entry.id)]}
                 if action == "conversation-install":
                     wheel = robot_conversation.fetch_wheel(config.folder / "downloads" / "conversation", emit)
-                    emit("A fresh backup first …")
-                    backup()
+                    # Only the app's own files and settings change: a backup of those is enough.
+                    emit("First, a backup of the conversation app as it is now …")
+                    robot_conversation.backup_app(robot, backups_root(), entry.id, emit)
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
@@ -872,14 +897,32 @@ def create_app(state: App) -> FastAPI:
                         http_robot("POST", f"apps/start-app/{CONV}")
                     return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
                 if action == "conversation-pollen":
-                    emit("A fresh backup first …")
-                    backup()
+                    emit("First, a backup of the conversation app as it is now …")
+                    robot_conversation.backup_app(robot, backups_root(), entry.id, emit)
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
                         http_robot("POST", "apps/stop-current-app")
                     found = robot_conversation.install_pollen(robot, emit)
                     config.update_robot(entry.id, conversation_release="pollen")
+                    if running:
+                        emit("Starting it again …")
+                        http_robot("POST", f"apps/start-app/{CONV}")
+                    return {"conversation": found, "settings": robot_conversation.read_settings(robot)}
+                if action == "conversation-undo":
+                    saved = robot_conversation.list_app_backups(backups_root(), entry.id)
+                    wanted = str(b.get("backup") or "")
+                    picked = next((x for x in saved if x["name"] == wanted), None) if wanted else (
+                        saved[0] if saved else None)
+                    if picked is None:
+                        raise daemon_swap.SwapError("There is no backup of the conversation app on this computer yet.")
+                    running = conv_running()
+                    if running:
+                        emit("Stopping the conversation app …")
+                        http_robot("POST", "apps/stop-current-app")
+                    found = robot_conversation.restore_app(robot, picked, emit)
+                    config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
+                                        if found.get("ours") else "pollen")
                     if running:
                         emit("Starting it again …")
                         http_robot("POST", f"apps/start-app/{CONV}")

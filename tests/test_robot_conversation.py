@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -225,3 +226,69 @@ def test_builtin_voice_writes_the_bridge_settings(robot, tmp_path):
     assert saved["voiceSource"] == "server" and saved["voiceUrl"] == "ws://voice-server:8765/v1/realtime"
     bridge = json.loads(bridge_file.read_text())
     assert bridge["enabled"] is False and bridge["llm_key"] == "llm-secret"
+
+
+def _fake_installed_app(site: Path, version: str) -> None:
+    """A tiny installed package standing in for the conversation app (files + dist-info with RECORD)."""
+    pkg = site / "studio_fake_app"
+    pkg.mkdir(parents=True, exist_ok=True)
+    for old in site.glob("studio_fake_app-*.dist-info"):
+        shutil.rmtree(old)
+    (pkg / "__init__.py").write_text(f"VERSION = {version!r}\n")
+    if version == "2.0":
+        (pkg / "new_in_two.py").write_text("x = 1\n")
+    info = site / f"studio_fake_app-{version}.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: studio_fake_app\nVersion: {version}\n")
+    files = [p for p in pkg.rglob("*") if p.is_file()] + [info / "METADATA"]
+    record = [f"{p.relative_to(site).as_posix()},," for p in files] + [f"{info.name}/RECORD,,"]
+    (info / "RECORD").write_text("\n".join(record) + "\n")
+    (info / "INSTALLER").write_text("pip\n")
+
+
+@posix_only
+def test_small_backup_and_undo_of_the_app(tmp_path, monkeypatch):
+    """Before an update only the app's files and settings are backed up, and Undo puts that version back."""
+    site = tmp_path / "site"
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    python = venv / "bin" / "python"
+    python.write_text(f"#!/bin/sh\nPYTHONPATH={site} exec {sys.executable} \"$@\"\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(rc, "APPS_VENV", str(venv))
+    monkeypatch.setattr(rc, "APP", "studio_fake_app")
+    home = tmp_path / "home"
+    robot = ShellRobotWithFiles(home)
+    settings = home / rc.INSTANCE
+    (settings / "faces" / "models").mkdir(parents=True)
+    (settings / "settings.json").write_text('{"version": 1, "name": "one"}')
+    (settings / "faces" / "models" / "big.onnx").write_bytes(b"0" * 1000)
+    _fake_installed_app(site, "1.0")
+    root = tmp_path / "backups"
+    lines = []
+
+    info = rc.backup_app(robot, root, "robot1", lines.append)
+    assert info["version"] == "1.0" and "faces/models" not in str(lines)
+    saved = rc.list_app_backups(root, "robot1")
+    assert len(saved) == 1 and saved[0]["version"] == "1.0"
+
+    # The update: version 2.0 with a new file, and changed settings.
+    _fake_installed_app(site, "2.0")
+    (settings / "settings.json").write_text('{"version": 1, "name": "two"}')
+    monkeypatch.setattr(rc, "installed", lambda r: {"installed": True, "version": "1.0", "ours": True})
+    rc.restore_app(robot, saved[0], lines.append)
+    assert (site / "studio_fake_app" / "__init__.py").read_text() == "VERSION = '1.0'\n"
+    assert not (site / "studio_fake_app" / "new_in_two.py").exists()  # nothing of 2.0 left behind
+    assert json.loads((settings / "settings.json").read_text())["name"] == "one"
+    assert (settings / "faces" / "models" / "big.onnx").exists()  # the models stay
+    assert [p.name for p in site.glob("studio_fake_app-*.dist-info")] == ["studio_fake_app-1.0.dist-info"]
+
+
+class ShellRobotWithFiles(ShellRobot):
+    def download(self, remote, offset, write, *, stall_after=60):
+        with open(remote, "rb") as f:
+            f.seek(offset)
+            write(f.read())
+
+    def upload(self, local, remote, on_bytes=None):
+        shutil.copyfile(local, remote)

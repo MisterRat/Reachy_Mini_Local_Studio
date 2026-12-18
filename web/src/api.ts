@@ -71,6 +71,7 @@ export const api = {
     logout: () => request<{ ok: boolean }>('/api/logout', { method: 'POST' }),
     config: () => request<StudioConfig>('/api/config'),
     models: () => request<{ data?: Array<{ id: string }> }>('/api/models'),
+    voices: () => request<{ voices: string[]; error: string | null }>('/api/voices'),
     modelsLookup: (base_url: string, api_key: string) =>
         request<{ models: string[]; error: string | null }>('/api/models/lookup', json({ base_url, api_key })),
     chat: (body: { model?: string; messages: ChatMessage[]; tools?: ToolSpec[] }) =>

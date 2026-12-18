@@ -369,3 +369,162 @@ def install_pollen(robot: Any, emit: Callable[[str], None]) -> dict[str, Any]:
                                     "back (Backups, Restore).")
     emit(f"Pollen's conversation app {now['version']} is back.")
     return now
+
+
+# ---------------------------------------------------------------- small backups of the app alone
+#
+# Updating the conversation app only replaces its own files (pip --no-deps) and may
+# change its settings, so before that a backup of just those is enough: the
+# package's installed files and its settings folder (the face models are left out:
+# Studio can copy them again). A few MB, not a whole-robot backup.
+
+APP_BACKUPS = "conversation-app"  # folder in this robot's backup folder on this computer
+KEEP_APP_BACKUPS = 5
+
+_PACK = r"""
+import io, json, sys, tarfile, hashlib, importlib.metadata as md
+from pathlib import Path
+req = json.load(sys.stdin)
+home = Path(req["home"])
+out = Path(req["out"])
+paths = []
+try:
+    dist = md.distribution(req["package"])
+    version = dist.version
+    for f in dist.files or []:
+        p = Path(dist.locate_file(f)).resolve()
+        if p.is_file():
+            paths.append(p)
+except md.PackageNotFoundError:
+    version = None
+instance = home / req["instance"]
+if instance.is_dir():
+    for p in sorted(instance.rglob("*")):
+        if p.is_file() and "faces/models" not in p.relative_to(instance).as_posix():
+            paths.append(p)
+marker = home / req["marker"]  # inside the settings folder, so already in the list
+info = {"version": version, "release": marker.read_text().strip() if marker.is_file() else "",
+        "files": len(paths)}
+with tarfile.open(out, "w:gz") as tar:
+    for p in paths:
+        tar.add(str(p), arcname=str(p).lstrip("/"))
+    data = json.dumps(info).encode()
+    ti = tarfile.TarInfo("studio-conversation-backup.json")
+    ti.size = len(data)
+    tar.addfile(ti, io.BytesIO(data))
+info["bytes"] = out.stat().st_size
+info["sha256"] = hashlib.sha256(out.read_bytes()).hexdigest()
+print(json.dumps(info))
+"""
+
+_UNPACK = r"""
+import json, sys, shutil, tarfile, importlib.metadata as md
+from pathlib import Path
+req = json.load(sys.stdin)
+archive = Path(req["archive"])
+with tarfile.open(archive, "r:gz") as tar:
+    names = [m for m in tar.getmembers() if m.name != "studio-conversation-backup.json"]
+    for m in names:
+        if m.name.startswith("/") or ".." in Path(m.name).parts or not m.isfile():
+            raise SystemExit(f"refusing {m.name}")
+    # The package's files as they are now go first (the ones it recorded as its own),
+    # so a newer version leaves nothing behind.
+    try:
+        dist = md.distribution(req["package"])
+        info_dir = None
+        for f in dist.files or []:
+            p = Path(dist.locate_file(f)).resolve()
+            if p.parent.name.endswith(".dist-info"):
+                info_dir = p.parent
+            if p.is_file():
+                p.unlink()
+        if info_dir is not None and info_dir.is_dir():
+            shutil.rmtree(info_dir)
+    except md.PackageNotFoundError:
+        pass
+    if hasattr(tarfile, "data_filter"):
+        tar.extractall("/", members=names, filter="data")
+    else:
+        tar.extractall("/", members=names)
+print(json.dumps({"restored": len(names)}))
+"""
+
+
+def app_backups_folder(backups_root: Path, robot_id: str) -> Path:
+    from reachy_studio import robot_backup
+
+    return robot_backup.robot_folder(backups_root, robot_id) / APP_BACKUPS
+
+
+def list_app_backups(backups_root: Path, robot_id: str) -> list[dict[str, Any]]:
+    """This robot's conversation app backups on this computer, newest first."""
+    folder = app_backups_folder(backups_root, robot_id)
+    found = []
+    for info_file in sorted(folder.glob("*.json"), reverse=True) if folder.is_dir() else []:
+        try:
+            info = json.loads(info_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        archive = info_file.with_suffix(".tar.gz")
+        if archive.is_file():
+            found.append({**info, "name": info_file.stem, "archive": str(archive)})
+    return found
+
+
+def backup_app(robot: Any, backups_root: Path, robot_id: str, emit: Callable[[str], None]) -> dict[str, Any]:
+    """Back up the conversation app alone (its files and settings) to this computer, checked."""
+    import hashlib
+    import io
+    import time
+
+    remote = f"/tmp/studio-conversation-backup-{int(time.time())}.tar.gz"
+    req = {"home": robot.home(), "instance": INSTANCE, "marker": MARKER, "package": APP, "out": remote}
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_PACK)}", buf,
+                                  stdin_text=json.dumps(req), timeout=300)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't back up the conversation app (exit {code}):\n{err[-300:]}")
+    info = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    if not info.get("version"):
+        robot.run(f"rm -f {shlex.quote(remote)}", check=False)
+        emit("No conversation app on the robot yet: nothing to back up.")
+        return info
+    folder = app_backups_folder(backups_root, robot_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = time.strftime("%Y-%m-%d_%H%M%S") + f"_{info['version']}"
+    archive = folder / f"{name}.tar.gz"
+    with archive.open("wb") as f:
+        robot.download(remote, 0, f.write)
+    robot.run(f"rm -f {shlex.quote(remote)}", check=False)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != info["sha256"]:
+        archive.unlink(missing_ok=True)
+        raise daemon_swap.SwapError("The conversation app backup arrived damaged; nothing was changed.")
+    info["created"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    (folder / f"{name}.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    emit(f"Backed up the conversation app {info['version']} and its settings "
+         f"({max(1, info['bytes'] // 1024)} KB, checked).")
+    for old in list_app_backups(backups_root, robot_id)[KEEP_APP_BACKUPS:]:
+        Path(old["archive"]).unlink(missing_ok=True)
+        Path(old["archive"]).with_suffix("").with_suffix(".json").unlink(missing_ok=True)
+    return info
+
+
+def restore_app(robot: Any, backup: dict[str, Any], emit: Callable[[str], None]) -> dict[str, Any]:
+    """Put a conversation app backup back on the robot: that version of the app and its settings."""
+    import io
+
+    archive = Path(backup["archive"])
+    remote = f"{robot.home()}/.studio-conversation-restore.tar.gz"
+    emit(f"Copying the backup of the conversation app {backup.get('version')} to the robot …")
+    robot.upload(str(archive), remote)
+    buf = io.BytesIO()
+    req = {"archive": remote, "package": APP}
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_UNPACK)}", buf,
+                                  stdin_text=json.dumps(req), timeout=600)
+    robot.run(f"rm -f {shlex.quote(remote)}", check=False)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't restore the conversation app (exit {code}):\n{err[-300:]}")
+    now = installed(robot)
+    emit(f"Back to the conversation app {now.get('version')}"
+         + (f" ({now['release']})" if now.get("release") else "") + ", with its settings.")
+    return now
