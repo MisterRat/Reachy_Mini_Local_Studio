@@ -24,7 +24,6 @@ interface Status {
     gestures_enabled: boolean; gestures_level: string; vision_enabled: boolean; voice_speed?: number;
 }
 interface Language { language: string; default_language: string; choices: Array<{ code: string; label?: string; name?: string }> }
-interface Fact { id: string; text: string; createdAt?: string }
 interface Person { id: string; name: string; details: string[]; first_seen: number; last_seen: number; times_seen: number; faceprints: number }
 interface People { people: Person[]; enabled: boolean; models_ready: boolean; watching: boolean; error: string | null }
 
@@ -74,12 +73,11 @@ async function loadAll() {
     if (!live()) { setAvailable(false); return; }
     setAvailable(true);
     try {
-        const [status, lang, people, voices, mem] = await Promise.all([
+        const [status, lang, people, voices] = await Promise.all([
             rpc<Status>('conversation.status'),
             rpc<Language>('language.get'),
             rpc<AllPersonalities>('personalities.all'),
             rpc<string[]>('voices.list').catch(() => [] as string[]),
-            rpc<{ facts: Fact[]; enabled: boolean }>('memory.list').catch(() => null),
         ]);
         all = people;
         fillPersonalities(people, status.personality ?? people.current);
@@ -102,11 +100,9 @@ async function loadAll() {
             sel.value = lang.language || 'auto';
         }
         // Switches.
-        $<HTMLInputElement>('q-memory').checked = $<HTMLInputElement>('cv-memory').checked = !!status.memory_enabled;
         $<HTMLInputElement>('q-camera').checked = $<HTMLInputElement>('cv-camera').checked = !!status.vision_enabled;
         $<HTMLInputElement>('cv-gestures').checked = !!status.gestures_enabled;
         $<HTMLSelectElement>('cv-gestures-level').value = status.gestures_level;
-        if (mem) fillMemory(mem.facts);
         void refreshPeople().catch(() => { /* an older app without face recognition */ });
         // Voice speed: Studio's slider is the one control; bring the app in line with it.
         const wanted = speedWanted?.();
@@ -155,15 +151,6 @@ function showPersonality(name: string) {
     $<HTMLButtonElement>('cv-p-delete').disabled = !editable || !name.startsWith('user_personalities/');
 }
 
-function fillMemory(facts: Fact[]) {
-    const box = $('cv-memory-list');
-    box.replaceChildren(...(facts.length ? facts.map((f) => h('div', { className: 'item' },
-        h('span', { textContent: f.text }), h('div', { className: 'spacer' }),
-        h('button', { type: 'button', className: 'secondary small', textContent: 'Forget',
-            onclick: () => void rpc('memory.forget', { id: f.id }).then(refreshMemory, fail('cv-memory-note')) }),
-    )) : [h('p', { className: 'hint', textContent: 'Reachy remembers nothing yet.' })]));
-}
-
 // ------------------------------------------------------------------ people (face recognition)
 
 function seen(seconds: number): string {
@@ -182,7 +169,7 @@ function fillPeople(p: People) {
         box.replaceChildren(...p.people.map((person) => {
             const name = h('input', { type: 'text', value: person.name, title: 'Name' });
             const details = h('textarea', { rows: Math.max(2, person.details.length), value: person.details.join('\n'),
-                title: 'What Reachy remembers, one thing per line' });
+                title: 'What Reachy remembers about them, one thing per line', placeholder: 'What Reachy remembers about them, one thing per line' });
             const info = h('span', { className: 'hint', textContent:
                 `Met ${seen(person.first_seen)}, last seen ${seen(person.last_seen)}, ${person.times_seen} time${person.times_seen === 1 ? '' : 's'}` });
             const save = h('button', { type: 'button', className: 'secondary small', textContent: 'Save',
@@ -205,11 +192,6 @@ function fillPeople(p: People) {
 
 async function refreshPeople() {
     fillPeople(await rpc<People>('faces.list'));
-}
-
-async function refreshMemory() {
-    const mem = await rpc<{ facts: Fact[] }>('memory.list');
-    fillMemory(mem.facts);
 }
 
 // ------------------------------------------------------------------ actions
@@ -352,7 +334,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
 
     // Quick settings
     $('q-personality').onchange = () => void usePersonality($<HTMLSelectElement>('q-personality').value, true, 'q-live-note');
-    for (const [q, cv, method] of [['q-memory', 'cv-memory', 'memory.set_enabled'], ['q-camera', 'cv-camera', 'vision.set']] as const) {
+    for (const [q, cv, method] of [['q-camera', 'cv-camera', 'vision.set']] as const) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;
             $<HTMLInputElement>(other).checked = enabled;
@@ -408,7 +390,6 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         .catch(fail('cv-p-note'));
     $('cv-gestures-level').onchange = () => void rpc('gestures.set_level', { level: $<HTMLSelectElement>('cv-gestures-level').value })
         .catch(fail('cv-p-note'));
-    $('cv-memory-clear').onclick = () => void rpc('memory.clear').then(refreshMemory, fail('cv-memory-note'));
 
     onNote('conversation.transcript', onTranscript);
     onNote('conversation.personality', () => { if (loaded) void loadAll(); });
