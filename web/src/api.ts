@@ -93,6 +93,9 @@ export const api = {
         form.append('file', file, file.name);
         return request<T>(`/api/robot/${path}`, { method: 'POST', body: form });
     },
+    /** Face work for the robot: a JPEG photo in, boxes and faceprints out. */
+    analyzeFaces: (jpeg: Blob) => request<{ faces: Array<{ box: number[]; faceprint: number[] }> }>(
+        '/api/faces/analyze', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg }),
     health: (id: string) => request<RobotHealth>(`/api/robots/${id}/health`),
     renameRobot: (id: string, name: string) => request<{ name: string }>(`/api/robots/${id}/name`, json({ name }, 'PUT')),
 
