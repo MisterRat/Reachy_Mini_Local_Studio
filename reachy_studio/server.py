@@ -15,6 +15,7 @@ import logging
 import platform
 import socket
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -859,6 +860,23 @@ def create_app(state: App) -> FastAPI:
                     return ((cur.get("info") or {}).get("name") == CONV
                             and str(cur.get("state", "")).lower() not in ("stopped", "error", "done"))
 
+                def stop_conv() -> None:
+                    """Stop the conversation app and wait until it has.
+
+                    The robot can answer "No app is currently running" (HTTP 400) while
+                    the app is already stopping: that is fine, not a failure.
+                    """
+                    try:
+                        http_robot("POST", "apps/stop-current-app")
+                    except daemon_swap.SwapError as e:
+                        if "No app is currently running" not in str(e):
+                            raise
+                    for _ in range(50):
+                        if not conv_running():
+                            return
+                        time.sleep(0.5)
+                    raise daemon_swap.SwapError("The conversation app didn't stop; try again in a moment.")
+
                 def backup() -> robot_backup.LocalBackup:
                     made = robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
                     # A robot that is connected and backed up is set up, however the
@@ -905,7 +923,7 @@ def create_app(state: App) -> FastAPI:
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
-                        http_robot("POST", "apps/stop-current-app")
+                        stop_conv()
                     found = robot_conversation.install(robot, wheel, emit)
                     config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
                                         or robot_conversation.CONVERSATION_REF)
@@ -919,7 +937,7 @@ def create_app(state: App) -> FastAPI:
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
-                        http_robot("POST", "apps/stop-current-app")
+                        stop_conv()
                     found = robot_conversation.install_pollen(robot, emit)
                     config.update_robot(entry.id, conversation_release="pollen")
                     if running:
@@ -936,7 +954,7 @@ def create_app(state: App) -> FastAPI:
                     running = conv_running()
                     if running:
                         emit("Stopping the conversation app …")
-                        http_robot("POST", "apps/stop-current-app")
+                        stop_conv()
                     found = robot_conversation.restore_app(robot, picked, emit)
                     config.update_robot(entry.id, conversation_release=str(found.get("release") or "")
                                         if found.get("ours") else "pollen")

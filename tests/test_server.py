@@ -449,3 +449,44 @@ def test_voice_list_from_the_voice_server(local, config):
     """The personality voice dropdown lists what the voice server really has."""
     r = local.get("/api/voices").json()
     assert r == {"voices": ["af_heart", "am_fenrir", "bm_george"], "error": None}
+
+
+def test_updating_the_conversation_app_while_it_stops_by_itself(local, config, monkeypatch, tmp_path):
+    """The robot can say "No app is currently running" while the app is already stopping: not a failure."""
+    import httpx
+
+    from reachy_studio import robot_conversation, server
+
+    class FakeRobot:
+        def __init__(self, *a, **k):
+            pass
+
+        def check_is_reachy(self):
+            pass
+
+        def close(self):
+            pass
+
+    states = iter(["running", "stopped", "stopped", "stopped", "stopped", "stopped"])
+
+    def robot_api(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/apps/current-app-status"):
+            return httpx.Response(200, json={"info": {"name": "reachy_mini_conversation_app"}, "state": next(states)})
+        if request.url.path.endswith("/apps/stop-current-app"):
+            return httpx.Response(400, json={"detail": "No app is currently running"})
+        return httpx.Response(200, json={})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(server.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(robot_api)))
+    monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
+    monkeypatch.setattr(robot_conversation, "fetch_wheel", lambda *a, **k: tmp_path / "app.whl")
+    monkeypatch.setattr(robot_conversation, "backup_app", lambda *a, **k: None)
+    installed = []
+    monkeypatch.setattr(robot_conversation, "install",
+                        lambda *a, **k: installed.append(1) or {"installed": True, "ours": True, "release": "v9"})
+    monkeypatch.setattr(robot_conversation, "read_settings", lambda *a, **k: {})
+    rid = config.settings.robots[0].id
+    _verified_backup(config, rid)
+    j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "conversation-install"}).json()["job"])
+    assert j["state"] == "done", j
+    assert installed == [1]
