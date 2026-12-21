@@ -255,3 +255,8 @@ button.flash { animation: flash-ring 0.8s ease-in-out 3; }
 .chat > .actions { margin-bottom: 8px; }
 .version.greyed { opacity: 0.45; }
 .version.greyed span { color: var(--muted); font-weight: normal; }
+.log-view { max-height: 60vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word;
+    background: var(--panel-2, rgba(127,127,127,.08)); padding: 8px; border-radius: 6px; }
+.item.kept { align-items: flex-start; }
+.item.kept p { margin: 2px 0 0; }
+.item.kept.personal strong::after { content: " ●"; color: var(--warn, #b4690e); }

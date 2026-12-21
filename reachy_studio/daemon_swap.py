@@ -76,7 +76,8 @@ class SwapError(Exception):
 
 
 def log(msg: str, *, quiet: bool = False) -> None:
-    line = f"{datetime.now():%H:%M:%S}  {msg}"
+    now = datetime.now()
+    line = f"{now:%H:%M:%S}  {msg}"
     if not quiet:
         if LOG_HOOK is not None:
             LOG_HOOK(line)
@@ -84,7 +85,7 @@ def log(msg: str, *, quiet: bool = False) -> None:
             print(line, flush=True)
     try:
         with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+            f.write(f"{now:%Y-%m-%d} {line}\n")  # dated: lines older than 24 hours are deleted
     except OSError:
         pass
 

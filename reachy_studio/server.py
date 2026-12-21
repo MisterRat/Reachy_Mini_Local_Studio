@@ -29,6 +29,7 @@ from reachy_studio import (
     cloudflare,
     daemon_swap,
     discovery,
+    privacy,
     robot_backup,
     robot_conversation,
     robot_faces,
@@ -563,6 +564,67 @@ def create_app(state: App) -> FastAPI:
             return {"supported": False, "detail": str(e)}
         except Exception as e:  # noqa: BLE001 - SSH failures are shown, not raised
             return {"supported": False, "detail": f"Couldn't reach the robot over SSH: {e}"}
+
+    # ------------------------------------------------------------ privacy: what's kept, logs
+
+    @app.get("/api/privacy/local", dependencies=auth)
+    async def privacy_local() -> dict[str, Any]:
+        """Everything Studio keeps on this computer."""
+        return {"items": await asyncio.to_thread(privacy.local_inventory, config.folder),
+                "keep_logs_h": privacy.KEEP_LOGS_H}
+
+    @app.get("/api/privacy/log/{name}", dependencies=auth)
+    async def privacy_local_log(name: str, grep: str = "", limit: int = 2000) -> dict[str, Any]:
+        """Studio's own log ("studio") or its robot-job log ("jobs"), last 24 hours."""
+        if name not in ("studio", "jobs"):
+            raise HTTPException(404, "No such log.")
+        return {"lines": await asyncio.to_thread(privacy.read_local_log, config.folder, name, grep,
+                                                 max(1, min(limit, 20000)))}
+
+    @app.post("/api/privacy/local/delete", dependencies=auth)
+    async def privacy_local_delete(request: Request) -> dict[str, Any]:
+        """Delete one thing Studio keeps (logs, a backup, downloads, browser data)."""
+        b = await request.json()
+        try:
+            await asyncio.to_thread(privacy.delete_local, config.folder, str(b.get("id") or ""))
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/robots/{robot_id}/privacy", dependencies=auth)
+    async def privacy_robot(robot_id: str, request: Request) -> dict[str, Any]:
+        """The robot: what it keeps, its log, limiting the log to 24 hours, deleting."""
+        entry = get_entry(robot_id)
+        b = await request.json() if (await request.body()) else {}
+        action = str(b.get("action") or "inventory")
+        if entry.connection == "relay":
+            raise HTTPException(400, "This needs the robot on your network (SSH).")
+        if state.jobs.busy:
+            raise HTTPException(409, "Another robot task is running; try again when it has finished.")
+
+        def work() -> dict[str, Any]:
+            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
+                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            try:
+                if action == "log":
+                    return {"lines": privacy.robot_log(robot, str(b.get("grep") or ""),
+                                                       max(1, min(int(b.get("limit") or 2000), 20000)))}
+                if action == "limit-log":
+                    privacy.limit_robot_log(robot)
+                elif action == "delete-log":
+                    privacy.delete_robot_log(robot)
+                elif action == "delete":
+                    privacy.delete_robot_item(robot, str(b.get("id") or ""))
+                elif action != "inventory":
+                    raise ValueError(f"Unknown action {action!r}.")
+                return privacy.robot_inventory(robot)
+            finally:
+                robot.close()
+
+        try:
+            return await asyncio.to_thread(work)
+        except (daemon_swap.SwapError, ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e)) from e
 
     # ------------------------------------------------------------ conversation app (on the robot)
 

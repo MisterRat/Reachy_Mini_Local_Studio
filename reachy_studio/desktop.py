@@ -310,12 +310,22 @@ def _existing_instance(port: int) -> bool:
 
 def setup_logging(verbose: bool) -> None:
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    handler = logging.handlers.RotatingFileHandler(data_dir() / "app.log", maxBytes=1_000_000,
-                                                   backupCount=2, encoding="utf-8")
+    from reachy_studio import privacy
+
+    # Logs are for debugging: a file an hour, nothing older than 24 hours kept.
+    privacy.prune_local_logs(data_dir())
+    handler = privacy.studio_log_handler(data_dir())
     handler.setFormatter(fmt)
     root = logging.getLogger()
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     root.addHandler(handler)
+
+    def prune_hourly() -> None:
+        while True:
+            time.sleep(3600)
+            privacy.prune_local_logs(data_dir())
+
+    threading.Thread(target=prune_hourly, name="prune-logs", daemon=True).start()
     if sys.stderr is not None:
         console = logging.StreamHandler()
         console.setFormatter(fmt)
