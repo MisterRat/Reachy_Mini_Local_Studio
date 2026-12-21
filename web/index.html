@@ -165,7 +165,6 @@
     <div id="q-live" class="hidden">
       <label class="stack">Personality <select id="q-personality"></select></label>
       <label class="stack">Language <select id="q-language"></select></label>
-      <label class="switch"><input id="q-memory" type="checkbox"><span></span> Remember things about you between conversations</label>
       <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
       <p id="q-live-note" class="hint"></p>
     </div>
@@ -436,19 +435,13 @@
       </div>
       <label class="switch"><input id="cv-gestures" type="checkbox"><span></span> Move its head and antennas with what it says</label>
       <label class="switch"><input id="cv-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
-
-      <h3>Memory</h3>
-      <label class="switch"><input id="cv-memory" type="checkbox"><span></span> Remember things about you between conversations</label>
-      <div id="cv-memory-list" class="list"></div>
-      <div class="row"><button id="cv-memory-clear" type="button" class="secondary danger">Forget everything</button></div>
-      <p id="cv-memory-note" class="hint"></p>
     </div>
   </section>
 
   <section>
     <h2>People Reachy knows</h2>
     <label class="row"><input id="cv-faces" type="checkbox"> Recognise people: greet someone new, learn their name and a few things about them, and know them next time</label>
-    <p id="cv-faces-note" class="hint">Reachy keeps faceprints (numbers worked out from a face), never pictures, on the robot only. Needs the camera on.</p>
+    <p id="cv-faces-note" class="hint">Reachy keeps faceprints (numbers worked out from a face), never pictures, on the robot only. Needs the camera on. Everything Reachy remembers is kept with the person it is about, below: with this off it remembers nobody and nothing.</p>
     <p id="cv-people-off" class="hint">The people Reachy knows show here while it talks on its own.</p>
     <div id="cv-people-live" class="hidden">
       <div id="cv-people" class="list"></div>
