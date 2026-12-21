@@ -96,6 +96,12 @@ export const api = {
     /** Face work for the robot: a JPEG photo in, boxes and faceprints out. */
     analyzeFaces: (jpeg: Blob) => request<{ faces: Array<{ box: number[]; faceprint: number[] }> }>(
         '/api/faces/analyze', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg }),
+    privacyLocal: () => request<{ items: KeptItem[]; keep_logs_h: number }>('/api/privacy/local'),
+    privacyLog: (name: 'studio' | 'jobs', grep = '') =>
+        request<{ lines: string[] }>(`/api/privacy/log/${name}?grep=${encodeURIComponent(grep)}`),
+    privacyDelete: (id: string) => request<{ ok: boolean }>('/api/privacy/local/delete', json({ id })),
+    privacyRobot: (robotId: string, body: Record<string, unknown>) =>
+        request<RobotKept & { lines?: string[] }>(`/api/robots/${encodeURIComponent(robotId)}/privacy`, json(body)),
     health: (id: string) => request<RobotHealth>(`/api/robots/${id}/health`),
     renameRobot: (id: string, name: string) => request<{ name: string }>(`/api/robots/${id}/name`, json({ name }, 'PUT')),
 
@@ -210,3 +216,9 @@ export interface AppInfo {
     mcp: { running: boolean; port?: number; path?: string; scheme?: string; error?: string | null;
            oauth?: boolean; oauthProblem?: string | null };
 }
+
+export interface KeptItem {
+    id: string; name: string; what: string; bytes: number; kept: string; deletable: boolean; personal: boolean;
+    path?: string; count?: number; view?: string[];
+}
+export interface RobotKept { items: KeptItem[]; log: { size: string; limited: boolean; oldest: string } }

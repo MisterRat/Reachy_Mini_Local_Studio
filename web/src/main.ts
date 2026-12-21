@@ -6,6 +6,7 @@ import { initConversation, isTalking } from './conversation.js';
 import { initEditMenu } from './editmenu.js';
 import { initExtras } from './extras.js';
 import { initFaceHelper } from './facehelper.js';
+import { initPrivacy } from './privacy.js';
 import { initQuickSave } from './quicksave.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
 import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed } from './convlive.js';
@@ -426,6 +427,7 @@ async function start() {
     initEditMenu();
     initConversationLive({ addMessage });
     initFaceHelper();
+    initPrivacy();
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
     // marked done when a backup finishes, even with the wizard closed); the

@@ -42,6 +42,7 @@
     <button role="tab" data-tab="robots">Robots</button>
     <button role="tab" data-tab="conversation">Conversation app</button>
     <button role="tab" data-tab="settings">AI &amp; connections</button>
+    <button role="tab" data-tab="privacy">Privacy &amp; logs</button>
   </nav>
 </div>
 
@@ -474,6 +475,39 @@
 </main>
 
 <!-- ============================================================ Settings -->
+<main id="tab-privacy" class="tab page hidden">
+  <section>
+    <h2>Privacy</h2>
+    <p class="hint">Logs are kept 24 hours, for finding problems, then deleted. The only personal data kept for good is
+      People Reachy knows (Conversation app page), which you manage person by person. Below is everything Studio and
+      the robot keep, what it is, and a button to delete it.</p>
+  </section>
+  <section>
+    <h2>Logs</h2>
+    <div class="row">
+      <select id="pv-log">
+        <option value="robot">The robot (its software and the conversation app)</option>
+        <option value="studio">Studio</option>
+        <option value="jobs">Studio's robot jobs (installs, backups)</option>
+      </select>
+      <input id="pv-grep" type="search" placeholder="Only lines with…">
+      <button id="pv-refresh" type="button" class="secondary small">Refresh</button>
+      <button id="pv-log-delete" type="button" class="secondary small danger">Delete these logs now</button>
+    </div>
+    <p id="pv-log-note" class="hint"></p>
+    <pre id="pv-lines" class="log-view"></pre>
+  </section>
+  <section>
+    <h2>Kept on the robot</h2>
+    <p id="pv-robot-log" class="hint"></p>
+    <div id="pv-robot" class="list"></div>
+  </section>
+  <section>
+    <h2>Kept on this computer</h2>
+    <div id="pv-local" class="list"></div>
+  </section>
+</main>
+
 <main id="tab-settings" class="tab page hidden">
   <form id="settings-form" autocomplete="off">
     <section>
