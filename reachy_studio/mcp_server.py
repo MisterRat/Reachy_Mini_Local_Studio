@@ -40,7 +40,9 @@ INSTRUCTIONS = (
     "Control a Reachy Mini robot: a small expressive desktop robot with a head that looks "
     "around, two antennas, a rotating body and a speaker. Angles are in degrees. Head: roll tilts "
     "sideways (positive = right), pitch nods (positive = look down), yaw turns (positive = left). "
-    "Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot."
+    "Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot. "
+    "This server reaches the robots itself, wherever you are: you never need a robot's network "
+    "address. Leave `robot` empty to use the selected robot, or give a name from list_robots."
 )
 
 
@@ -70,10 +72,13 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MC
 
     @mcp.tool(annotations=READ)
     async def list_robots() -> str:
-        """List the robots this app knows, and which one is selected."""
+        """List the robots this server can control by name, and which one is selected.
+
+        Pass a name as `robot` to the other tools (or leave it empty for the selected one);
+        this server connects to the robot itself, so no address is needed or given.
+        """
         s = config.settings
-        return json.dumps([{"name": r.name, "host": r.host, "selected": r.id == s.active_robot}
-                           for r in s.robots])
+        return json.dumps([{"name": r.name, "selected": r.id == s.active_robot} for r in s.robots])
 
     @mcp.tool(annotations=READ)
     async def robot_status(robot: str | None = None) -> str:

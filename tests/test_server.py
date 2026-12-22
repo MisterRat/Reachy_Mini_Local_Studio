@@ -626,3 +626,9 @@ def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, m
     monkeypatch.setattr(robot_backup, "has_verified", lambda *a: True)
     sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
     assert sync["changed"] == ["start-up volume"] and fakes.KEPT["startup_volume"] == 75
+
+
+def test_a_robot_is_never_this_computer(local):
+    """localhost would make Studio, and AI apps through its MCP server, talk to this computer."""
+    for host in ("127.0.0.1", "localhost", "::1", "[::1]"):
+        assert local.post("/api/robots", json={"name": "x", "host": host}).status_code == 400
