@@ -24,30 +24,36 @@ class RobotAPI:
         #: Robots set up on the home network that can't be reached there right now
         #: (robot id -> since when): Studio reaches them through your relay instead.
         self.away: dict[str, float] = {}
+        #: Robots already looked for since the last start, network change, wake or
+        #: Connect: a robot that keeps failing isn't looked for (or searched for) again.
+        self._looked: set[str] = set()
         self._misses: dict[str, int] = {}
 
     # ------------------------------------------------------------------ route
     #
-    # Home or away. Nothing is sent on a timer: Studio looks (one connection attempt
-    # per robot) only when it starts, when this computer's network changes, when it
-    # wakes from sleep, and when a direct request to the robot fails.
+    # Home or away, automatically (unless "Disable automatic connections" is on).
+    # Nothing is sent on a timer: Studio looks only when it starts, when this
+    # computer's network changes, when it wakes from sleep, and when a direct request
+    # to the robot fails. Each look: one connection attempt on this network; if that
+    # fails, one request through your relay when it's set up, or else one search of
+    # this network for the robot (it may have a new address).
 
     def relay_ready(self) -> bool:
         """Whether your relay is set up, so a robot can be reached through it."""
         return bool(self.config.relay_base() and self.config.relay_token())
 
+    def automatic(self) -> bool:
+        return not self.config.settings.manual_connections
+
     def via_relay(self, entry: RobotEntry) -> bool:
         """Whether Studio reaches *entry* through the relay right now.
 
         A robot set up "through my relay" always is. One set up on the home network is
-        when "Always use my relay" is on, or while it can't be reached directly (you're
-        away), as long as your relay is set up.
+        while it can't be reached directly but answers through your relay (you're away).
         """
         if entry.connection == "relay":
             return True
-        if not self.relay_ready():
-            return False
-        return bool(self.config.settings.always_relay) or entry.id in self.away
+        return entry.id in self.away and self.relay_ready()
 
     async def _local_answers(self, entry: RobotEntry, timeout: float = 2.0) -> bool:
         try:
@@ -57,16 +63,55 @@ class RobotAPI:
         writer.close()
         return True
 
-    async def check_route(self, entry: RobotEntry) -> bool:
-        """Look once whether *entry* answers on this network. Returns whether its route changed."""
-        if entry.connection == "relay" or not entry.host or entry.host == "relay":
+    async def _relay_answers(self, entry: RobotEntry) -> bool:
+        try:
+            r = await self._through_relay(entry, "GET", "daemon/status", timeout=8)
+        except RobotUnavailable:
             return False
-        before = self.via_relay(entry)
+        return r.status_code < 500
+
+    async def _search(self, entry: RobotEntry) -> bool:
+        """Search this network once for the robot; if it has a new address, use it. Returns whether found."""
+        from reachy_studio import discovery
+
+        found = await asyncio.to_thread(discovery.discover, True)
+        named = [f for f in found if f.name.strip().lower() == entry.name.strip().lower()]
+        pick = named[0] if named else (found[0] if len(found) == 1 else None)
+        if pick is None:
+            return False
+        if (pick.host, pick.api_port) != (entry.host, entry.api_port):
+            self.config.update_robot(entry.id, host=pick.host, api_port=pick.api_port)
+        return True
+
+    def look_again(self) -> None:
+        """Forget what was looked at: the next failure looks again (network change, wake, Connect)."""
+        self._looked.clear()
+
+    async def check_route(self, entry: RobotEntry, *, once: bool = False, asked: bool = False) -> bool:
+        """Look how to reach *entry*. Returns whether its route (or address) changed.
+
+        With *once* (a failed request), only if it wasn't looked at since the last
+        start, network change, wake or Connect. *asked*: Connect was pressed (also
+        with automatic connections off).
+        """
+        if not (asked or self.automatic()) or entry.connection == "relay" or not entry.host or entry.host == "relay":
+            return False
+        if once and entry.id in self._looked:
+            return False
+        self._looked.add(entry.id)
+        before = (self.via_relay(entry), entry.host)
         if await self._local_answers(entry):
             self.away.pop(entry.id, None)
+        elif self.relay_ready():
+            if await self._relay_answers(entry):
+                self.away.setdefault(entry.id, time.time())
+            else:
+                self.away.pop(entry.id, None)  # not there either: it stays as it was set up
         else:
-            self.away.setdefault(entry.id, time.time())
-        return self.via_relay(entry) != before
+            self.away.pop(entry.id, None)
+            await self._search(entry)
+        after = self.config.settings.robot(entry.id)
+        return (self.via_relay(entry), after.host if after else entry.host) != before
 
     async def check_routes(self) -> list[str]:
         """Look once at every home-network robot. Returns the ids whose route changed."""
@@ -94,7 +139,8 @@ class RobotAPI:
         while True:
             now, here = time.time(), self.network_identity()
             woke = now - tick > every * 6  # the loop slept far longer than asked: the computer was asleep
-            if here != seen or woke:
+            if (here != seen or woke) and self.automatic():
+                self.look_again()
                 if seen is not None:
                     await asyncio.sleep(3)  # let a new network settle
                 try:
@@ -139,9 +185,15 @@ class RobotAPI:
             return await self._client().request(method, url, headers=headers, **kw)
         except httpx.HTTPError as e:
             # Not answering directly: away from home? Then go through your relay.
-            if self.relay_ready() and isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) \
-                    and await self.check_route(entry):
-                return await self._through_relay(entry, method, path, **kw)
+            if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) and await self.check_route(entry, once=True):
+                entry = self.robot(entry.id)
+                if self.via_relay(entry):
+                    return await self._through_relay(entry, method, path, **kw)
+                url = f"http://{entry.host}:{entry.api_port}/api/{path.lstrip('/')}"  # found at a new address
+                try:
+                    return await self._client().request(method, url, headers=headers, **kw)
+                except httpx.HTTPError:
+                    pass
             raise RobotUnavailable(f"{entry.name} ({entry.host}) is not reachable: {e}") from e
 
     async def _through_relay(self, entry: RobotEntry, method: str, path: str, **kw: Any) -> httpx.Response:

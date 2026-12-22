@@ -238,7 +238,7 @@ async function reloadConfig(force = false) {
             ? `${after.name} isn't on this network: reaching it through your relay.`
             : `${after.name} is on this network again: reaching it directly.`);
     }
-    if (changed) {
+    if (changed && (force || !config.manualConnections)) {
         void connect();
         startDashboard();
         void syncRobotSettings();
@@ -441,11 +441,15 @@ async function start() {
     initQuickSave();
     applyVideoWanted();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
-    void connect();
-    void syncRobotSettings();
+    // "Disable automatic connections": nothing connects until you press Connect.
+    const auto = !config.manualConnections;
+    if (auto) {
+        void connect();
+        void syncRobotSettings();
+    }
     // Each part starts on its own: one that fails doesn't leave the others dead.
     const parts: [string, () => void][] = [
-        ['the dashboard', startDashboard],
+        ['the dashboard', () => { if (auto) startDashboard(); }],
         ['the 3D view', () => initLive3d(() => !!config?.robot)],
         ['Quick settings', initExtras],
         ['the Edit menu', initEditMenu],
@@ -591,7 +595,11 @@ on(SETTINGS_CHANGED, async () => {
         $('transcript').innerHTML = '';
     }
 });
-$('connect').onclick = () => void reloadConfig(true);
+$('connect').onclick = async () => {
+    // Look again how to reach it (this network, your relay or a search), then connect.
+    if (config?.robot) await api.lookForRobot(config.robot.id).catch(() => null);
+    await reloadConfig(true);
+};
 $('logout').onclick = async () => { await api.logout(); location.reload(); };
 $('volume').addEventListener('input', setVolume);
 $('wake').onclick = () => void robot?.wakeUp().catch((e) => addMessage('error', String(e)));
