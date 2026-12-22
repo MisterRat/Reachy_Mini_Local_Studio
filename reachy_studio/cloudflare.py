@@ -98,15 +98,31 @@ class Cloudflare:
                 return False
             raise
 
-    def turn_key(self, account_id: str) -> tuple[str, str] | None:
-        """Create a Realtime TURN key; None if the token may not (video still works without a relay)."""
-        try:
-            res = self._call("POST", f"/accounts/{account_id}/calls/turn_keys", json={"name": SCRIPT_NAME})
-        except CloudflareError:
-            return None
-        if isinstance(res, dict) and res.get("uid") and res.get("key"):
-            return str(res["uid"]), str(res["key"])
-        return None
+    def turn_key(self, account_id: str) -> tuple[str, str]:
+        """Create a Realtime TURN key: (key id, key token). Raises CloudflareError saying why it couldn't.
+
+        Cloudflare's current address is /realtime/turn_keys (the older /calls/turn_keys
+        still works on many accounts), and its answer may or may not come wrapped in
+        the usual {"result": …}: both are handled.
+        """
+        last = "no answer"
+        for path in (f"/accounts/{account_id}/realtime/turn_keys", f"/accounts/{account_id}/calls/turn_keys"):
+            try:
+                r = self._http.post(path, json={"name": SCRIPT_NAME})
+            except httpx.HTTPError as e:
+                raise CloudflareError(f"Cloudflare is not reachable: {e}") from e
+            try:
+                body = r.json()
+            except ValueError:
+                body = {}
+            got = body.get("result") if isinstance(body.get("result"), dict) else body
+            if r.status_code < 400 and isinstance(got, dict) and got.get("uid") and got.get("key"):
+                return str(got["uid"]), str(got["key"])
+            errors = "; ".join(str(e.get("message", e)) for e in body.get("errors", []) or []) if body else ""
+            last = f"{errors or r.text[:200]} (HTTP {r.status_code})"
+            if r.status_code in (401, 403):
+                last = f"the API token may not create TURN keys: add Realtime — Edit ({last})"
+        raise CloudflareError(last)
 
     def upload(self, account_id: str, secrets: dict[str, str], first_time: bool) -> None:
         bindings = [{"type": "durable_object_namespace", "name": "HUB", "class_name": "Hub"}]
@@ -155,12 +171,13 @@ def deploy(api_token: str, *, relay_key: str, mcp_token: str, robot_token: str |
         turn = None
         if first or create_turn:
             log("Creating a TURN key for the video relay …")
-            turn = cf.turn_key(acct)
+            try:
+                turn = cf.turn_key(acct)
+            except CloudflareError as e:
+                log(f"No TURN key ({e}): video works when a direct connection is possible, "
+                    "but not through strict firewalls.")
         if turn:
             secrets["TURN_KEY_ID"], secrets["TURN_KEY_API_TOKEN"] = turn
-        elif first or create_turn:
-            log("No TURN key (the API token lacks the Realtime permission): video works when a "
-                "direct connection is possible, but not through strict firewalls.")
         for k, v in (tts or {}).items():
             if v:
                 secrets[k] = v
