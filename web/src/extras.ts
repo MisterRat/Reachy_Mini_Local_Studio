@@ -312,6 +312,7 @@ async function loadUpdateChecks() {
     try {
         const [settings, app] = await Promise.all([api.settings(), api.app()]);
         checking = !!(settings as unknown as { check_updates?: boolean }).check_updates;
+        $<HTMLInputElement>('opt-always-relay').checked = !!(settings as unknown as { always_relay?: boolean }).always_relay;
         appVersion = app.version;
         studioUpdate = checking ? (app.update ?? null) : null;
         if (checking && !studioUpdate) studioUpdate = await api.checkUpdate().catch(() => null);
@@ -341,6 +342,10 @@ export function initExtras() {
         renderVersions();
     };
     void loadUpdateChecks();
+    $<HTMLInputElement>('opt-always-relay').onchange = async () => {
+        await api.saveSettings({ always_relay: $<HTMLInputElement>('opt-always-relay').checked }).catch(() => {});
+        window.dispatchEvent(new Event(ROBOTS_CHANGED)); // reconnect by the new route
+    };
     $<HTMLDetailsElement>('moves').addEventListener('toggle', () => {
         if ($<HTMLDetailsElement>('moves').open) void loadMoves();
     });

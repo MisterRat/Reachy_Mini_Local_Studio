@@ -302,3 +302,29 @@ def test_set_remote_access_needs_a_new_enough_fork():
         daemon_swap.set_remote_access(FakeRobot(relay=False), "custom", "https://x", "t")
     with pytest.raises(daemon_swap.SwapError, match="address and key"):
         daemon_swap.set_remote_access(FakeRobot(), "custom", "", None)
+
+
+def test_away_from_home_goes_through_the_relay(config, local, robot_id):
+    """A robot set up on the home network is reached through your relay while it can't be reached there."""
+    import asyncio
+
+    from reachy_studio.robot_api import RobotAPI
+
+    api = RobotAPI(config)
+    entry = config.settings.robot(robot_id)
+    home_port = entry.api_port
+    assert asyncio.run(api.check_routes()) == [] and not api.via_relay(entry)  # home: direct
+
+    config.update_robot(robot_id, host="127.0.0.2", api_port=9)  # nothing answers there: away
+    entry = config.settings.robot(robot_id)
+    asyncio.run(api.check_routes())
+    assert not api.via_relay(entry)  # without a relay set up, it stays direct
+    config.update(remote_mode="cloudflare", relay_url="https://r.example.workers.dev/")
+    config.secrets.set("relay_key", "k")
+    assert api.relay_ready() and api.via_relay(entry)
+
+    config.update_robot(robot_id, host="127.0.0.1", api_port=home_port)  # home again: direct
+    assert asyncio.run(api.check_routes()) == [robot_id]
+    assert not api.via_relay(config.settings.robot(robot_id))
+    config.update(always_relay=True)  # the Quick settings switch
+    assert api.via_relay(config.settings.robot(robot_id))

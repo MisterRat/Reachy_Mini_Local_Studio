@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -20,6 +21,93 @@ class RobotAPI:
         self.config = config
         self.timeout = timeout
         self._clients: dict[tuple[int, bool], httpx.AsyncClient] = {}
+        #: Robots set up on the home network that can't be reached there right now
+        #: (robot id -> since when): Studio reaches them through your relay instead.
+        self.away: dict[str, float] = {}
+        self._misses: dict[str, int] = {}
+
+    # ------------------------------------------------------------------ route
+    #
+    # Home or away. Nothing is sent on a timer: Studio looks (one connection attempt
+    # per robot) only when it starts, when this computer's network changes, when it
+    # wakes from sleep, and when a direct request to the robot fails.
+
+    def relay_ready(self) -> bool:
+        """Whether your relay is set up, so a robot can be reached through it."""
+        return bool(self.config.relay_base() and self.config.relay_token())
+
+    def via_relay(self, entry: RobotEntry) -> bool:
+        """Whether Studio reaches *entry* through the relay right now.
+
+        A robot set up "through my relay" always is. One set up on the home network is
+        when "Always use my relay" is on, or while it can't be reached directly (you're
+        away), as long as your relay is set up.
+        """
+        if entry.connection == "relay":
+            return True
+        if not self.relay_ready():
+            return False
+        return bool(self.config.settings.always_relay) or entry.id in self.away
+
+    async def _local_answers(self, entry: RobotEntry, timeout: float = 2.0) -> bool:
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(entry.host, entry.api_port), timeout)
+        except (OSError, asyncio.TimeoutError):
+            return False
+        writer.close()
+        return True
+
+    async def check_route(self, entry: RobotEntry) -> bool:
+        """Look once whether *entry* answers on this network. Returns whether its route changed."""
+        if entry.connection == "relay" or not entry.host or entry.host == "relay":
+            return False
+        before = self.via_relay(entry)
+        if await self._local_answers(entry):
+            self.away.pop(entry.id, None)
+        else:
+            self.away.setdefault(entry.id, time.time())
+        return self.via_relay(entry) != before
+
+    async def check_routes(self) -> list[str]:
+        """Look once at every home-network robot. Returns the ids whose route changed."""
+        return [e.id for e in list(self.config.settings.robots) if await self.check_route(e)]
+
+    @staticmethod
+    def network_identity() -> str:
+        """This computer's address on its current network (sends nothing: a UDP "connect" only picks a route)."""
+        import socket
+
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect(("192.0.2.1", 9))  # a documentation-only address: never contacted
+                return str(sock.getsockname()[0])
+        except OSError:
+            return ""
+
+    async def watch_routes(self, every: float = 10.0) -> None:
+        """Look again when the network changes or the computer wakes up (runs for the life of the server).
+
+        Only this computer's own network settings are read every few seconds; nothing
+        goes out on the network unless they change.
+        """
+        seen, tick = None, time.time()
+        while True:
+            now, here = time.time(), self.network_identity()
+            woke = now - tick > every * 6  # the loop slept far longer than asked: the computer was asleep
+            if here != seen or woke:
+                if seen is not None:
+                    await asyncio.sleep(3)  # let a new network settle
+                try:
+                    await self.check_routes()
+                except Exception:  # noqa: BLE001 - never stop watching
+                    pass
+                seen = here
+            tick = time.time()
+            await asyncio.sleep(every)
+
+    def relay_name(self, entry: RobotEntry) -> str:
+        """The name your relay knows the robot by (its one name)."""
+        return entry.relay_name or entry.name or "reachy_mini"
 
     def _client(self, relay: bool = False) -> httpx.AsyncClient:
         key = (id(asyncio.get_running_loop()), relay)
@@ -43,13 +131,17 @@ class RobotAPI:
     async def request(self, method: str, path: str, *, robot_id: str | None = None,
                       **kw: Any) -> httpx.Response:
         entry = self.robot(robot_id)
-        if entry.connection == "relay":
+        if self.via_relay(entry):
             return await self._through_relay(entry, method, path, **kw)
         url = f"http://{entry.host}:{entry.api_port}/api/{path.lstrip('/')}"
         headers = {**kw.pop("headers", {}), **self.headers(entry)}
         try:
             return await self._client().request(method, url, headers=headers, **kw)
         except httpx.HTTPError as e:
+            # Not answering directly: away from home? Then go through your relay.
+            if self.relay_ready() and isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) \
+                    and await self.check_route(entry):
+                return await self._through_relay(entry, method, path, **kw)
             raise RobotUnavailable(f"{entry.name} ({entry.host}) is not reachable: {e}") from e
 
     async def _through_relay(self, entry: RobotEntry, method: str, path: str, **kw: Any) -> httpx.Response:
@@ -62,7 +154,7 @@ class RobotAPI:
         base, token = self.config.relay_base(), self.config.relay_token()
         if s.remote_mode != "cloudflare" or not base or not token:
             raise RobotUnavailable("Remote access isn't set up (Settings, Remote access).")
-        name = quote(entry.relay_name or "reachy_mini", safe="")
+        name = quote(self.relay_name(entry), safe="")
         url = f"{base}/robots/{name}/api/{path.lstrip('/')}"
         headers = {**kw.pop("headers", {}), "Authorization": f"Bearer {token}"}
         robot_token = self.config.robot_token(entry.id)
