@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from reachy_studio import (
+    backup_keep,
     __version__,
     cloudflare,
     daemon_swap,
@@ -101,6 +102,16 @@ def create_app(state: App) -> FastAPI:
     async def lifespan(_app: FastAPI) -> Any:
         # Away from home, robots set up on the home network are reached through your relay.
         watch = asyncio.create_task(state.robots.watch_routes())
+
+        def keep_backups() -> None:  # one a day with changes, five each (also for older backups)
+            for r in list(s().robots):
+                try:
+                    backup_keep.prune_robot(backups_root(), r.id)
+                    backup_keep.prune_app(backups_root(), r.id)
+                except Exception:  # noqa: BLE001 - never stop Studio starting
+                    logging.getLogger("studio").exception("Tidying the backups of %s", r.name)
+
+        asyncio.get_running_loop().run_in_executor(None, keep_backups)
         try:
             yield
         finally:
