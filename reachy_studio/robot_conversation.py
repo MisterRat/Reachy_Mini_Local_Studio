@@ -329,6 +329,43 @@ def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = N
     return json.loads(buf.getvalue().decode().strip().splitlines()[-1])
 
 
+# ------------------------------------------------------------------ the app's own settings file
+
+APP_SETTINGS_FILE = "settings.json"  # language, gestures, camera, face recognition… (the app's UI choices)
+
+# Reads {"home", "instance", "file", "put"}; with "put", replaces the file's contents (atomically).
+# Prints what the file holds afterwards ({} when there is none).
+_APP_SETTINGS = r"""
+import json, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+path = Path(req["home"]) / req["instance"] / req["file"]
+put = req.get("put")
+if put is not None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".studio-tmp")
+    tmp.write_text(json.dumps(put, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+try:
+    held = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+except ValueError:
+    held = {}
+print(json.dumps(held if isinstance(held, dict) else {}))
+"""
+
+
+def app_settings(robot: Any, put: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read the conversation app's own settings file on the robot (after replacing it with *put*)."""
+    req = {"home": robot.home(), "instance": INSTANCE, "file": APP_SETTINGS_FILE, "put": put}
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_APP_SETTINGS)}", buf,
+                                  stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't reach the conversation app's settings (exit {code}):\n{err[-300:]}")
+    out = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    return out if isinstance(out, dict) else {}
+
+
 # ------------------------------------------------------------------ install
 
 

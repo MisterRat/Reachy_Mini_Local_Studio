@@ -76,6 +76,11 @@ function ssh() {
     return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
 }
 
+/** Keep a change just made through the app (language, gestures, camera) in Studio's master copy. */
+function keep() {
+    void robotId().then((id) => (id ? api.keepAppSettings(id, ssh()) : null)).catch(() => { /* kept at the next sync */ });
+}
+
 async function robotId(): Promise<string | null> {
     const c = await api.config().catch(() => null);
     return c?.robot && c.robot.connection !== 'relay' ? c.robot.id : null;
@@ -385,7 +390,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;
             $<HTMLInputElement>(other).checked = enabled;
-            void rpc(method, { enabled }).catch((e) => {
+            void rpc(method, { enabled }).then(keep, (e) => {
                 $<HTMLInputElement>(from).checked = $<HTMLInputElement>(other).checked = !enabled;
                 fail(from.startsWith('q') ? 'q-live-note' : 'cv-p-note')(e);
             });
@@ -396,7 +401,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     $('cv-language').onchange = () => {
         const language = $<HTMLSelectElement>('cv-language').value;
         void rpc<{ message?: string }>('language.set', { language, scope: 'all' })
-            .then((r) => note('cv-p-note', r.message ?? ''), fail('cv-p-note'));
+            .then((r) => { note('cv-p-note', r.message ?? ''); keep(); }, fail('cv-p-note'));
     };
     const transcript = $<HTMLInputElement>('opt-transcript');
     transcript.checked = store.get('transcript') !== '0';
@@ -424,9 +429,9 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         }
     };
     $('cv-gestures').onchange = () => void rpc('gestures.set_enabled', { enabled: $<HTMLInputElement>('cv-gestures').checked })
-        .catch(fail('cv-p-note'));
+        .then(keep, fail('cv-p-note'));
     $('cv-gestures-level').onchange = () => void rpc('gestures.set_level', { level: $<HTMLSelectElement>('cv-gestures-level').value })
-        .catch(fail('cv-p-note'));
+        .then(keep, fail('cv-p-note'));
 
     onNote('conversation.transcript', onTranscript);
     onNote('conversation.personality', () => { if (loaded) void loadAll(); });

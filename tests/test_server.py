@@ -581,6 +581,15 @@ def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch
         return dict(on_robot)
 
     monkeypatch.setattr(robot_conversation, "write_settings", write)
+    app_file = {"language": "en", "gestures_enabled": True}
+
+    def app_settings(robot, put=None):
+        if put is not None:
+            app_file.clear()
+            app_file.update(put)
+        return dict(app_file)
+
+    monkeypatch.setattr(robot_conversation, "app_settings", app_settings)
     rid = config.settings.robots[0].id
     def look():
         return _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "conversation"}).json()["job"])
@@ -590,3 +599,30 @@ def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch
     look()
     assert written[-1]["followUpSeconds"] == "8"  # Studio's copy wins
     assert written[-1]["name"] == config.settings.robot(rid).name  # and its one name
+    assert config.settings.robot(rid).app_settings == {"language": "en", "gestures_enabled": True}
+    app_file["language"] = "fr"  # the app's own choices too
+    look()
+    assert app_file["language"] == "en"
+
+
+def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, monkeypatch):
+    """Studio keeps the robot's own settings; changes through Studio are kept; the robot is brought in line."""
+    from reachy_studio import robot_backup
+
+    fakes.KEPT.update(rate="balanced", startup_volume=75, mic=80, startup_app=None, telemetry=False)
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert "how closely it follows faces" in sync["taken"] and sync["changed"] == []
+    assert config.settings.robot(robot_id).robot_settings["startup_volume"] == 75
+
+    # A change made through Studio is kept in its master copy.
+    assert local.post("/api/robot/media/tracking/rate", json={"rate": "smooth"}).status_code == 200
+    assert config.settings.robot(robot_id).robot_settings["tracking_rate"] == "smooth"
+
+    # Changed on the robot some other way: without a verified backup Studio only says so...
+    fakes.KEPT["startup_volume"] = 30
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert sync["differs"] == ["start-up volume"] and sync["needsBackup"] and fakes.KEPT["startup_volume"] == 30
+    # ...with one, Studio's copy wins.
+    monkeypatch.setattr(robot_backup, "has_verified", lambda *a: True)
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert sync["changed"] == ["start-up volume"] and fakes.KEPT["startup_volume"] == 75

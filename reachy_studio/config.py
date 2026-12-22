@@ -152,6 +152,12 @@ class RobotEntry:
     conversation_settings: dict[str, Any] = field(default_factory=dict)
     #: The personality it uses (and starts with); "" until Studio has read it from the robot.
     personality: str = ""
+    #: Studio's copy of the robot's own settings (idle behaviours, follow rate, start-up
+    #: volume, microphone, what starts on wake, telemetry): see robot_settings.py.
+    robot_settings: dict[str, Any] = field(default_factory=dict)
+    #: Studio's copy of the conversation app's own settings file (language, gestures,
+    #: camera, face recognition, …): the app keeps a copy on the robot.
+    app_settings: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -347,6 +353,10 @@ class Config:
                     setattr(entry, k, str(changes[k]).strip())
             if changes.get("personality") is not None:
                 entry.personality = str(changes["personality"]).strip()
+            if isinstance(changes.get("robot_settings"), dict):
+                entry.robot_settings = dict(changes["robot_settings"])
+            if isinstance(changes.get("app_settings"), dict):
+                entry.app_settings = dict(changes["app_settings"])
             if isinstance(changes.get("conversation_settings"), dict):
                 entry.conversation_settings = dict(changes["conversation_settings"])
             if changes.get("connection") in ("local", "relay"):

@@ -103,6 +103,10 @@ export const api = {
     /** The personalities (Studio's master copy; the robot's copy brought in line first). */
     personalities: <T>(robotId: string, body: Record<string, unknown>) =>
         request<T>(`/api/robots/${encodeURIComponent(robotId)}/personalities`, json(body)),
+    syncRobotSettings: (robotId: string) => request<{ taken: string[]; changed: string[]; differs: string[];
+        missing: string[]; needsBackup: boolean }>(`/api/robots/${encodeURIComponent(robotId)}/settings/sync`, json({})),
+    keepAppSettings: (robotId: string, body: Record<string, unknown>) =>
+        request<{ kept: boolean }>(`/api/robots/${encodeURIComponent(robotId)}/app-settings/keep`, json(body)),
     privacyRobot: (robotId: string, body: Record<string, unknown>) =>
         request<RobotKept & { lines?: string[] }>(`/api/robots/${encodeURIComponent(robotId)}/privacy`, json(body)),
     health: (id: string) => request<RobotHealth>(`/api/robots/${id}/health`),
