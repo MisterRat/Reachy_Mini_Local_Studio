@@ -91,7 +91,7 @@ async function loadAll() {
             ? `${served.voices.length} voices on your voice server; pick one or type a mix.`
             : served.error ?? '';
         // Language.
-        for (const id of ['q-language', 'cv-language']) {
+        for (const id of ['cv-language']) {
             const sel = $<HTMLSelectElement>(id);
             sel.replaceChildren(h('option', { value: 'auto', textContent: 'Detect it' }),
                 ...lang.choices.map((c) => h('option', { value: c.code, textContent: c.label ?? c.name ?? c.code })));
@@ -116,15 +116,13 @@ async function loadAll() {
 
 function fillPersonalities(p: AllPersonalities, current: string) {
     const names = p.personalities.map((x) => x.name);
-    for (const id of ['q-personality', 'cv-personality']) {
-        const sel = $<HTMLSelectElement>(id);
-        const keep = id === 'cv-personality' ? sel.value : '';
-        sel.replaceChildren(...names.map((n) => h('option', {
-            value: n, textContent: personalityLabel(n) + (n === p.startup ? ' (starts with)' : ''),
-        })));
-        sel.value = id === 'q-personality' ? current : (keep && names.includes(keep) ? keep : current);
-        sel.disabled = p.locked;
-    }
+    const sel = $<HTMLSelectElement>('cv-personality');
+    const keep = sel.value;
+    sel.replaceChildren(...names.map((n) => h('option', {
+        value: n, textContent: personalityLabel(n) + (n === p.startup ? ' (starts with)' : ''),
+    })));
+    sel.value = keep && names.includes(keep) ? keep : current;
+    sel.disabled = p.locked;
     showPersonality($<HTMLSelectElement>('cv-personality').value);
     if (p.locked) note('cv-p-note', `This robot is set to always use ${personalityLabel(p.locked_to ?? '')}.`);
 }
@@ -331,7 +329,6 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     addMessage = opts.addMessage;
 
     // Quick settings
-    $('q-personality').onchange = () => void usePersonality($<HTMLSelectElement>('q-personality').value, true, 'q-live-note');
     for (const [q, cv, method] of [['q-camera', 'cv-camera', 'vision.set']] as const) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;
@@ -344,14 +341,11 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         $(q).onchange = set(q, cv);
         $(cv).onchange = set(cv, q);
     }
-    for (const id of ['q-language', 'cv-language']) {
-        $(id).onchange = () => {
-            const language = $<HTMLSelectElement>(id).value;
-            for (const o of ['q-language', 'cv-language']) $<HTMLSelectElement>(o).value = language;
-            void rpc<{ message?: string }>('language.set', { language, scope: 'all' })
-                .then((r) => note('q-live-note', r.message ?? ''), fail('q-live-note'));
-        };
-    }
+    $('cv-language').onchange = () => {
+        const language = $<HTMLSelectElement>('cv-language').value;
+        void rpc<{ message?: string }>('language.set', { language, scope: 'all' })
+            .then((r) => note('cv-p-note', r.message ?? ''), fail('cv-p-note'));
+    };
     const transcript = $<HTMLInputElement>('opt-transcript');
     transcript.checked = store.get('transcript') !== '0';
     transcript.onchange = () => store.set('transcript', transcript.checked ? '1' : '0');
