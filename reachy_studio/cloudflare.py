@@ -144,6 +144,13 @@ class Cloudflare:
             "index.js": ("index.js", worker_bundle().read_bytes(), "application/javascript+module"),
         }
         self._call("PUT", f"/accounts/{account_id}/workers/scripts/{SCRIPT_NAME}", files=files)
+        if not first_time:
+            # Set each secret explicitly too: with keep_bindings, an old secret of the same
+            # name could otherwise stay, and the relay would refuse Studio's key.
+            for k, v in secrets.items():
+                if v:
+                    self._call("PUT", f"/accounts/{account_id}/workers/scripts/{SCRIPT_NAME}/secrets",
+                               json={"name": k, "text": v, "type": "secret_text"})
 
     def workers_dev_url(self, account_id: str) -> str:
         self._call("POST", f"/accounts/{account_id}/workers/scripts/{SCRIPT_NAME}/subdomain",

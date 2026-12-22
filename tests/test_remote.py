@@ -169,6 +169,9 @@ class FakeCloudflare:
             meta = body[body.index("{"):body.index("}\r\n") + 1]
             self.upload = {"metadata": json.loads(meta), "has_code": "export" in body or "Hub" in body}
             return ok({"id": "reachy-mini-relay"})
+        if path.endswith("/workers/scripts/reachy-mini-relay/secrets") and method == "PUT":
+            self.secrets = {**getattr(self, "secrets", {}), json.loads(request.read())["name"]: True}
+            return ok({})
         if path.endswith("/subdomain") and method == "POST":
             return ok({})
         if path.endswith("/workers/subdomain"):
@@ -207,6 +210,7 @@ def test_cloudflare_update_keeps_secrets_and_turn(bundle):
     assert "migrations" not in meta and meta["keep_bindings"] == ["secret_text"]
     assert ("POST", "/accounts/acc1/calls/turn_keys") not in fake.calls
     assert out.turn
+    assert set(fake.secrets) == {"RELAY_KEY", "MCP_TOKEN"}  # set explicitly, so Studio's key is the relay's
 
 
 def test_cloudflare_without_turn_permission_or_subdomain(bundle):
