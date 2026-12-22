@@ -312,6 +312,12 @@ print(json.dumps({"result": result, "error": error, "files": files,
 """
 
 
+def profile_ok(text: str) -> bool:
+    """Whether a personality's profile.md is whole (front matter opened and closed with +++)."""
+    lines = [ln.strip() for ln in text.splitlines()]
+    return bool(lines) and lines[0] == "+++" and "+++" in lines[1:]
+
+
 def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = None,
                   put: dict[str, str] | None = None, startup: str | None = None) -> dict[str, Any]:
     """Run a personality operation on the robot, after making its copy match *put* and *startup*.

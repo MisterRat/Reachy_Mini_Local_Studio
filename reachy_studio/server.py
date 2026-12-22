@@ -706,6 +706,11 @@ def create_app(state: App) -> FastAPI:
         def work() -> dict[str, Any]:
             st = config.settings
             put = dict(st.personalities) if st.personalities_taken else None
+            if put is not None and not all(robot_conversation.profile_ok(t) for rel, t in put.items()
+                                           if rel.endswith("profile.md")):
+                # A damaged copy (Studio 0.2.48-0.2.55 cut files at 500 characters): never push
+                # it over the robot's; take the robot's in instead.
+                put = None
             startup = entry.personality or None
             if op == "choose":
                 startup = str(params.get("name") or "") or "default"

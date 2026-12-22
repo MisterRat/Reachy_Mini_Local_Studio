@@ -516,7 +516,8 @@ def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypat
         def close(self):
             pass
 
-    on_robot = {"files": {"user_personalities/Kiva/profile.md": "kiva"}, "startup": "default"}
+    KIVA = "+++\nschema_version = 1\n+++\nkiva\n"
+    on_robot = {"files": {"user_personalities/Kiva/profile.md": KIVA}, "startup": "default"}
     calls = []
 
     def personalities(robot, op="all", params=None, put=None, startup=None):
@@ -535,12 +536,12 @@ def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypat
 
     assert local.post(url, json={"op": "all"}).status_code == 200
     assert calls[-1] == ("all", None, None)  # first time: nothing pushed, the robot's taken in
-    assert config.settings.personalities == {"user_personalities/Kiva/profile.md": "kiva"}
+    assert config.settings.personalities == {"user_personalities/Kiva/profile.md": KIVA}
     assert config.settings.robot(robot_id).personality == "default"
 
     on_robot["files"] = {"user_personalities/Other/profile.md": "changed on the robot"}
     local.post(url, json={"op": "save", "params": {"name": "Gemma", "instructions": "be kind"}})
-    assert calls[-1][1] == {"user_personalities/Kiva/profile.md": "kiva"}  # Studio's copy went first
+    assert calls[-1][1] == {"user_personalities/Kiva/profile.md": KIVA}  # Studio's copy went first
     assert sorted(config.settings.personalities) == ["user_personalities/Gemma/profile.md",
                                                      "user_personalities/Kiva/profile.md"]
 
@@ -640,3 +641,36 @@ def test_adding_a_robot_from_the_relay_reuses_its_token(local, config, robot_id)
     r = local.post("/api/robots", json={"name": name, "host": "relay", "connection": "relay", "relayName": name})
     assert r.status_code == 200
     assert config.robot_token(r.json()["id"]) == config.robot_token(robot_id)
+
+
+def test_personalities_are_kept_whole(config):
+    """Long personality files are kept in full (only the window's small choices are cut short)."""
+    long = "+++\nschema_version = 1\n+++\n" + "Be kind. " * 400
+    config.update(personalities={"user_personalities/Kiva/profile.md": long})
+    assert config.settings.personalities["user_personalities/Kiva/profile.md"] == long
+
+
+def test_a_damaged_master_copy_is_never_pushed(local, config, robot_id, monkeypatch):
+    """A personality file cut short in Studio's copy: the robot's is taken in, not overwritten."""
+    from reachy_studio import daemon_swap, robot_conversation
+
+    class Robot:
+        def __init__(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    calls = []
+    whole = "+++\nschema_version = 1\n+++\nBe kind.\n"
+    monkeypatch.setattr(daemon_swap, "Robot", Robot)
+    def personalities(robot, op="all", params=None, put=None, startup=None):
+        calls.append(put)
+        files = {"user_personalities/Kiva/profile.md": whole}
+        return {"result": {}, "error": None, "startup": "default", "files": files}
+
+    monkeypatch.setattr(robot_conversation, "personalities", personalities)
+    config.update(personalities={"user_personalities/Kiva/profile.md": "+++\nschema_version = 1\ndefault_"},
+                  personalities_taken=True)
+    local.post(f"/api/robots/{robot_id}/personalities", json={"op": "all"})
+    assert calls == [None] and config.settings.personalities["user_personalities/Kiva/profile.md"] == whole
