@@ -402,6 +402,12 @@
       </div>
       <p id="cv-p-voice-note" class="hint"></p>
       <label class="stack">Greeting (what it says first) <input id="cv-p-greeting" type="text"></label>
+      <label class="stack">Also answers to <input id="cv-p-answers" type="text" placeholder="other spellings, separated by commas"></label>
+      <p class="hint">When Reachy only answers to its name: other ways speech recognition writes it, for example "Zoe, Zoee" for Zoey. Spellings that already sound the same are caught by themselves.</p>
+      <div id="cv-p-missed" class="hidden">
+        <p class="hint">Didn't answer, because it didn't hear its name:</p>
+        <ul id="cv-p-missed-list" class="missed"></ul>
+      </div>
       <label class="stack">Instructions <textarea id="cv-p-instructions" rows="8"></textarea></label>
       <p class="hint">Every personality can use all of Reachy's tools: a personality changes how Reachy talks, not what it can do.</p>
       <div id="cv-p-tools" class="tools hidden"></div>
