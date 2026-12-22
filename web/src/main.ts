@@ -231,7 +231,13 @@ async function reloadConfig(force = false) {
     config = await api.config();
     const after = config.robot;
     const changed = force || before?.id !== after?.id || before?.host !== after?.host
-        || before?.token !== after?.token || before?.signalingPort !== after?.signalingPort;
+        || before?.token !== after?.token || before?.signalingPort !== after?.signalingPort
+        || before?.connection !== after?.connection;
+    if (before && after && before.id === after.id && before.connection !== after.connection && after.away !== undefined) {
+        addMessage('tool', after.connection === 'relay'
+            ? `${after.name} isn't on this network: reaching it through your relay.`
+            : `${after.name} is on this network again: reaching it directly.`);
+    }
     if (changed) {
         void connect();
         startDashboard();
@@ -574,6 +580,8 @@ $<HTMLSelectElement>('robot-select').onchange = async (e) => {
     window.dispatchEvent(new Event(ROBOTS_CHANGED));
 };
 on(ROBOTS_CHANGED, () => { void refreshRobotSelect(); void reloadConfig(); });
+// Home or away: Studio picks the route by itself (direct on the home network, else your relay).
+window.setInterval(() => { if (config) void reloadConfig().catch(() => {}); }, 15000);
 on(SETTINGS_CHANGED, async () => {
     const prompt = config.systemPrompt;
     await reloadConfig();

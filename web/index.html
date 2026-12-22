@@ -175,6 +175,8 @@
 
   <section>
     <h2>This robot</h2>
+    <label class="switch" data-live><input id="opt-always-relay" type="checkbox"><span></span> Always use my relay</label>
+    <p class="hint">Off: Studio reaches the robot directly at home and through your relay (Settings, Remote access) when you're away, by itself.</p>
     <label class="switch" data-live><input id="opt-check-updates" type="checkbox"><span></span> Check for new versions</label>
     <div id="versions" class="versions"></div>
     <dl id="dash" class="dash">
@@ -225,7 +227,7 @@
       <div class="grid2">
         <label class="stack">Reach this robot
           <select id="rd-connection">
-            <option value="local">On my network (its address above)</option>
+            <option value="local">On my network (its address above), through my relay when I'm away</option>
             <option value="relay">Through my relay (from anywhere)</option>
           </select>
         </label>

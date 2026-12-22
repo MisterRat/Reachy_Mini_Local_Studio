@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hmac
 import ipaddress
 import json
@@ -96,7 +97,17 @@ class App:
 
 def create_app(state: App) -> FastAPI:
     config = state.config
-    app = FastAPI(title="Reachy Mini Local Studio", docs_url=None, redoc_url=None, openapi_url=None)
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> Any:
+        # Away from home, robots set up on the home network are reached through your relay.
+        watch = asyncio.create_task(state.robots.watch_routes())
+        try:
+            yield
+        finally:
+            watch.cancel()
+
+    app = FastAPI(title="Reachy Mini Local Studio", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
 
     def s() -> Settings:
         return config.settings
@@ -153,13 +164,14 @@ def create_app(state: App) -> FastAPI:
         if entry:
             robot = {"id": entry.id, "name": entry.name, "host": entry.host,
                      "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id),
-                     "connection": entry.connection, "relay": None,
+                     "connection": "relay" if state.robots.via_relay(entry) else "local", "relay": None,
+                     "away": entry.id in state.robots.away and entry.connection != "relay",
                      "softwareRef": entry.software_ref, "conversationRelease": entry.conversation_release,
                      "conversationVoice": entry.conversation_voice}
-            if entry.connection == "relay":
+            if state.robots.via_relay(entry):
                 # The browser SDK's relay mode: same protocol for Hugging Face and your Worker.
                 robot["relay"] = {"url": config.relay_base(), "token": config.relay_token(),
-                                  "robotName": entry.relay_name or "reachy_mini",
+                                  "robotName": state.robots.relay_name(entry),
                                   "mode": s().remote_mode}
         st = state.speech
         return {
@@ -408,7 +420,7 @@ def create_app(state: App) -> FastAPI:
         """
         entry = get_entry(robot_id)
         taken, changed, differs, missing = [], [], [], []
-        may_change = (entry.connection == "relay" or robot_backup.has_verified(backups_root(), entry.id)
+        may_change = (state.robots.via_relay(entry) or robot_backup.has_verified(backups_root(), entry.id)
                       or await nothing_to_back_up(entry))
         master = dict(entry.robot_settings)
         for key, item in robot_settings.ITEMS.items():
@@ -440,7 +452,7 @@ def create_app(state: App) -> FastAPI:
         return {"id": entry.id, "name": entry.name, "host": entry.host, "apiPort": entry.api_port,
                 "signalingPort": entry.signaling_port, "tokenSet": bool(config.robot_token(entry.id)),
                 "active": entry.id == s().active_robot, "connection": entry.connection,
-                "relayName": entry.relay_name}
+                "relayName": entry.relay_name, "viaRelay": state.robots.via_relay(entry)}
 
     def get_entry(robot_id: str) -> Any:
         entry = s().robot(robot_id)
@@ -521,7 +533,7 @@ def create_app(state: App) -> FastAPI:
         out["reachable"] = r.status_code == 200
         if r.status_code == 200:
             out["error"] = robot_health.software_error(r.json())
-        if entry.connection == "local":
+        if not state.robots.via_relay(entry):
             url = f"ws://{entry.host}:{entry.api_port}/logs/ws/daemon"
             try:
                 lines = await robot_health.read_log(url, state.robots.headers(entry))
@@ -612,7 +624,7 @@ def create_app(state: App) -> FastAPI:
         """The robot's Wi-Fi now (network, power saving as applied) and the networks it sees."""
         entry = get_entry(robot_id)
         b = await request.json() if (await request.body()) else {}
-        if entry.connection == "relay":
+        if state.robots.via_relay(entry):
             return {"supported": False, "detail": "Wi-Fi settings need the robot on your network (SSH)."}
         if state.jobs.busy:
             return {"supported": False, "busy": True, "detail": "Another robot task is running."}
@@ -672,7 +684,7 @@ def create_app(state: App) -> FastAPI:
         op = str(b.get("op") or "all")
         if op not in ("all", "save", "delete", "choose"):
             raise HTTPException(400, f"Unknown operation {op!r}.")
-        if entry.connection == "relay":
+        if state.robots.via_relay(entry):
             raise HTTPException(400, "Personalities need the robot on your network (SSH).")
         params = b.get("params") if isinstance(b.get("params"), dict) else {}
 
@@ -704,7 +716,7 @@ def create_app(state: App) -> FastAPI:
     async def robot_app_settings_keep(robot_id: str, request: Request) -> dict[str, Any]:
         """Keep, in Studio's master copy, a change Studio just made through the app (language, …)."""
         entry = get_entry(robot_id)
-        if entry.connection == "relay":
+        if state.robots.via_relay(entry):
             return {"kept": False}  # no SSH: kept the next time Studio is on the home network
         b = await request.json() if (await request.body()) else {}
 
@@ -729,7 +741,7 @@ def create_app(state: App) -> FastAPI:
         entry = get_entry(robot_id)
         b = await request.json() if (await request.body()) else {}
         action = str(b.get("action") or "inventory")
-        if entry.connection == "relay":
+        if state.robots.via_relay(entry):
             raise HTTPException(400, "This needs the robot on your network (SSH).")
         if state.jobs.busy:
             raise HTTPException(409, "Another robot task is running; try again when it has finished.")
@@ -919,7 +931,7 @@ def create_app(state: App) -> FastAPI:
     def require_backup(entry: Any) -> None:
         # Robots reached through a relay can't be backed up (no SSH); they were
         # backed up on the home network before the relay was set up.
-        if entry.connection != "relay" and not robot_backup.has_verified(backups_root(), entry.id):
+        if not state.robots.via_relay(entry) and not robot_backup.has_verified(backups_root(), entry.id):
             raise HTTPException(status_code=409, detail=NEED_BACKUP)
 
     async def nothing_to_back_up(entry: Any) -> bool:
@@ -933,7 +945,7 @@ def create_app(state: App) -> FastAPI:
     async def robot_backups(robot_id: str) -> dict[str, Any]:
         entry = get_entry(robot_id)
         items = [b.to_json() for b in robot_backup.list_local(backups_root(), entry.id)]
-        required = entry.connection != "relay" and not await nothing_to_back_up(entry)
+        required = not state.robots.via_relay(entry) and not await nothing_to_back_up(entry)
         return {"backups": items, "verified": any(b["verified"] for b in items),
                 "folder": str(robot_backup.robot_folder(backups_root(), entry.id)),
                 "root": str(backups_root()), "required": required}
@@ -1030,7 +1042,7 @@ def create_app(state: App) -> FastAPI:
             daemon_swap.LOG_HOOK = emit
             robot = None
             try:
-                if entry.connection == "relay":
+                if state.robots.via_relay(entry):
                     raise daemon_swap.SwapError(
                         "The Robot software buttons work over SSH on your home network. This "
                         "robot is set to connect through your relay; add it by its address on "

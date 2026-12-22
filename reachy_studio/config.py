@@ -226,6 +226,9 @@ class Settings:
     start_minimized: bool = False
     start_with_os: bool = False
     check_updates: bool = False
+    #: Reach robots set up on the home network through your relay even when they
+    #: answer directly (off: automatic, direct at home and the relay when away).
+    always_relay: bool = False
 
     #: The Studio window's own choices (Quick settings switches, theme, layout,
     #: chat model): kept here so deleting the window's browser data loses nothing.

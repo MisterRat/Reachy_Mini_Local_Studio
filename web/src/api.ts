@@ -31,6 +31,8 @@ export interface StudioConfig {
     robot: {
         id: string; name: string; host: string; signalingPort: number; token: string | null;
         connection: 'local' | 'relay';
+        /** Set up on the home network but not reachable there: reached through the relay. */
+        away?: boolean;
         relay: { url: string | null; token: string | null; robotName: string; mode: string } | null;
         /** Its robot software / conversation app, last time Studio looked ("" = not checked yet). */
         softwareRef?: string; conversationRelease?: string;
@@ -177,7 +179,7 @@ export interface ConversationSettings {
 }
 export interface Robot {
     id: string; name: string; host: string; apiPort: number; signalingPort: number;
-    tokenSet: boolean; active: boolean; connection: 'local' | 'relay'; relayName: string;
+    tokenSet: boolean; active: boolean; connection: 'local' | 'relay'; relayName: string; viaRelay?: boolean;
 }
 export interface RobotStatus {
     reachable: boolean; authorized?: boolean; error?: string;

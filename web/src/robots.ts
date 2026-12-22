@@ -32,7 +32,7 @@ function renderList() {
         const item = h('button', { type: 'button', className: `item${r.id === selected ? ' selected' : ''}` },
             h('strong', {}, r.name), h('span', { className: 'hint' }, ` ${r.host}`),
             r.active ? h('span', { className: 'pill ok' }, 'controlling') : '', status);
-        if (r.connection === 'relay') item.insertBefore(h('span', { className: 'pill' }, 'via relay'), status);
+        if (r.connection === 'relay' || r.viaRelay) item.insertBefore(h('span', { className: 'pill' }, 'via relay'), status);
         item.onclick = () => { selected = r.id; renderList(); renderDetail(); };
         list.append(item);
         void api.robotStatus(r.id).then((s) => {
