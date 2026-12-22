@@ -11,6 +11,7 @@ import asyncio
 import base64
 import hmac
 import ipaddress
+import json
 import logging
 import platform
 import socket
@@ -34,6 +35,7 @@ from reachy_studio import (
     robot_conversation,
     robot_faces,
     robot_health,
+    robot_settings,
     robot_wifi,
     updates,
 )
@@ -377,8 +379,60 @@ def create_app(state: App) -> FastAPI:
                                            content=await request.body(), headers=headers)
         except RobotUnavailable as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        if r.status_code < 300 and request.method in ("POST", "PUT") and s().active_robot:
+            try:
+                changed = robot_settings.from_request(request.method, path, json.loads(await request.body() or b"null"))
+            except ValueError:
+                changed = None
+            if changed:
+                remember(s().active_robot, *changed)
         out = {k: v for k, v in r.headers.items() if k.lower() not in HOP_BY_HOP}
         return Response(r.content, status_code=r.status_code, headers=out)
+
+    def remember(robot_id: str, key: str, value: Any) -> None:
+        """Keep a change to one of the robot's own settings in Studio's master copy."""
+        entry = s().robot(robot_id)
+        if entry is None:
+            return
+        if key == "idle" and isinstance(value, dict):
+            value = {**(entry.robot_settings.get("idle") or {}), **value}
+        config.update_robot(robot_id, robot_settings={**entry.robot_settings, key: value})
+
+    @app.post("/api/robots/{robot_id}/settings/sync", dependencies=auth)
+    async def robot_settings_sync(robot_id: str) -> dict[str, Any]:
+        """Bring the robot's own settings in line with Studio's master copy.
+
+        The first time Studio sees a setting it takes in the robot's value. A change
+        needs a verified backup (like every change to the robot); without one, Studio
+        says what differs and changes nothing.
+        """
+        entry = get_entry(robot_id)
+        taken, changed, differs, missing = [], [], [], []
+        may_change = (entry.connection == "relay" or robot_backup.has_verified(backups_root(), entry.id)
+                      or await nothing_to_back_up(entry))
+        master = dict(entry.robot_settings)
+        for key, item in robot_settings.ITEMS.items():
+            try:
+                r = await state.robots.request("GET", item.get_path, robot_id=robot_id, timeout=6)
+            except RobotUnavailable as e:
+                raise HTTPException(status_code=502, detail=str(e)) from e
+            if r.status_code >= 400:
+                missing.append(item.label)  # this robot's software doesn't have it
+                continue
+            on_robot = item.read(r.json())
+            if key not in master:
+                master[key] = on_robot
+                taken.append(item.label)
+            elif not robot_settings.same(key, master[key], on_robot):
+                if not may_change:
+                    differs.append(item.label)
+                    continue
+                w = await state.robots.request(item.set_method, item.set_path, robot_id=robot_id,
+                                               json=item.body(master[key]), timeout=10)
+                (changed if w.status_code < 300 else differs).append(item.label)
+        config.update_robot(robot_id, robot_settings=master)
+        return {"taken": taken, "changed": changed, "differs": differs, "missing": missing,
+                "needsBackup": bool(differs) and not may_change}
 
     # ------------------------------------------------------------ robots
 
@@ -523,6 +577,8 @@ def create_app(state: App) -> FastAPI:
         body = {k: v for k, v in (b or {}).items() if k in allowed}
         try:
             r = await state.robots.request("PUT", "idle", robot_id=robot_id, json=body, timeout=8)
+            if r.status_code < 300:
+                remember(robot_id, "idle", body)
         except RobotUnavailable as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
         if r.status_code == 404:
@@ -588,6 +644,70 @@ def create_app(state: App) -> FastAPI:
         except (ValueError, OSError) as e:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}
+
+    @app.post("/api/robots/{robot_id}/personalities", dependencies=auth)
+    async def robot_personalities(robot_id: str, request: Request) -> dict[str, Any]:
+        """The personalities: Studio's settings file has the master copy, the robot a copy.
+
+        Every call first makes the robot's copy match Studio's (the first time, Studio takes
+        in the robot's instead), then does *op*: "all" (just list), "save", "delete", or
+        "choose" (the personality this robot uses and starts with).
+        """
+        entry = get_entry(robot_id)
+        b = await request.json() if (await request.body()) else {}
+        op = str(b.get("op") or "all")
+        if op not in ("all", "save", "delete", "choose"):
+            raise HTTPException(400, f"Unknown operation {op!r}.")
+        if entry.connection == "relay":
+            raise HTTPException(400, "Personalities need the robot on your network (SSH).")
+        params = b.get("params") if isinstance(b.get("params"), dict) else {}
+
+        def work() -> dict[str, Any]:
+            st = config.settings
+            put = dict(st.personalities) if st.personalities_taken else None
+            startup = entry.personality or None
+            if op == "choose":
+                startup = str(params.get("name") or "") or "default"
+            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
+                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            try:
+                out = robot_conversation.personalities(robot, "all" if op == "choose" else op, params, put, startup)
+            finally:
+                robot.close()
+            # What the robot has now is what Studio had plus this change: keep it as the master copy.
+            config.update(personalities=out["files"], personalities_taken=True)
+            config.update_robot(entry.id, personality=out["startup"])
+            if out.get("error"):
+                raise HTTPException(400, str(out["error"]))
+            return {**(out.get("result") or {}), "startup": out["startup"]}
+
+        try:
+            return await asyncio.to_thread(work)
+        except daemon_swap.SwapError as e:
+            raise HTTPException(502, str(e)) from None
+
+    @app.post("/api/robots/{robot_id}/app-settings/keep", dependencies=auth)
+    async def robot_app_settings_keep(robot_id: str, request: Request) -> dict[str, Any]:
+        """Keep, in Studio's master copy, a change Studio just made through the app (language, …)."""
+        entry = get_entry(robot_id)
+        if entry.connection == "relay":
+            return {"kept": False}  # no SSH: kept the next time Studio is on the home network
+        b = await request.json() if (await request.body()) else {}
+
+        def work() -> dict[str, Any]:
+            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
+                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            try:
+                held = robot_conversation.app_settings(robot)
+            finally:
+                robot.close()
+            config.update_robot(entry.id, app_settings=held)
+            return {"kept": True}
+
+        try:
+            return await asyncio.to_thread(work)
+        except daemon_swap.SwapError as e:
+            raise HTTPException(502, str(e)) from None
 
     @app.post("/api/robots/{robot_id}/privacy", dependencies=auth)
     async def privacy_robot(robot_id: str, request: Request) -> dict[str, Any]:
@@ -688,10 +808,12 @@ def create_app(state: App) -> FastAPI:
                 require_backup(entry)
             await _robot_call(robot_id, "PUT", "apps/startup-app",
                               json={"startup_app": CONV if b.get("on") else None}, timeout=60)
+            remember(robot_id, "startup_app", CONV if b.get("on") else None)
         elif what == "telemetry":
             if not await nothing_to_back_up(entry):
                 require_backup(entry)
             await _robot_call(robot_id, "PUT", "telemetry", json={"enabled": bool(b.get("on"))})
+            remember(robot_id, "telemetry", bool(b.get("on")))
         else:
             raise HTTPException(status_code=404, detail="unknown")
         return await conversation_state(robot_id)
@@ -962,6 +1084,49 @@ def create_app(state: App) -> FastAPI:
                             "tokenSet": bool(token), "backup": made}
                 if action == "backup":
                     return {"backup": backup().name}
+                def sync_conversation_settings(robot: Any, current: dict[str, Any],
+                                               restart: bool = False) -> dict[str, Any]:
+                    """Studio's settings file has the master copy: bring the robot's in line with it.
+
+                    The first time (nothing in the file yet), Studio takes in the robot's.
+                    """
+                    master = dict(entry.conversation_settings)
+                    try:
+                        on_robot: dict[str, Any] | None = robot_conversation.clean_settings(current)
+                    except daemon_swap.SwapError:
+                        on_robot = None  # something Studio can't use: the master copy replaces it
+                    saved = current
+                    if not master:
+                        if on_robot is not None:
+                            config.update_robot(entry.id, conversation_settings=on_robot)
+                    elif robot_conversation.clean_settings({**master, "name": entry.name}) != on_robot:
+                        master["name"] = entry.name
+                        emit("Bringing the robot's conversation settings in line with Studio's …")
+                        servers = bridge_servers() if master.get("voiceSource") == "builtin" else None
+                        saved = robot_conversation.write_settings(robot, master, servers)
+                        restart = True
+                    if restart and conv_running():
+                        emit("Restarting the conversation app so it uses them …")
+                        http_robot("POST", "apps/restart-current-app")
+                    return saved
+
+                def sync_app_settings(robot: Any) -> bool:
+                    """The same for the app's own choices (language, gestures, camera, faces…).
+
+                    Returns whether the robot's copy was changed (the app then needs a restart).
+                    """
+                    on_robot = robot_conversation.app_settings(robot)
+                    master = dict(entry.app_settings)
+                    if not master:
+                        config.update_robot(entry.id, app_settings=on_robot or {"version": 1})
+                        return False
+                    if master == on_robot:
+                        return False
+                    emit("Bringing the conversation app's language, gestures, camera and face settings "
+                         "in line with Studio's …")
+                    robot_conversation.app_settings(robot, put=master)
+                    return True
+
                 if action == "conversation":
                     found = robot_conversation.installed(robot)
                     emit("Conversation app: " + (
@@ -972,6 +1137,9 @@ def create_app(state: App) -> FastAPI:
                         "none" if not found.get("installed") else
                         str(found.get("release") or "") if found.get("ours") else "pollen"))
                     current = robot_conversation.read_settings(robot)
+                    if found.get("installed"):
+                        app_changed = sync_app_settings(robot)
+                        current = sync_conversation_settings(robot, current, restart=app_changed)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
                     return {"conversation": found, "settings": current,
                             "appBackups": [{k: x.get(k) for k in ("name", "version", "release", "bytes", "created")}
@@ -1029,8 +1197,10 @@ def create_app(state: App) -> FastAPI:
                     if servers is not None:
                         emit("Reachy's built-in voice uses your AI model, speech recognition and voice "
                              "from Settings, AI & connections.")
+                    wanted["name"] = entry.name  # Reachy has one name: the robot's
                     saved = robot_conversation.write_settings(robot, wanted, servers)
-                    config.update_robot(entry.id, conversation_voice=saved.get("voiceSource") or "server")
+                    config.update_robot(entry.id, conversation_voice=saved.get("voiceSource") or "server",
+                                        conversation_settings=robot_conversation.clean_settings(wanted))
                     emit("Saved on the robot.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses them …")
@@ -1042,6 +1212,7 @@ def create_app(state: App) -> FastAPI:
                         models = robot_faces.fetch_models(config.folder / "downloads" / "faces", emit)
                         robot_faces.put_models(robot, models, emit)
                     enabled = robot_faces.set_enabled(robot, on)
+                    config.update_robot(entry.id, app_settings=robot_conversation.app_settings(robot))
                     emit("Face recognition is on: Reachy greets people and remembers them."
                          if enabled else "Face recognition is off. The people Reachy knows are kept.")
                     if conv_running():

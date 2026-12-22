@@ -212,6 +212,20 @@ async function refreshRobotSelect() {
 }
 
 /** Reload the config (selected robot, models...) and reconnect if the robot changed. */
+/** Bring the robot's own settings in line with Studio's (its settings file has the master copy). */
+async function syncRobotSettings() {
+    const id = config?.robot?.id;
+    if (!id) return;
+    try {
+        const r = await api.syncRobotSettings(id);
+        if (r.changed.length) addMessage('tool', `Brought ${r.changed.join(', ')} on the robot in line with Studio's settings.`);
+        if (r.needsBackup) {
+            addMessage('tool', `The robot's ${r.differs.join(', ')} differ from Studio's settings. Studio changes `
+                + 'nothing on a robot until a verified backup of it is on this computer (Settings, Robots, Back up now).');
+        }
+    } catch { /* the robot is off: brought in line next time */ }
+}
+
 async function reloadConfig(force = false) {
     const before = config?.robot;
     config = await api.config();
@@ -221,6 +235,7 @@ async function reloadConfig(force = false) {
     if (changed) {
         void connect();
         startDashboard();
+        void syncRobotSettings();
     }
     applyVoiceAvailability();
 }
@@ -421,6 +436,7 @@ async function start() {
     applyVideoWanted();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
+    void syncRobotSettings();
     // Each part starts on its own: one that fails doesn't leave the others dead.
     const parts: [string, () => void][] = [
         ['the dashboard', startDashboard],

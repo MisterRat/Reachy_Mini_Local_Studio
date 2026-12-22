@@ -147,6 +147,17 @@ class RobotEntry:
     #: Where its conversation app gets its voice: "builtin" (the app's own voice server, fed
     #: with Studio's AI and voice settings, kept in step) or "server" (an address the user gave).
     conversation_voice: str = ""
+    #: Studio's copy of its conversation settings (the robot keeps a copy of these):
+    #: name mode, follow-up time, voice server, search, weather, time zone…
+    conversation_settings: dict[str, Any] = field(default_factory=dict)
+    #: The personality it uses (and starts with); "" until Studio has read it from the robot.
+    personality: str = ""
+    #: Studio's copy of the robot's own settings (idle behaviours, follow rate, start-up
+    #: volume, microphone, what starts on wake, telemetry): see robot_settings.py.
+    robot_settings: dict[str, Any] = field(default_factory=dict)
+    #: Studio's copy of the conversation app's own settings file (language, gestures,
+    #: camera, face recognition, …): the app keeps a copy on the robot.
+    app_settings: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -219,6 +230,12 @@ class Settings:
     #: The Studio window's own choices (Quick settings switches, theme, layout,
     #: chat model): kept here so deleting the window's browser data loses nothing.
     view: dict[str, str] = field(default_factory=dict)
+
+    #: The personalities you made, shared by all robots, as the files the conversation
+    #: app keeps them in (path in its settings folder -> text). The robots keep a copy.
+    personalities: dict[str, str] = field(default_factory=dict)
+    #: Whether Studio has taken them in from a robot yet (the first time it looked).
+    personalities_taken: bool = False
 
     def robot(self, robot_id: str | None = None) -> RobotEntry | None:
         rid = robot_id or self.active_robot
@@ -334,6 +351,14 @@ class Config:
             for k in ("name", "host", "relay_name", "software_ref", "conversation_release", "conversation_voice"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, str(changes[k]).strip())
+            if changes.get("personality") is not None:
+                entry.personality = str(changes["personality"]).strip()
+            if isinstance(changes.get("robot_settings"), dict):
+                entry.robot_settings = dict(changes["robot_settings"])
+            if isinstance(changes.get("app_settings"), dict):
+                entry.app_settings = dict(changes["app_settings"])
+            if isinstance(changes.get("conversation_settings"), dict):
+                entry.conversation_settings = dict(changes["conversation_settings"])
             if changes.get("connection") in ("local", "relay"):
                 entry.connection = changes["connection"]
             for k in ("api_port", "signaling_port"):

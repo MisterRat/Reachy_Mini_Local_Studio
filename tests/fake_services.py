@@ -123,6 +123,8 @@ IDLE: dict = {"supported": True, "settings": {"enabled": False, "breathing": Tru
 ROBOT_LOG: list[str] = []
 ROBOT_NAME: dict[str, str] = {"value": "fakebot"}
 SOUNDS: list[str] = ["chime.wav"]
+#: The fake robot's own saved settings (robot_settings.py's items).
+KEPT: dict = {"rate": "balanced", "startup_volume": 75, "mic": 80, "startup_app": None, "telemetry": False}
 
 
 @robot_api.websocket("/logs/ws/daemon")
@@ -164,6 +166,24 @@ async def robot_echo(path: str, request: Request):
                  "dance1", "waiting", "toc-toc-toc", "wake-mini-up", "yes1", "no1"])
     if path.startswith("move/play/recorded-move-dataset/"):
         return {"uuid": "move-1"}
+    if path in ("media/tracking/rate", "volume/startup", "volume/microphone/current", "volume/microphone/set",
+                "apps/startup-app", "telemetry"):
+        import json as _json
+        body = _json.loads(await request.body() or b"{}") if request.method != "GET" else {}
+        if path == "media/tracking/rate":
+            KEPT["rate"] = body.get("rate", KEPT["rate"])
+            return {"rate": KEPT["rate"]}
+        if path == "volume/startup":
+            KEPT["startup_volume"] = body.get("volume", KEPT["startup_volume"])
+            return {"volume": KEPT["startup_volume"]}
+        if path.startswith("volume/microphone"):
+            KEPT["mic"] = body.get("volume", KEPT["mic"])
+            return {"volume": KEPT["mic"]}
+        if path == "apps/startup-app":
+            KEPT["startup_app"] = body.get("startup_app", KEPT["startup_app"]) if body else KEPT["startup_app"]
+            return {"startup_app": KEPT["startup_app"]}
+        KEPT["telemetry"] = body.get("enabled", KEPT["telemetry"])
+        return {"enabled": KEPT["telemetry"]}
     if path == "daemon/robot-name":
         if request.method == "POST":
             import json as _json

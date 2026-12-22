@@ -13,7 +13,6 @@ const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
 
 let robotId: string | null = null;
 let robotName = '';
-let nameOnRobot: string | null = null; // the name the conversation app answers to, as last read
 let busy = false;
 let backedUp = false;
 interface AppBackup { name: string; version: string | null; release: string; bytes: number; created: string }
@@ -144,7 +143,6 @@ function showVoiceSource() {
 }
 
 function fill(s: ConversationSettings) {
-    nameOnRobot = String(s.name ?? '');
     for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
     $<HTMLInputElement>('cv-faces').checked = !!s.facesEnabled;
     // Not set up yet (no voice server address): the built-in voice is the natural start.
@@ -258,12 +256,7 @@ export async function refreshConversation() {
     if (!robotId) return;
     await loadState();
     if (state?.reachable && !busy) await task('conversation');
-    // Renamed since: the conversation app answers to the robot's one name, so give it the new one.
-    if (robotName && nameOnRobot !== null && nameOnRobot !== robotName && settingsLoaded && (installed as { ours?: boolean } | null)?.ours && backedUp
-        && !busy) {
-        const job = await task('conversation-settings', { settings: collect() });
-        if (job?.state === 'done') note(`Reachy now answers to ${robotName}.`);
-    }
+    // (Renamed since? Looking brings the robot in line with Studio's settings, its one name included.)
 }
 
 async function control(what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) {

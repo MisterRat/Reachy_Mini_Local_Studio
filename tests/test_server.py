@@ -503,3 +503,126 @@ def test_window_choices_are_kept_with_the_settings(local, config):
     on_disk = Config(folder=config.folder, use_keyring=False).settings.view
     assert on_disk == {"theme": "dark", "speak": "1"}
     assert local.put("/api/view", json=["nope"]).status_code == 400
+
+
+def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypatch):
+    """The first look takes the robot's personalities in; after that the robot is made to match Studio's."""
+    from reachy_studio import daemon_swap, robot_conversation
+
+    class Robot:
+        def __init__(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    on_robot = {"files": {"user_personalities/Kiva/profile.md": "kiva"}, "startup": "default"}
+    calls = []
+
+    def personalities(robot, op="all", params=None, put=None, startup=None):
+        calls.append((op, put, startup))
+        if put is not None:
+            on_robot["files"] = dict(put)
+        if startup is not None:
+            on_robot["startup"] = startup
+        if op == "save":
+            on_robot["files"][f"user_personalities/{params['name']}/profile.md"] = params["instructions"]
+        return {"result": {"personalities": []}, "error": None, **on_robot}
+
+    monkeypatch.setattr(daemon_swap, "Robot", Robot)
+    monkeypatch.setattr(robot_conversation, "personalities", personalities)
+    url = f"/api/robots/{robot_id}/personalities"
+
+    assert local.post(url, json={"op": "all"}).status_code == 200
+    assert calls[-1] == ("all", None, None)  # first time: nothing pushed, the robot's taken in
+    assert config.settings.personalities == {"user_personalities/Kiva/profile.md": "kiva"}
+    assert config.settings.robot(robot_id).personality == "default"
+
+    on_robot["files"] = {"user_personalities/Other/profile.md": "changed on the robot"}
+    local.post(url, json={"op": "save", "params": {"name": "Gemma", "instructions": "be kind"}})
+    assert calls[-1][1] == {"user_personalities/Kiva/profile.md": "kiva"}  # Studio's copy went first
+    assert sorted(config.settings.personalities) == ["user_personalities/Gemma/profile.md",
+                                                     "user_personalities/Kiva/profile.md"]
+
+    local.post(url, json={"op": "choose", "params": {"name": "user_personalities/Gemma"}})
+    assert calls[-1][0] == "all" and calls[-1][2] == "user_personalities/Gemma"
+    assert config.settings.robot(robot_id).personality == "user_personalities/Gemma"
+    assert local.post(url, json={"op": "nope"}).status_code == 400
+
+
+def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch):
+    """Studio keeps the conversation settings; the robot's copy is brought in line when Studio looks."""
+    import httpx
+
+    from reachy_studio import daemon_swap, robot_conversation, server
+
+    class FakeRobot:
+        def __init__(self, *a, **k):
+            pass
+
+        def check_is_reachy(self):
+            pass
+
+        def close(self):
+            pass
+
+    real_client = httpx.Client
+    monkeypatch.setattr(server.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, json={"state": "stopped", "info": None}))))
+    monkeypatch.setattr(daemon_swap, "Robot", FakeRobot)
+    monkeypatch.setattr(robot_conversation, "installed", lambda *a: {"installed": True, "ours": True, "release": "v9"})
+    on_robot = {"followUpSeconds": "8", "name": "Reachy", "voiceUrl": "ws://x:1/v1", "voiceSource": "server"}
+    written = []
+    monkeypatch.setattr(robot_conversation, "read_settings", lambda *a: dict(on_robot))
+
+    def write(robot, values, servers=None):
+        written.append(dict(values))
+        on_robot.update(robot_conversation.clean_settings(values))
+        return dict(on_robot)
+
+    monkeypatch.setattr(robot_conversation, "write_settings", write)
+    app_file = {"language": "en", "gestures_enabled": True}
+
+    def app_settings(robot, put=None):
+        if put is not None:
+            app_file.clear()
+            app_file.update(put)
+        return dict(app_file)
+
+    monkeypatch.setattr(robot_conversation, "app_settings", app_settings)
+    rid = config.settings.robots[0].id
+    def look():
+        return _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "conversation"}).json()["job"])
+    look()
+    assert written == [] and config.settings.robot(rid).conversation_settings["followUpSeconds"] == "8"
+    on_robot["followUpSeconds"] = "30"  # changed on the robot, not in Studio
+    look()
+    assert written[-1]["followUpSeconds"] == "8"  # Studio's copy wins
+    assert written[-1]["name"] == config.settings.robot(rid).name  # and its one name
+    assert config.settings.robot(rid).app_settings == {"language": "en", "gestures_enabled": True}
+    app_file["language"] = "fr"  # the app's own choices too
+    look()
+    assert app_file["language"] == "en"
+
+
+def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, monkeypatch):
+    """Studio keeps the robot's own settings; changes through Studio are kept; the robot is brought in line."""
+    from reachy_studio import robot_backup
+
+    fakes.KEPT.update(rate="balanced", startup_volume=75, mic=80, startup_app=None, telemetry=False)
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert "how closely it follows faces" in sync["taken"] and sync["changed"] == []
+    assert config.settings.robot(robot_id).robot_settings["startup_volume"] == 75
+
+    # A change made through Studio is kept in its master copy.
+    assert local.post("/api/robot/media/tracking/rate", json={"rate": "smooth"}).status_code == 200
+    assert config.settings.robot(robot_id).robot_settings["tracking_rate"] == "smooth"
+
+    # Changed on the robot some other way: without a verified backup Studio only says so...
+    fakes.KEPT["startup_volume"] = 30
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert sync["differs"] == ["start-up volume"] and sync["needsBackup"] and fakes.KEPT["startup_volume"] == 30
+    # ...with one, Studio's copy wins.
+    monkeypatch.setattr(robot_backup, "has_verified", lambda *a: True)
+    sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
+    assert sync["changed"] == ["start-up volume"] and fakes.KEPT["startup_volume"] == 75
