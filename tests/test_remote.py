@@ -158,8 +158,14 @@ class FakeCloudflare:
             if self.existing:
                 return ok({})
             return httpx.Response(404, json={"success": False, "errors": [{"code": 10007, "message": "not found"}]})
-        if path.endswith("/realtime/turn_keys") and getattr(self, "unwrapped", False):
-            return httpx.Response(201, json={"uid": "turn-uid2", "key": "turn-secret2", "name": "x"})
+        if "/realtime/turn_keys" in path and getattr(self, "unwrapped", False):
+            if method == "GET":
+                return ok([{"uid": "old-key", "name": "reachy-mini-relay"}, {"uid": "theirs", "name": "other"}])
+            if method == "DELETE":
+                self.deleted = [*getattr(self, "deleted", []), path.rsplit("/", 1)[-1]]
+                return ok({})
+            return httpx.Response(201, json={"result": {"uid": "turn-uid2", "secret": "turn-secret2",
+                                                        "name": "reachy-mini-relay"}})
         if path.endswith("/calls/turn_keys"):
             if not self.turn_ok:
                 return httpx.Response(403, json={"success": False, "errors": [{"message": "Authentication error"}]})
@@ -357,7 +363,7 @@ def test_automatic_connections(config, robot_id, monkeypatch):
     assert asyncio.run(api.check_route(entry, once=True)) is False and entry.id in api._looked
 
 
-def test_turn_key_from_the_current_address_unwrapped():
+def test_turn_key_from_the_current_address():
     """Cloudflare's /realtime/turn_keys may answer without the {"result": …} envelope."""
     from reachy_studio import cloudflare
 
@@ -365,10 +371,11 @@ def test_turn_key_from_the_current_address_unwrapped():
     fake.unwrapped = True
     cf = cloudflare.Cloudflare("cf-token", transport=httpx.MockTransport(fake))
     assert cf.turn_key("acc1") == ("turn-uid2", "turn-secret2")
+    assert fake.deleted == ["old-key"]  # this relay's old key gone, someone else's kept
     fake.unwrapped, fake.turn_ok = False, False
     try:
         cf.turn_key("acc1")
     except cloudflare.CloudflareError as e:
-        assert "Realtime" in str(e)
+        assert "Realtime" in str(e) and "secret" not in str(e)
     else:
         raise AssertionError("expected an error")
