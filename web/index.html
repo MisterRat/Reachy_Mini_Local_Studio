@@ -175,8 +175,6 @@
 
   <section>
     <h2>This robot</h2>
-    <label class="switch" data-live><input id="opt-always-relay" type="checkbox"><span></span> Always use my relay</label>
-    <p class="hint">Off: Studio reaches the robot directly at home and through your relay (Settings, Remote access) when you're away, by itself.</p>
     <label class="switch" data-live><input id="opt-check-updates" type="checkbox"><span></span> Check for new versions</label>
     <div id="versions" class="versions"></div>
     <dl id="dash" class="dash">
@@ -227,7 +225,7 @@
       <div class="grid2">
         <label class="stack">Reach this robot
           <select id="rd-connection">
-            <option value="local">On my network (its address above), through my relay when I'm away</option>
+            <option value="local">On my network (its address above), automatically through my relay when away</option>
             <option value="relay">Through my relay (from anywhere)</option>
           </select>
         </label>
@@ -597,6 +595,12 @@
         <div id="oauth-info" class="hint"></div>
         <button type="button" id="oauth-signout" class="secondary">Sign out all AI apps</button>
       </details>
+    </section>
+
+    <section>
+      <h2>Connecting to your robots</h2>
+      <label><input data-setting="manual_connections" type="checkbox"> Disable automatic connections</label>
+      <p class="hint">Off (the default): Studio connects by itself. It tries the robot on this network first; if it doesn't answer, it tries your relay when one is set up below, or else searches this network once in case the robot has a new address. It looks again only when Studio starts, when this computer's network changes, when it wakes from sleep, or when the robot stops answering. On: Studio doesn't connect or search by itself; press Connect on the Reachy tab.</p>
     </section>
 
     <section>

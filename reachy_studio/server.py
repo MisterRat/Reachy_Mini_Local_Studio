@@ -176,6 +176,7 @@ def create_app(state: App) -> FastAPI:
         st = state.speech
         return {
             "robot": robot,
+            "manualConnections": bool(s().manual_connections),
             "llm": {"enabled": st.llm().enabled, "model": s().llm_model},
             "stt": {"enabled": st.stt().enabled},
             "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice, "speed": s().tts_speed},
@@ -409,6 +410,14 @@ def create_app(state: App) -> FastAPI:
         if key == "idle" and isinstance(value, dict):
             value = {**(entry.robot_settings.get("idle") or {}), **value}
         config.update_robot(robot_id, robot_settings={**entry.robot_settings, key: value})
+
+    @app.post("/api/robots/{robot_id}/look", dependencies=auth)
+    async def robot_look(robot_id: str) -> dict[str, Any]:
+        """Connect pressed: look again how to reach the robot (also with automatic connections off)."""
+        entry = get_entry(robot_id)
+        state.robots.look_again()
+        await state.robots.check_route(entry, asked=True)
+        return {"viaRelay": state.robots.via_relay(s().robot(robot_id) or entry)}
 
     @app.post("/api/robots/{robot_id}/settings/sync", dependencies=auth)
     async def robot_settings_sync(robot_id: str) -> dict[str, Any]:

@@ -304,27 +304,48 @@ def test_set_remote_access_needs_a_new_enough_fork():
         daemon_swap.set_remote_access(FakeRobot(), "custom", "", None)
 
 
-def test_away_from_home_goes_through_the_relay(config, local, robot_id):
-    """A robot set up on the home network is reached through your relay while it can't be reached there."""
+def test_automatic_connections(config, robot_id, monkeypatch):
+    """This network first; if no answer, the relay when set up, else one search of this network."""
     import asyncio
 
+    from reachy_studio import discovery
     from reachy_studio.robot_api import RobotAPI
 
     api = RobotAPI(config)
-    entry = config.settings.robot(robot_id)
-    home_port = entry.api_port
-    assert asyncio.run(api.check_routes()) == [] and not api.via_relay(entry)  # home: direct
+    home = config.settings.robot(robot_id)
+    assert asyncio.run(api.check_routes()) == [] and not api.via_relay(home)  # answers here: direct
 
-    config.update_robot(robot_id, host="127.0.0.2", api_port=9)  # nothing answers there: away
+    # Moved to a new address, no relay: one search finds it there.
+    searches = []
+    found = discovery.Found(home.host, home.name, home.api_port)
+    monkeypatch.setattr(discovery, "discover", lambda scan=True: searches.append(1) or [found])
+    config.update_robot(robot_id, host="127.0.0.2", api_port=9)
+    assert asyncio.run(api.check_routes()) == [robot_id] and searches == [1]
     entry = config.settings.robot(robot_id)
-    asyncio.run(api.check_routes())
-    assert not api.via_relay(entry)  # without a relay set up, it stays direct
+    assert (entry.host, entry.api_port) == (home.host, home.api_port) and not api.via_relay(entry)
+
+    # Away, relay set up and the robot answers through it: through the relay, no search.
+    config.update_robot(robot_id, host="127.0.0.2", api_port=9)
     config.update(remote_mode="cloudflare", relay_url="https://r.example.workers.dev/")
     config.secrets.set("relay_key", "k")
-    assert api.relay_ready() and api.via_relay(entry)
 
-    config.update_robot(robot_id, host="127.0.0.1", api_port=home_port)  # home again: direct
-    assert asyncio.run(api.check_routes()) == [robot_id]
-    assert not api.via_relay(config.settings.robot(robot_id))
-    config.update(always_relay=True)  # the Quick settings switch
+    async def answers(entry):
+        return True
+
+    monkeypatch.setattr(api, "_relay_answers", answers)
+    assert asyncio.run(api.check_routes()) == [robot_id] and searches == [1]
     assert api.via_relay(config.settings.robot(robot_id))
+
+    # Disable automatic connections: nothing is looked at by itself, only when Connect is pressed.
+    config.update(manual_connections=True)
+    api.away.clear()
+    assert asyncio.run(api.check_routes()) == [] and not api.via_relay(config.settings.robot(robot_id))
+    assert asyncio.run(api.check_route(config.settings.robot(robot_id), asked=True))
+    assert api.via_relay(config.settings.robot(robot_id))
+
+    # A robot that keeps failing is looked for once, not on every failed request.
+    config.update(manual_connections=False)
+    api.look_again()
+    entry = config.settings.robot(robot_id)
+    assert asyncio.run(api.check_route(entry, once=True)) is False  # (already through the relay)
+    assert asyncio.run(api.check_route(entry, once=True)) is False and entry.id in api._looked
