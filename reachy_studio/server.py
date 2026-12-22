@@ -925,14 +925,15 @@ def create_app(state: App) -> FastAPI:
                 def stop_conv() -> None:
                     """Stop the conversation app and wait until it has.
 
-                    The robot can answer "No app is currently running" (HTTP 400) while
-                    the app is already stopping: that is fine, not a failure.
+                    The robot can answer with an error (HTTP 400) and still stop the app:
+                    "No app is currently running" while it is already stopping, or an
+                    asyncio error when the app was started from Studio's data channel.
+                    What counts is whether the app stops, so wait for that either way.
                     """
                     try:
                         http_robot("POST", "apps/stop-current-app")
                     except daemon_swap.SwapError as e:
-                        if "No app is currently running" not in str(e):
-                            raise
+                        emit(f"The robot answered: {str(e)[:120]}. Waiting for the app to stop.")
                     for _ in range(50):
                         if not conv_running():
                             return
