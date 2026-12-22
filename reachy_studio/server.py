@@ -470,7 +470,6 @@ def create_app(state: App) -> FastAPI:
         if not name or len(name) > 64:
             raise HTTPException(status_code=400, detail="A name of 1 to 64 characters, please.")
         try:
-            old = await state.robots.request("GET", "daemon/robot-name", robot_id=robot_id, timeout=5)
             r = await state.robots.request("POST", "daemon/robot-name", robot_id=robot_id, json={"name": name},
                                            timeout=10)
         except RobotUnavailable as e:
@@ -482,8 +481,7 @@ def create_app(state: App) -> FastAPI:
         stored = r.json().get("name") or name
         changes: dict[str, Any] = {"name": stored}
         # The relay finds the robot by its own name: keep Studio's copy in step.
-        previous = old.json().get("name") if old.status_code == 200 else None
-        if entry.relay_name and entry.relay_name == previous:
+        if entry.relay_name:  # one name: the relay finds the robot by it too
             changes["relay_name"] = stored
         config.update_robot(robot_id, **changes)
         return {"name": stored}
@@ -925,14 +923,15 @@ def create_app(state: App) -> FastAPI:
                 def stop_conv() -> None:
                     """Stop the conversation app and wait until it has.
 
-                    The robot can answer "No app is currently running" (HTTP 400) while
-                    the app is already stopping: that is fine, not a failure.
+                    The robot can answer with an error (HTTP 400) and still stop the app:
+                    "No app is currently running" while it is already stopping, or an
+                    asyncio error when the app was started from Studio's data channel.
+                    What counts is whether the app stops, so wait for that either way.
                     """
                     try:
                         http_robot("POST", "apps/stop-current-app")
                     except daemon_swap.SwapError as e:
-                        if "No app is currently running" not in str(e):
-                            raise
+                        emit(f"The robot answered: {str(e)[:120]}. Waiting for the app to stop.")
                     for _ in range(50):
                         if not conv_running():
                             return
@@ -1179,6 +1178,23 @@ def create_app(state: App) -> FastAPI:
         data.pop("robots", None)
         data["secretsSet"] = {k: bool(config.secrets.get(k)) for k in SECRET_KEYS}
         return data
+
+    @app.get("/api/view", dependencies=auth)
+    async def view_get() -> dict[str, Any]:
+        """The Studio window's own choices (Quick settings switches, theme, layout…)."""
+        return {"view": dict(s().view)}
+
+    @app.put("/api/view", dependencies=auth)
+    async def view_put(request: Request) -> dict[str, Any]:
+        """Change some of the window's choices; the others stay."""
+        b = await request.json()
+        if not isinstance(b, dict):
+            raise HTTPException(status_code=400, detail="Send an object of choices.")
+        merged = {**s().view, **{str(k): str(v) for k, v in b.items()}}
+        if len(merged) > 200:
+            raise HTTPException(status_code=400, detail="Too many choices.")
+        config.update(view=merged)
+        return {"view": dict(s().view)}
 
     @app.get("/api/settings", dependencies=auth)
     async def settings_get() -> dict[str, Any]:

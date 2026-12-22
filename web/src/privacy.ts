@@ -96,6 +96,8 @@ export function initPrivacy() {
         void api.config().then((c) => { cfg = c; void loadLog(); void loadRobot(); void loadLocal(); });
     });
     $('pv-refresh').onclick = () => void loadLog();
+    $('pv-robot-refresh').onclick = () => void loadRobot();
+    $('pv-local-refresh').onclick = () => void loadLocal();
     $('pv-log').onchange = () => void loadLog();
     $<HTMLInputElement>('pv-grep').onkeydown = (e) => { if (e.key === 'Enter') void loadLog(); };
     $('pv-log-delete').onclick = async () => {

@@ -131,6 +131,8 @@ export const api = {
         request<{ ok: boolean }>(`/api/robots/${id}/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 
     settings: () => request<Settings>('/api/settings'),
+    view: () => request<{ view: Record<string, string> }>('/api/view'),
+    saveView: (v: Record<string, string>) => request<{ view: Record<string, string> }>('/api/view', json(v, 'PUT')),
     saveSettings: (s: Record<string, unknown>) => request<Settings>('/api/settings', json(s, 'PUT')),
     testAi: (part: 'llm' | 'voice') => request<{
         checks: Array<{ name: string; ok: boolean | null; detail: string }>;

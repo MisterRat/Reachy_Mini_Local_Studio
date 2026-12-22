@@ -54,7 +54,6 @@ function renderDetail() {
     $<HTMLInputElement>('rd-api-port').value = String(r.apiPort);
     $<HTMLInputElement>('rd-sig-port').value = String(r.signalingPort);
     $<HTMLSelectElement>('rd-connection').value = r.connection ?? 'local';
-    $<HTMLInputElement>('rd-relay-name').value = r.relayName ?? '';
     $<HTMLButtonElement>('rd-select').disabled = r.active;
     $<HTMLButtonElement>('rd-select').textContent = r.active ? 'Controlling this robot' : 'Control this robot';
     const tok = $<HTMLInputElement>('rd-token');
@@ -436,16 +435,29 @@ export function initRobots() {
         if (!selected) return;
         try {
             await api.updateRobot(selected, {
-                name: $<HTMLInputElement>('rd-name').value.trim(),
                 host: $<HTMLInputElement>('rd-host').value.trim(),
                 apiPort: Number($<HTMLInputElement>('rd-api-port').value),
                 signalingPort: Number($<HTMLInputElement>('rd-sig-port').value),
                 connection: $<HTMLSelectElement>('rd-connection').value as 'local' | 'relay',
-                relayName: $<HTMLInputElement>('rd-relay-name').value.trim(),
             });
             await afterChange();
             $('rd-status').textContent = 'Saved.';
         } catch (e) { $('rd-status').textContent = errText(e); }
+    };
+    $('rd-rename').onclick = async () => {
+        const name = $<HTMLInputElement>('rd-name').value.trim();
+        const note = $('rd-name-note');
+        if (!selected || !name) return;
+        note.textContent = 'Renaming…';
+        try {
+            await api.renameRobot(selected, name);
+            note.textContent = `Renamed to ${name}.`;
+        } catch (e) {
+            // The robot is off or its software is too old: rename it in Studio at least.
+            await api.updateRobot(selected, { name }).catch(() => {});
+            note.textContent = `Renamed in Studio only (${errText(e)}). Rename again when the robot is on to change its own name.`;
+        }
+        await afterChange();
     };
     $('rd-select').onclick = async () => {
         if (!selected) return;

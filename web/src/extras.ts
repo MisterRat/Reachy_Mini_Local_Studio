@@ -4,6 +4,7 @@
 //                    test sound, custom sounds, rename, restart the robot software,
 //                    "update ready" for the robot software and the conversation app.
 
+import { prefs } from './prefs.js';
 import { api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
 import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
@@ -13,10 +14,7 @@ export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
 
 let cfg: StudioConfig | null = null;
 const robotId = () => cfg?.robot?.id ?? null;
-const store = {
-    get: (k: string) => { try { return localStorage.getItem(`studio.${k}`); } catch { return null; } },
-    set: (k: string, v: string) => { try { localStorage.setItem(`studio.${k}`, v); } catch { /* ignore */ } },
-};
+const store = prefs;
 const visible = (tab: string) => !document.hidden && !$(`tab-${tab}`).classList.contains('hidden');
 
 // ------------------------------------------------------------------ expressions and dances
@@ -321,21 +319,11 @@ async function loadUpdateChecks() {
     renderVersions();
 }
 
-async function loadName() {
-    try {
-        $<HTMLInputElement>('robot-name').value = (await api.robot<{ name: string | null }>('daemon/robot-name')).name ?? '';
-        $<HTMLButtonElement>('robot-rename').disabled = false;
-    } catch {
-        $<HTMLInputElement>('robot-name').value = cfg?.robot?.name ?? '';
-        $<HTMLButtonElement>('robot-rename').disabled = true;
-    }
-}
-
 async function refreshQuick() {
     cfg = await api.config().catch(() => cfg);
     renderVersions();
     if (!robotId()) return;
-    await Promise.all([loadMic(), loadSounds(), loadName()]);
+    await Promise.all([loadMic(), loadSounds()]);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -387,18 +375,6 @@ export function initExtras() {
     };
     $('sound-stop').onclick = () => void api.robot('media/stop_sound', {}).catch((e) => soundNote(errText(e)));
 
-    $('robot-rename').onclick = async () => {
-        const id = robotId();
-        const name = $<HTMLInputElement>('robot-name').value.trim();
-        if (!id || !name) return;
-        try {
-            await api.renameRobot(id, name);
-            $('robot-name-note').textContent = `Renamed to ${name}.`;
-            window.dispatchEvent(new Event(ROBOTS_CHANGED));
-        } catch (e) {
-            $('robot-name-note').textContent = errText(e);
-        }
-    };
     $('robot-restart').onclick = async () => {
         if (!(await confirmBox('Restart the robot software? Reachy stops what it is doing and is back in about half a minute.', 'Restart'))) return;
         try {

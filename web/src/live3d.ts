@@ -5,6 +5,7 @@
 // stream is quiet (not connected yet, reconnecting), Studio asks the robot over its
 // REST API a few times a second instead.
 
+import { prefs } from './prefs.js';
 import { api } from './api.js';
 import { doaLabel, type PoseState, RobotView } from './robot3d.js';
 import { $ } from './ui.js';
@@ -130,9 +131,9 @@ export function onRobotState(s: PoseState) {
 export function initLive3d(robotConfigured: () => boolean) {
     hasRobot = robotConfigured;
     const box = $<HTMLDetailsElement>('live3d');
-    try { if (localStorage.getItem('studio.live3d') === '0') box.open = false; } catch { /* ignore */ }
+    if (prefs.get('live3d') === '0') box.open = false;
     box.addEventListener('toggle', () => {
-        try { localStorage.setItem('studio.live3d', box.open ? '1' : '0'); } catch { /* ignore */ }
+        prefs.set('live3d', box.open ? '1' : '0');
         if (box.open) void ensureView();
     });
     if (box.open && !box.classList.contains('hidden')) void ensureView();

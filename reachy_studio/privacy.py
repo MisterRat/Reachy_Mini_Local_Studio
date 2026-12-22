@@ -16,7 +16,7 @@ import shlex
 import shutil
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -147,8 +147,9 @@ def local_inventory(folder: Path) -> list[dict[str, Any]]:
                     personal=True)
     add("downloads", "Downloads", "Robot software and conversation app installers, and the two face models "
         "(no personal data).", folder / "downloads", "Until you delete them")
-    add("webview", "Studio window's browser data", "The Studio window's cache and its remembered choices "
-        "(which tab, the layout switches).", folder / "webview", "Until you delete it")
+    add("webview", "Studio window's cache", "Files the Studio window keeps to open faster (it is drawn by "
+        "Windows' built-in web engine). No settings: deleting it changes nothing.", folder / "webview",
+        "Until you delete it")
     return items
 
 
@@ -257,7 +258,10 @@ def robot_inventory(robot: Any) -> dict[str, Any]:
 
 def limit_robot_log(robot: Any) -> None:
     """Keep the robot's system log 24 hours (and delete what's older now)."""
-    _sudo(robot, f"mkdir -p {Path(JOURNALD_CONF).parent} && printf %s {shlex.quote(JOURNALD_TEXT)} > {JOURNALD_CONF}"
+    folder = PurePosixPath(JOURNALD_CONF).parent  # a robot path, also when Studio runs on Windows
+    # (Studio 0.2.43-0.2.44 on Windows made a stray empty "etcsystemdjournald.conf.d" in the home folder.)
+    _sudo(robot, "rmdir etcsystemdjournald.conf.d 2>/dev/null; "
+          f"mkdir -p {folder} && printf %s {shlex.quote(JOURNALD_TEXT)} > {JOURNALD_CONF}"
           f" && systemctl restart systemd-journald && journalctl --rotate && journalctl --vacuum-time={KEEP_LOGS_H}h")
 
 

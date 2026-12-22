@@ -490,3 +490,16 @@ def test_updating_the_conversation_app_while_it_stops_by_itself(local, config, m
     j = _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "conversation-install"}).json()["job"])
     assert j["state"] == "done", j
     assert installed == [1]
+
+
+def test_window_choices_are_kept_with_the_settings(local, config):
+    """Quick settings switches, theme and layout live in the settings file, not the window's browser storage."""
+    assert local.get("/api/view").json() == {"view": {}}
+    first = local.put("/api/view", json={"theme": "dark", "speak": "0"}).json()["view"]
+    assert first == {"theme": "dark", "speak": "0"}
+    assert local.put("/api/view", json={"speak": "1"}).json()["view"] == {"theme": "dark", "speak": "1"}
+    from reachy_studio.config import Config
+
+    on_disk = Config(folder=config.folder, use_keyring=False).settings.view
+    assert on_disk == {"theme": "dark", "speak": "1"}
+    assert local.put("/api/view", json=["nope"]).status_code == 400
