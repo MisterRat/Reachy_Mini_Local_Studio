@@ -421,13 +421,23 @@ async function start() {
     applyVideoWanted();
     await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
     void connect();
-    startDashboard();
-    initLive3d(() => !!config?.robot);
-    initExtras();
-    initEditMenu();
-    initConversationLive({ addMessage });
-    initFaceHelper();
-    initPrivacy();
+    // Each part starts on its own: one that fails doesn't leave the others dead.
+    const parts: [string, () => void][] = [
+        ['the dashboard', startDashboard],
+        ['the 3D view', () => initLive3d(() => !!config?.robot)],
+        ['Quick settings', initExtras],
+        ['the Edit menu', initEditMenu],
+        ['the conversation controls', () => initConversationLive({ addMessage })],
+        ['face recognition', initFaceHelper],
+        ['Privacy & logs', initPrivacy],
+    ];
+    for (const [name, init] of parts) {
+        try {
+            init();
+        } catch (e) {
+            addMessage('error', `Couldn't start ${name}: ${(e as Error).message}`);
+        }
+    }
     if (!config.robot) showTab('robots');
     // First start: walk the user through it. Not once a robot is set up (it is
     // marked done when a backup finishes, even with the wizard closed); the
