@@ -1,3 +1,4 @@
+import { loadPrefs, prefs } from './prefs.js';
 import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-robotics/reachy-mini-sdk';
 
 import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
@@ -19,10 +20,7 @@ import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, errText, on, show, showTab } from './ui.js';
 import { Voice } from './voice.js';
 
-const store = {
-    get: (k: string) => { try { return localStorage.getItem(`studio.${k}`); } catch { return null; } },
-    set: (k: string, v: string) => { try { localStorage.setItem(`studio.${k}`, v); } catch { /* ignore */ } },
-};
+const store = prefs;
 
 let config: StudioConfig;
 let robot: ReachyMini | null = null;
@@ -409,6 +407,8 @@ function initVoiceSpeed() {
 }
 
 async function start() {
+    await loadPrefs();
+    applyView();
     config = await api.config();
     agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
     $<HTMLInputElement>('opt-monitor').checked = store.get('monitor') === '1';
@@ -526,14 +526,23 @@ function applyLayout() {
 }
 for (const [sw, key, panel] of PANELS) {
     const input = $<HTMLInputElement>(sw);
-    input.checked = store.get(key) === '1';
     input.onchange = () => {
         store.set(key, input.checked ? '1' : '0');
         applyLayout();
         if (input.checked && panel === 'moves') $<HTMLDetailsElement>('moves').dispatchEvent(new Event('toggle'));
     };
 }
-applyLayout();
+/** Show the window the way it was left (again once the saved choices have loaded). */
+function applyView() {
+    cameraBox.open = store.get('camera') !== '0';
+    themeSelect.value = store.get('theme') ?? 'auto';
+    applyTheme(themeSelect.value);
+    cameraView.checked = store.get('camera-view') === '1';
+    show($('camera-box'), cameraView.checked);
+    for (const [sw, key] of PANELS) $<HTMLInputElement>(sw).checked = store.get(key) === '1';
+    applyLayout();
+}
+applyView();
 $<HTMLSelectElement>('robot-select').onchange = async (e) => {
     await api.selectRobot((e.target as HTMLSelectElement).value);
     window.dispatchEvent(new Event(ROBOTS_CHANGED));

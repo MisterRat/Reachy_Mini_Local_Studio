@@ -110,23 +110,13 @@
     <h2>Sound</h2>
     <label class="volume" data-live>Volume <input id="volume" type="range" min="0" max="100" value="50"><span id="volume-value"></span></label>
     <label class="switch"><input id="opt-speak" type="checkbox" checked><span></span> Reachy speaks its replies</label>
-    <label class="volume">Speed <input id="voice-speed" title="How fast Reachy talks: in the chat and when it talks on its own" type="range" min="0.5" max="2" step="0.05" value="1"><span id="voice-speed-value">1.0×</span></label>
-    <div class="row"><button id="voice-speed-try" type="button" class="secondary small">Hear it</button><button id="voice-speed-reset" type="button" class="secondary small">Normal speed</button><span id="voice-speed-note" class="hint"></span></div>
     <label class="switch"><input id="opt-monitor" type="checkbox"><span></span> Also play Reachy's voice on this computer</label>
     <label class="volume" data-live>Microphone <input id="mic" type="range" min="0" max="100" value="50"><span id="mic-value"></span></label>
-    <div class="row"><button id="test-sound" type="button" class="secondary">Play a test sound</button></div>
   </section>
 
   <section data-save>
     <h2>How Reachy moves</h2>
     <label class="switch"><input id="opt-tracking" type="checkbox"><span></span> Follow faces with its head</label>
-    <label class="stack">How closely it follows
-      <select id="opt-tracking-rate">
-        <option value="smooth">Smooth: 10 checks a second (most of one of the robot's 4 cores)</option>
-        <option value="balanced">Balanced: 5 a second (about half of that)</option>
-        <option value="light">Light: 2 a second (lightest on the robot, a bit jerky)</option>
-      </select>
-    </label>
     <label class="switch"><input id="opt-wobble" type="checkbox"><span></span> Move its head while it talks or plays sounds</label>
     <p id="moves-switch-note" class="hint"></p>
   </section>
@@ -147,8 +137,6 @@
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
     <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
-    <label class="stack">AI model for the chat on the Reachy tab <select id="model" title="Model"></select></label>
-    <p class="hint">When Reachy talks on its own (the talking-head button), it uses the AI model from Settings, AI &amp; connections with the built-in voice, or your own voice server's model.</p>
   </section>
 
   <section data-save>
@@ -156,16 +144,10 @@
     <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Turn it on and off with the talking-head button next to the microphone on the Reachy tab.</p>
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
-    <div class="row name-fields">
-      <label class="stack">Its name <input id="q-cv-name" data-save-group="name-mode" type="text" placeholder="Reachy"></label>
-      <label class="stack">Follow-up time (seconds) <input id="q-cv-followUpSeconds" data-save-group="name-mode" type="number" min="0" max="120" placeholder="8"></label>
-    </div>
-    <p class="hint">After it answers, you can keep the conversation going without saying its name for that long (0: say the name every time). Saving restarts the conversation on the robot.</p>
+    <p class="hint">Its name and the follow-up time are in Settings. Changing this restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
-    <p id="q-live-off" class="hint">Personality, language, memory and camera can be changed here while Reachy talks on its own.</p>
+    <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own. Personality and language are in Settings, Conversation app.</p>
     <div id="q-live" class="hidden">
-      <label class="stack">Personality <select id="q-personality"></select></label>
-      <label class="stack">Language <select id="q-language"></select></label>
       <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
       <p id="q-live-note" class="hint"></p>
     </div>
@@ -191,10 +173,6 @@
 
   <section>
     <h2>This robot</h2>
-    <div class="row name-row">
-      <label class="stack">Name <input id="robot-name" type="text" maxlength="64"></label>
-      <button id="robot-rename" type="button" class="secondary">Rename</button>
-    </div>
     <label class="switch" data-live><input id="opt-check-updates" type="checkbox"><span></span> Check for new versions</label>
     <div id="versions" class="versions"></div>
     <dl id="dash" class="dash">
@@ -204,7 +182,7 @@
     </dl>
     <div class="row"><button id="robot-restart" type="button" class="secondary">Restart the robot software</button></div>
     <p id="robot-name-note" class="hint"></p>
-    <p class="hint">Everything else (Wi-Fi, backups, robot software, AI servers, remote access) is under <a href="#" data-goto="settings-home">Settings</a>.</p>
+    <p class="hint">Everything else (its name, Wi-Fi, backups, robot software, AI servers, remote access) is under <a href="#" data-goto="settings-home">Settings</a>.</p>
   </section>
 </main>
 
@@ -229,10 +207,15 @@
       <button id="rd-select" class="secondary">Control this robot</button>
       <button id="rd-remove" class="secondary danger">Remove</button>
     </div>
+    <div class="row name-row">
+      <label class="stack grow">Name <input id="rd-name" type="text" maxlength="64"></label>
+      <button id="rd-rename" type="button" class="secondary">Rename</button>
+    </div>
+    <p class="hint">Reachy's one name: what Studio and other apps call it, the name it answers to when it only answers to its name, and how your relay finds it. The robot's network name (its hostname) is separate and doesn't change.</p>
+    <p id="rd-name-note" class="hint"></p>
     <details class="more">
-      <summary>More settings (name, address, ports, relay)</summary>
+      <summary>More settings (address, ports, relay)</summary>
       <div class="grid2">
-        <label class="stack">Name <input id="rd-name" type="text"></label>
         <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
         <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
         <label class="stack">Video/audio port <input id="rd-sig-port" type="number" min="1" max="65535"></label>
@@ -244,7 +227,6 @@
             <option value="relay">Through my relay (from anywhere)</option>
           </select>
         </label>
-        <label class="stack">Its name on the relay <input id="rd-relay-name" type="text" placeholder="reachy_mini"></label>
       </div>
       <div class="row"><button id="rd-save">Save</button><span id="rd-status" class="hint"></span></div>
     </details>
@@ -291,6 +273,16 @@
       <div class="row"><button id="wifi-join" type="button">Move the robot to this network</button></div>
       <p class="hint">The robot drops off for up to a minute while it switches. Its current network stays saved: if the new one doesn't work, the robot goes back to it by itself. The password goes straight to the robot and isn't kept by Studio.</p>
     </details>
+
+    <h3>Following faces</h3>
+    <label class="stack">How closely it follows
+      <select id="opt-tracking-rate">
+        <option value="smooth">Smooth: 10 checks a second (most of one of the robot's 4 cores)</option>
+        <option value="balanced">Balanced: 5 a second (about half of that)</option>
+        <option value="light">Light: 2 a second (lightest on the robot, a bit jerky)</option>
+      </select>
+    </label>
+    <p class="hint">Turn following on and off in Quick settings.</p>
 
     <h3>Idle behaviours</h3>
     <p class="hint">Small movements while nobody is using the robot: it breathes, looks around and moves its antennas. Only while it is awake (it never wakes the robot up), and it stops the moment anything else moves the robot. Saved on the robot, so it works with Studio closed. Needs the local-first daemon.</p>
@@ -377,8 +369,8 @@
     </div>
     <h3>Answer only when it hears its name</h3>
     <label><input id="cv-nameMode" type="checkbox"> On: Reachy listens to everything but only answers when you say its name, or right after it answered</label>
+    <p class="hint">It answers to the robot's name (Settings, Robots).</p>
     <div class="grid2">
-      <label class="stack">Name <input id="cv-name" type="text" placeholder="Reachy"></label>
       <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
     </div>
     <h3>Local tools (off until given an address)</h3>
@@ -498,12 +490,12 @@
     <pre id="pv-lines" class="log-view"></pre>
   </section>
   <section>
-    <h2>Kept on the robot</h2>
+    <div class="row"><h2>Kept on the robot</h2><div class="spacer"></div><button id="pv-robot-refresh" type="button" class="secondary small">Refresh</button></div>
     <p id="pv-robot-log" class="hint"></p>
     <div id="pv-robot" class="list"></div>
   </section>
   <section>
-    <h2>Kept on this computer</h2>
+    <div class="row"><h2>Kept on this computer</h2><div class="spacer"></div><button id="pv-local-refresh" type="button" class="secondary small">Refresh</button></div>
     <div id="pv-local" class="list"></div>
   </section>
 </main>
@@ -561,6 +553,16 @@
       <p class="hint">Saves these settings, makes a test sentence with the voice (play it below), and has speech recognition listen to it. No microphone or robot needed.</p>
       <ul id="voice-test-results" class="checks hidden"></ul>
       <audio id="voice-test-audio" controls class="hidden"></audio>
+      <h3>How fast Reachy talks</h3>
+    <label class="volume">Speed <input id="voice-speed" title="How fast Reachy talks: in the chat and when it talks on its own" type="range" min="0.5" max="2" step="0.05" value="1"><span id="voice-speed-value">1.0×</span></label>
+    <div class="row"><button id="voice-speed-try" type="button" class="secondary small">Hear it</button><button id="voice-speed-reset" type="button" class="secondary small">Normal speed</button><span id="voice-speed-note" class="hint"></span></div>
+    <div class="row"><button id="test-sound" type="button" class="secondary">Play a test sound</button></div>
+    </section>
+
+    <section>
+      <h2>Chat on the Reachy tab</h2>
+    <label class="stack">AI model for the chat on the Reachy tab <select id="model" title="Model"></select></label>
+    <p class="hint">When Reachy talks on its own (the talking-head button), it uses the AI model from Settings, AI &amp; connections with the built-in voice, or your own voice server's model.</p>
     </section>
 
     <section>

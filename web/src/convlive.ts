@@ -5,6 +5,7 @@
 // Everything goes through the app's JSON-RPC methods over Studio's live link to the
 // robot (link.ts), with the robot's access token. These work while the app runs.
 
+import { prefs } from './prefs.js';
 import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
@@ -35,10 +36,7 @@ export const GESTURE_LEVELS: Record<string, string> = {
 let addMessage: AddMessage = () => document.createElement('div');
 let all: AllPersonalities | null = null;
 let loaded = false;
-const store = {
-    get: (k: string) => { try { return localStorage.getItem(`studio.${k}`); } catch { return null; } },
-    set: (k: string, v: string) => { try { localStorage.setItem(`studio.${k}`, v); } catch { /* ignore */ } },
-};
+const store = prefs;
 
 /** The default personality's name as the app lists it, in words people use. */
 export function personalityLabel(name: string): string {

@@ -216,6 +216,10 @@ class Settings:
     start_with_os: bool = False
     check_updates: bool = False
 
+    #: The Studio window's own choices (Quick settings switches, theme, layout,
+    #: chat model): kept here so deleting the window's browser data loses nothing.
+    view: dict[str, str] = field(default_factory=dict)
+
     def robot(self, robot_id: str | None = None) -> RobotEntry | None:
         rid = robot_id or self.active_robot
         return next((r for r in self.robots if r.id == rid), None)
@@ -294,6 +298,8 @@ class Config:
                         v = float(v)
                         if k == "tts_speed":
                             v = round(min(2.0, max(0.5, v)), 2)
+                    elif isinstance(current, dict):
+                        v = {str(a)[:60]: str(b)[:500] for a, b in dict(v or {}).items()}
                     elif isinstance(current, str):
                         v = "" if v is None else str(v).strip()
                     setattr(self.settings, k, v)
