@@ -1111,6 +1111,11 @@ def create_app(state: App) -> FastAPI:
                         time.sleep(0.5)
                     raise daemon_swap.SwapError("The conversation app didn't stop; try again in a moment.")
 
+                def restart_conv() -> None:
+                    """Restart the conversation app: stop it (however the robot answers), then start it."""
+                    stop_conv()
+                    http_robot("POST", f"apps/start-app/{CONV}")
+
                 def backup() -> robot_backup.LocalBackup:
                     made = robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
                     # A robot that is connected and backed up is set up, however the
@@ -1158,7 +1163,7 @@ def create_app(state: App) -> FastAPI:
                         restart = True
                     if restart and conv_running():
                         emit("Restarting the conversation app so it uses them …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return saved
 
                 def sync_app_settings(robot: Any) -> bool:
@@ -1255,7 +1260,7 @@ def create_app(state: App) -> FastAPI:
                     emit("Saved on the robot.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses them …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return {"settings": saved}
                 if action in ("faces-on", "faces-off"):
                     on = action == "faces-on"
@@ -1268,7 +1273,7 @@ def create_app(state: App) -> FastAPI:
                          if enabled else "Face recognition is off. The people Reachy knows are kept.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses it …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return {"faces": enabled}
                 if action == "wifi":
                     st = robot_wifi.status(robot)
