@@ -14,7 +14,7 @@
  *    down that socket to the robot's local API and the answers come back.
  */
 
-import { detail, json } from './auth';
+import { detail, json, robotTokenFor } from './auth';
 import type { Env } from './env';
 
 const HEARTBEAT_S = 10;
@@ -67,7 +67,7 @@ export class Hub implements DurableObject {
     private readonly graceMs: number;
     private readonly leaseMs: number;
 
-    constructor(private ctx: DurableObjectState, env: Env) {
+    constructor(private ctx: DurableObjectState, private env: Env) {
         this.graceMs = 1000 * Math.max(0, Number(env.SSE_GRACE_SECONDS ?? 15));
         this.leaseMs = 1000 * Math.max(1, Number(env.PRODUCER_LEASE_SECONDS ?? 30));
         // Keep-alive frames from robots never wake a hibernated object.
@@ -474,6 +474,12 @@ export class Hub implements DurableObject {
             if (['host', 'authorization', 'x-relay-token', 'connection', 'cf-connecting-ip',
                  'content-length', 'accept-encoding'].includes(key) || key.startsWith('cf-')) continue;
             headers[key] = v;
+        }
+        // A Studio with only the relay key (another computer): the relay vouches with the
+        // robot's token it keeps, as its MCP does.
+        if (!headers['x-reachy-token']) {
+            const tok = robotTokenFor(this.env, name);
+            if (tok) headers['x-reachy-token'] = tok;
         }
         const body = req.body ? new Uint8Array(await req.arrayBuffer()) : null;
         const done = new Promise<Response>((resolve, reject) => {
