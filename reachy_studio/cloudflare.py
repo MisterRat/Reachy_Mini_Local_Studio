@@ -99,30 +99,51 @@ class Cloudflare:
             raise
 
     def turn_key(self, account_id: str) -> tuple[str, str]:
-        """Create a Realtime TURN key: (key id, key token). Raises CloudflareError saying why it couldn't.
+        """Create a Realtime TURN key: (key id, key secret). Raises CloudflareError saying why it couldn't.
 
         Cloudflare's current address is /realtime/turn_keys (the older /calls/turn_keys
-        still works on many accounts), and its answer may or may not come wrapped in
-        the usual {"result": …}: both are handled.
+        still works on many accounts); its answer may or may not be wrapped in
+        {"result": …}, and calls the secret "secret" (older: "key"). Keys this relay
+        made before are deleted first, so setting up again leaves only one. Nothing
+        Cloudflare sends back is ever put in a message: it holds the secret.
         """
         last = "no answer"
-        for path in (f"/accounts/{account_id}/realtime/turn_keys", f"/accounts/{account_id}/calls/turn_keys"):
+        for base in (f"/accounts/{account_id}/realtime/turn_keys", f"/accounts/{account_id}/calls/turn_keys"):
+            self._delete_old_turn_keys(base)
             try:
-                r = self._http.post(path, json={"name": SCRIPT_NAME})
+                r = self._http.post(base, json={"name": SCRIPT_NAME})
             except httpx.HTTPError as e:
-                raise CloudflareError(f"Cloudflare is not reachable: {e}") from e
+                raise CloudflareError(f"Cloudflare is not reachable: {type(e).__name__}") from e
             try:
                 body = r.json()
             except ValueError:
                 body = {}
             got = body.get("result") if isinstance(body.get("result"), dict) else body
-            if r.status_code < 400 and isinstance(got, dict) and got.get("uid") and got.get("key"):
-                return str(got["uid"]), str(got["key"])
-            errors = "; ".join(str(e.get("message", e)) for e in body.get("errors", []) or []) if body else ""
-            last = f"{errors or r.text[:200]} (HTTP {r.status_code})"
+            secret = got.get("secret") or got.get("key") if isinstance(got, dict) else None
+            if r.status_code < 400 and isinstance(got, dict) and got.get("uid") and secret:
+                return str(got["uid"]), str(secret)
+            codes = [str(e.get("code")) for e in (body.get("errors") or []) if isinstance(e, dict)]
+            last = f"HTTP {r.status_code}" + (f", Cloudflare error {', '.join(codes)}" if codes else "")
             if r.status_code in (401, 403):
                 last = f"the API token may not create TURN keys: add Realtime — Edit ({last})"
+            elif r.status_code < 400:
+                last = f"Cloudflare's answer had no key in the expected place ({last})"
         raise CloudflareError(last)
+
+    def _delete_old_turn_keys(self, base: str) -> None:
+        """Delete TURN keys this relay made before (named like it): only the new one is used."""
+        try:
+            r = self._http.get(base)
+            body = r.json() if r.status_code < 400 else {}
+        except (httpx.HTTPError, ValueError):
+            return
+        keys = body.get("result") if isinstance(body, dict) else None
+        for k in keys if isinstance(keys, list) else []:
+            if isinstance(k, dict) and k.get("name") == SCRIPT_NAME and k.get("uid"):
+                try:
+                    self._http.delete(f"{base}/{k['uid']}")
+                except httpx.HTTPError:
+                    pass
 
     def upload(self, account_id: str, secrets: dict[str, str], first_time: bool) -> None:
         bindings = [{"type": "durable_object_namespace", "name": "HUB", "class_name": "Hub"}]
