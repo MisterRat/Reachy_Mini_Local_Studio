@@ -632,3 +632,11 @@ def test_a_robot_is_never_this_computer(local):
     """localhost would make Studio, and AI apps through its MCP server, talk to this computer."""
     for host in ("127.0.0.1", "localhost", "::1", "[::1]"):
         assert local.post("/api/robots", json={"name": "x", "host": host}).status_code == 400
+
+
+def test_adding_a_robot_from_the_relay_reuses_its_token(local, config, robot_id):
+    """The same robot through the relay needs the token Studio already has for it at home."""
+    name = config.settings.robot(robot_id).name
+    r = local.post("/api/robots", json={"name": name, "host": "relay", "connection": "relay", "relayName": name})
+    assert r.status_code == 200
+    assert config.robot_token(r.json()["id"]) == config.robot_token(robot_id)

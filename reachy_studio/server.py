@@ -492,8 +492,14 @@ def create_app(state: App) -> FastAPI:
         if not host and not relay:
             raise HTTPException(status_code=400, detail="host is required")
         refuse_this_computer(host)
+        token = b.get("token") or None
+        if relay and not token:
+            # The same robot, already known on the home network: through the relay it needs the same token.
+            name = str(b.get("relayName") or b.get("name") or "").strip().lower()
+            twin = next((r for r in s().robots if r.connection != "relay" and r.name.strip().lower() == name), None)
+            token = config.robot_token(twin.id) if twin else None
         entry = config.add_robot(str(b.get("name") or host), host or "relay", int(b.get("apiPort") or 8000),
-                                 int(b.get("signalingPort") or 8443), b.get("token") or None)
+                                 int(b.get("signalingPort") or 8443), token)
         if relay:
             entry = config.update_robot(entry.id, connection="relay",
                                         relay_name=str(b.get("relayName") or b.get("name") or ""))

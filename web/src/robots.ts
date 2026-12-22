@@ -29,11 +29,14 @@ function renderList() {
     }
     for (const r of robots) {
         const status = h('span', { className: 'pill' }, '…');
-        const item = h('button', { type: 'button', className: `item${r.id === selected ? ' selected' : ''}` },
+        const remove = h('button', { type: 'button', className: 'secondary small danger', title: `Remove ${r.name} from Studio` }, 'Remove');
+        remove.onclick = (e) => { e.stopPropagation(); void removeRobot(r); };
+        const item = h('div', { className: `item${r.id === selected ? ' selected' : ''}`, role: 'button', tabIndex: 0 },
             h('strong', {}, r.name), h('span', { className: 'hint' }, ` ${r.host}`),
-            r.active ? h('span', { className: 'pill ok' }, 'controlling') : '', status);
+            r.active ? h('span', { className: 'pill ok' }, 'controlling') : '', status, remove);
         if (r.connection === 'relay' || r.viaRelay) item.insertBefore(h('span', { className: 'pill' }, 'via relay'), status);
         item.onclick = () => { selected = r.id; renderList(); renderDetail(); };
+        item.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); } };
         list.append(item);
         void api.robotStatus(r.id).then((s) => {
             if (!s.reachable) { status.textContent = 'offline'; status.className = 'pill err'; }
@@ -422,6 +425,14 @@ async function relayRobots() {
     }
 }
 
+async function removeRobot(r: { id: string; name: string; host: string }) {
+    if (!(await confirmBox(`Remove ${r.name} (${r.host}) from Studio? Nothing changes on the robot, and its backups `
+        + 'on this computer are kept.', 'Remove'))) return;
+    await api.removeRobot(r.id);
+    if (selected === r.id) selected = null;
+    await afterChange();
+}
+
 export function showRelayButton(mode: string) {
     show($('relay-robots'), mode !== 'off');
 }
@@ -464,12 +475,9 @@ export function initRobots() {
         await api.selectRobot(selected);
         await afterChange();
     };
-    $('rd-remove').onclick = async () => {
+    $('rd-remove').onclick = () => {
         const r = robots.find((x) => x.id === selected);
-        if (!r || !(await confirmBox(`Remove ${r.name} from Studio? (Nothing changes on the robot.)`, 'Remove'))) return;
-        await api.removeRobot(r.id);
-        selected = null;
-        await afterChange();
+        if (r) void removeRobot(r);
     };
     $('rd-token-show').onclick = async () => {
         const tok = $<HTMLInputElement>('rd-token');
