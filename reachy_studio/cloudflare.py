@@ -186,6 +186,7 @@ class Cloudflare:
 
 def deploy(api_token: str, *, relay_key: str, mcp_token: str, robot_token: str | None = None,
            tts: dict[str, str] | None = None, account_id: str | None = None, create_turn: bool = True,
+           new_key: bool = False,
            log: Callable[[str], None] = print, transport: httpx.BaseTransport | None = None) -> Deployed:
     """Create or update the relay Worker on the user's Cloudflare account."""
     cf = Cloudflare(api_token, transport)
@@ -193,6 +194,11 @@ def deploy(api_token: str, *, relay_key: str, mcp_token: str, robot_token: str |
         log("Checking the Cloudflare API token …")
         acct = cf.account(account_id)
         first = not cf.script_exists(acct)
+        if not first and new_key:
+            # Another computer set this relay up: a new key here would lock it (and the robots) out.
+            raise CloudflareError("Your relay is already set up (from another computer). Don't set it up "
+                                  "again here: paste its relay address and relay key (Copy buttons on that "
+                                  "computer's Studio) in the fields above instead.")
         secrets = {"RELAY_KEY": relay_key, "MCP_TOKEN": mcp_token}
         if robot_token:
             secrets["ROBOT_TOKEN"] = robot_token

@@ -379,3 +379,16 @@ def test_turn_key_from_the_current_address():
         assert "Realtime" in str(e) and "secret" not in str(e)
     else:
         raise AssertionError("expected an error")
+
+
+def test_a_second_computer_cannot_replace_the_relay_key(bundle):
+    """The relay was set up elsewhere: setting it up again with a new key would lock everyone out."""
+    fake = FakeCloudflare(existing=True)
+    try:
+        cloudflare.deploy("cf-token", relay_key="new", mcp_token="mt", new_key=True,
+                          log=lambda m: None, transport=httpx.MockTransport(fake))
+    except cloudflare.CloudflareError as e:
+        assert "already set up" in str(e)
+    else:
+        raise AssertionError("expected a refusal")
+    assert not getattr(fake, "upload", None)
