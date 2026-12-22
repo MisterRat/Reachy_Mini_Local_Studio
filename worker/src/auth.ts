@@ -42,3 +42,15 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 /** Same body shape as the FastAPI errors Hugging Face's relay returns (clients match on `detail`). */
 export const detail = (status: number, text: string, headers: Record<string, string> = {}) =>
     json({ detail: text }, status, headers);
+
+/** The robot's access token the relay keeps (ROBOT_TOKENS by name, else ROBOT_TOKEN). */
+export function robotTokenFor(env: { ROBOT_TOKEN?: string; ROBOT_TOKENS?: string }, name: string): string | undefined {
+    if (env.ROBOT_TOKENS) {
+        try {
+            const map = JSON.parse(env.ROBOT_TOKENS) as Record<string, string>;
+            const hit = Object.entries(map).find(([k]) => k.toLowerCase() === name.toLowerCase());
+            if (hit) return hit[1];
+        } catch { /* fall back to ROBOT_TOKEN */ }
+    }
+    return env.ROBOT_TOKEN || undefined;
+}

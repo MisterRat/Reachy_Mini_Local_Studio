@@ -5,7 +5,7 @@
  * Sign-in: `Authorization: Bearer <MCP_TOKEN>`.
  */
 
-import { bearer, json, safeEqual } from './auth';
+import { bearer, json, robotTokenFor, safeEqual } from './auth';
 import { VERSION, type Env } from './env';
 
 export const EMOTIONS_DATASET = 'pollen-robotics/reachy-mini-emotions-library';
@@ -207,14 +207,7 @@ export class ToolContext {
     }
 
     private robotToken(name: string): string | undefined {
-        if (this.env.ROBOT_TOKENS) {
-            try {
-                const map = JSON.parse(this.env.ROBOT_TOKENS) as Record<string, string>;
-                const hit = Object.entries(map).find(([k]) => k.toLowerCase() === name.toLowerCase());
-                if (hit) return hit[1];
-            } catch { /* fall back to ROBOT_TOKEN */ }
-        }
-        return this.env.ROBOT_TOKEN || undefined;
+        return robotTokenFor(this.env, name);
     }
 
     async call(name: string, method: string, path: string, body?: unknown, quiet = false): Promise<CallResult> {

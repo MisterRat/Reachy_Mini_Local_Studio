@@ -40,7 +40,7 @@ from reachy_studio import (
     robot_wifi,
     updates,
 )
-from reachy_studio.config import SECRET_KEYS, Config, Settings
+from reachy_studio.config import SECRET_KEYS, Config, Settings, new_token
 from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
 from reachy_studio.mcp_server import oauth_problem
@@ -492,8 +492,14 @@ def create_app(state: App) -> FastAPI:
         if not host and not relay:
             raise HTTPException(status_code=400, detail="host is required")
         refuse_this_computer(host)
+        token = b.get("token") or None
+        if relay and not token:
+            # The same robot, already known on the home network: through the relay it needs the same token.
+            name = str(b.get("relayName") or b.get("name") or "").strip().lower()
+            twin = next((r for r in s().robots if r.connection != "relay" and r.name.strip().lower() == name), None)
+            token = config.robot_token(twin.id) if twin else None
         entry = config.add_robot(str(b.get("name") or host), host or "relay", int(b.get("apiPort") or 8000),
-                                 int(b.get("signalingPort") or 8443), b.get("token") or None)
+                                 int(b.get("signalingPort") or 8443), token)
         if relay:
             entry = config.update_robot(entry.id, connection="relay",
                                         relay_name=str(b.get("relayName") or b.get("name") or ""))
@@ -900,7 +906,10 @@ def create_app(state: App) -> FastAPI:
         share_tts = bool(b.get("shareTts"))
 
         def run(emit) -> Any:  # type: ignore[no-untyped-def]
-            relay_key = config.ensure_token("relay_key")
+            relay_key = config.secrets.get("relay_key") or ""
+            new_key = not relay_key  # this Studio never had the relay's key
+            if new_key:
+                relay_key = new_token()  # kept only once the relay has it
             mcp_token = config.ensure_token("relay_mcp_token")
             entry = s().robot()
             tts = None
@@ -911,7 +920,9 @@ def create_app(state: App) -> FastAPI:
             result = cloudflare.deploy(api_token, relay_key=relay_key, mcp_token=mcp_token,
                                        robot_token=config.robot_token(entry.id) if entry else None,
                                        tts=tts, account_id=account_id, create_turn=not s().relay_turn,
-                                       log=emit)
+                                       new_key=new_key, log=emit)
+            if new_key:
+                config.secrets.set("relay_key", relay_key)
             config.update(remote_mode="cloudflare", relay_url=result.url, relay_turn=result.turn)
             emit("Saved in Settings. Next: Robots tab → your robot → Set up remote access on the robot.")
             return {"url": result.url, "turn": result.turn}

@@ -61,9 +61,12 @@ current figures.
    press Connect, turn on *Disable automatic connections* (Settings,
    Connecting to your robots).
 
-To use the same relay from another computer, install Studio there, choose
-*My own relay on Cloudflare*, and paste the **relay address** and **relay
-key** (Copy buttons on the first computer).
+The relay is set up **once**, on one computer, and serves all your robots.
+To use it from another computer, install Studio there, choose *My own relay on
+Cloudflare*, and paste the **relay address** and **relay key** (Copy buttons on
+the first computer). Don't run *Set up my relay* there: no Cloudflare account or
+token is needed on the other computers. Running it again is only for repairing
+or updating the relay; it keeps the same relay key.
 
 ## Set it up by hand (wrangler)
 

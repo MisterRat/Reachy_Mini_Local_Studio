@@ -260,3 +260,5 @@ button.flash { animation: flash-ring 0.8s ease-in-out 3; }
 .item.kept { align-items: flex-start; }
 .item.kept p { margin: 2px 0 0; }
 .item.kept.personal strong::after { content: " ●"; color: var(--warn, #b4690e); }
+#robot-list .item { cursor: pointer; }
+#robot-list .item > .pill:nth-last-child(2) { margin-left: auto; }

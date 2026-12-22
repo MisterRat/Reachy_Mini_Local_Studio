@@ -29,4 +29,4 @@ export interface Env {
     PRODUCER_LEASE_SECONDS?: string;
 }
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';

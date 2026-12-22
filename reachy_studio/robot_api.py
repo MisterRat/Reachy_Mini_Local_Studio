@@ -75,6 +75,9 @@ class RobotAPI:
         from reachy_studio import discovery
 
         found = await asyncio.to_thread(discovery.discover, True)
+        # Never take the address of another robot Studio knows (two entries for one robot).
+        taken = {(r.host, r.api_port) for r in self.config.settings.robots if r.id != entry.id}
+        found = [f for f in found if (f.host, f.api_port) not in taken]
         named = [f for f in found if f.name.strip().lower() == entry.name.strip().lower()]
         pick = named[0] if named else (found[0] if len(found) == 1 else None)
         if pick is None:

@@ -208,6 +208,10 @@ describe('robot command relay', () => {
         expect(headers['x-reachy-token']).toBe('robot-secret');
         expect(headers.authorization).toBeUndefined();
 
+        // Only the relay key (another computer's Studio): the relay adds the robot's token it keeps.
+        await fetch(`${w.url}/robots/bot_a/api/volume/current`, { headers: { Authorization: `Bearer ${APP}` } });
+        expect((robot.seen[1]!.headers as Record<string, string>)['x-reachy-token']).toBe(ROBOT_TOKEN);
+
         const echo = await fetch(`${w.url}/robots/bot_a/api/echo`, { method: 'POST', headers: auth, body: big });
         expect(echo.status).toBe(201);
         expect(new Uint8Array(await echo.arrayBuffer())).toEqual(big);
