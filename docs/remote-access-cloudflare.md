@@ -54,10 +54,12 @@ current figures.
    access on the robot.* Studio writes the relay settings to the robot over
    SSH and restarts its daemon (a fresh full backup first, roll-back included). The robot
    connects out to your relay and stays connected.
-5. **When you're away:** on the Robots tab, open that robot's *More settings*,
-   choose **Through my relay** (its name on the relay is `reachy_mini` unless you renamed it),
-   press **Save**, and use it as usual. *Robots on my relay* lists the robots
-   your relay can see.
+5. **When you're away:** nothing to do. Studio tries the robot on the network
+   you're on first, and when it doesn't answer there, reaches it through your
+   relay by itself (and back again when you're home). *Robots on my relay*
+   lists the robots your relay can see. To have Studio connect only when you
+   press Connect, turn on *Disable automatic connections* (Settings,
+   Connecting to your robots).
 
 To use the same relay from another computer, install Studio there, choose
 *My own relay on Cloudflare*, and paste the **relay address** and **relay

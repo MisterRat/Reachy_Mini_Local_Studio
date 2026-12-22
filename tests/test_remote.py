@@ -158,6 +158,8 @@ class FakeCloudflare:
             if self.existing:
                 return ok({})
             return httpx.Response(404, json={"success": False, "errors": [{"code": 10007, "message": "not found"}]})
+        if path.endswith("/realtime/turn_keys") and getattr(self, "unwrapped", False):
+            return httpx.Response(201, json={"uid": "turn-uid2", "key": "turn-secret2", "name": "x"})
         if path.endswith("/calls/turn_keys"):
             if not self.turn_ok:
                 return httpx.Response(403, json={"success": False, "errors": [{"message": "Authentication error"}]})
@@ -167,6 +169,9 @@ class FakeCloudflare:
             meta = body[body.index("{"):body.index("}\r\n") + 1]
             self.upload = {"metadata": json.loads(meta), "has_code": "export" in body or "Hub" in body}
             return ok({"id": "reachy-mini-relay"})
+        if path.endswith("/workers/scripts/reachy-mini-relay/secrets") and method == "PUT":
+            self.secrets = {**getattr(self, "secrets", {}), json.loads(request.read())["name"]: True}
+            return ok({})
         if path.endswith("/subdomain") and method == "POST":
             return ok({})
         if path.endswith("/workers/subdomain"):
@@ -205,6 +210,7 @@ def test_cloudflare_update_keeps_secrets_and_turn(bundle):
     assert "migrations" not in meta and meta["keep_bindings"] == ["secret_text"]
     assert ("POST", "/accounts/acc1/calls/turn_keys") not in fake.calls
     assert out.turn
+    assert set(fake.secrets) == {"RELAY_KEY", "MCP_TOKEN"}  # set explicitly, so Studio's key is the relay's
 
 
 def test_cloudflare_without_turn_permission_or_subdomain(bundle):
@@ -349,3 +355,20 @@ def test_automatic_connections(config, robot_id, monkeypatch):
     entry = config.settings.robot(robot_id)
     assert asyncio.run(api.check_route(entry, once=True)) is False  # (already through the relay)
     assert asyncio.run(api.check_route(entry, once=True)) is False and entry.id in api._looked
+
+
+def test_turn_key_from_the_current_address_unwrapped():
+    """Cloudflare's /realtime/turn_keys may answer without the {"result": …} envelope."""
+    from reachy_studio import cloudflare
+
+    fake = FakeCloudflare()
+    fake.unwrapped = True
+    cf = cloudflare.Cloudflare("cf-token", transport=httpx.MockTransport(fake))
+    assert cf.turn_key("acc1") == ("turn-uid2", "turn-secret2")
+    fake.unwrapped, fake.turn_ok = False, False
+    try:
+        cf.turn_key("acc1")
+    except cloudflare.CloudflareError as e:
+        assert "Realtime" in str(e)
+    else:
+        raise AssertionError("expected an error")
