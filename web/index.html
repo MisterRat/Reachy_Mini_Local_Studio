@@ -146,7 +146,9 @@
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <p class="hint">Its name and the follow-up time are in Settings. Changing this restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
-    <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own. Personality and language are in Settings, Conversation app.</p>
+    <label class="stack">Personality <select id="q-personality"></select></label>
+    <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
+    <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own.</p>
     <div id="q-live" class="hidden">
       <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
       <p id="q-live-note" class="hint"></p>
@@ -387,10 +389,10 @@
 
   <section>
     <h2>Personalities</h2>
-    <p id="cv-live-off" class="hint">Start Reachy talking on its own (the talking-head button, or Start talking above) to see and change its personalities, memory and behaviour here.</p>
-    <div id="cv-live" class="hidden">
+    <p class="hint">Kept in Studio's settings file and shared by all your robots: each robot keeps a copy, brought in line whenever Studio connects. Pick the one Reachy uses in Quick settings.</p>
       <div class="row">
         <label class="stack grow">Personality <select id="cv-personality"></select></label>
+        <button id="cv-p-refresh" type="button" class="secondary small">Refresh</button>
       </div>
       <div class="grid2">
         <label class="stack">Name <input id="cv-p-name" type="text" readonly></label>
@@ -404,8 +406,7 @@
       <p class="hint">Every personality can use all of Reachy's tools: a personality changes how Reachy talks, not what it can do.</p>
       <div id="cv-p-tools" class="tools hidden"></div>
       <div class="row">
-        <button id="cv-p-use" type="button">Use now</button>
-        <button id="cv-p-start" type="button" class="secondary">Start with this one</button>
+        <button id="cv-p-use" type="button">Use this one</button>
         <button id="cv-p-save" type="button" class="secondary">Save changes</button>
         <button id="cv-p-delete" type="button" class="secondary danger">Delete</button>
       </div>
@@ -417,6 +418,8 @@
       <p id="cv-p-note" class="hint"></p>
 
       <h3>Language and behaviour</h3>
+      <p id="cv-live-off" class="hint">Language, gestures and the camera can be changed here while Reachy talks on its own.</p>
+    <div id="cv-live" class="hidden">
       <div class="grid2">
         <label class="stack">Language <select id="cv-language"></select></label>
         <label class="stack">Gestures while talking <select id="cv-gestures-level">

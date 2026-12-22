@@ -10,7 +10,7 @@ import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
 import { api } from './api.js';
-import { $, confirmBox, errText, h, show } from './ui.js';
+import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
 
@@ -19,7 +19,7 @@ interface Personality {
     name: string; instructions: string; greeting: string; voice: string; uses_default_voice: boolean;
     available_tools: string[]; enabled_tools: string[];
 }
-interface AllPersonalities extends Omit<Choices, 'choices'> { personalities: Personality[] }
+interface AllPersonalities extends Omit<Choices, 'choices'> { personalities: Personality[]; done?: { value?: string } }
 interface Status {
     personality: string | null; voice: string; language: string; memory_enabled: boolean;
     gestures_enabled: boolean; gestures_level: string; vision_enabled: boolean; voice_speed?: number;
@@ -65,31 +65,89 @@ function setAvailable(up: boolean) {
     if (!up) loaded = false;
 }
 
+// ------------------------------------------------------------------ personalities
+//
+// Kept in Studio's settings file (shared by all robots); every call brings the robot's
+// copy in line first. These go over SSH, so they work with the app stopped too.
+
+function ssh() {
+    const user = document.getElementById('ssh-user') as HTMLInputElement | null;
+    const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
+    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
+}
+
+async function robotId(): Promise<string | null> {
+    const c = await api.config().catch(() => null);
+    return c?.robot && c.robot.connection !== 'relay' ? c.robot.id : null;
+}
+
+async function personalityCall(op: string, params: Record<string, unknown> = {}): Promise<AllPersonalities> {
+    const id = await robotId();
+    if (!id) throw new Error('Personalities need a robot on your network.');
+    return api.personalities<AllPersonalities>(id, { op, params, ...ssh() });
+}
+
+let loadingPersonalities: Promise<void> | null = null;
+
+/** Load the personalities (and bring the robot's copy in line with Studio's). */
+function loadPersonalities(): Promise<void> {
+    loadingPersonalities ??= (async () => {
+        if (!(await robotId())) { loadingPersonalities = null; return; }
+        try {
+            all = await personalityCall('all');
+            fillPersonalities(all, all.startup);
+            note('q-personality-note', 'Make and change personalities in Settings, Conversation app.');
+            void loadVoices();
+        } catch (e) {
+            note('q-personality-note', `Couldn't read the personalities: ${errText(e)}`, true);
+            note('cv-p-note', `Couldn't read the personalities: ${errText(e)}`, true);
+        } finally {
+            loadingPersonalities = null;
+        }
+    })();
+    return loadingPersonalities;
+}
+
+/** The voices your voice server has (the box stays editable for mixes like af_bella(.4)+am_adam(.6)). */
+async function loadVoices() {
+    const served = await api.voices().catch(() => ({ voices: [] as string[], error: null }));
+    const fromApp = served.voices.length || !live() ? [] : await rpc<string[]>('voices.list').catch(() => [] as string[]);
+    const names = served.voices.length ? served.voices : fromApp;
+    $('cv-voices').replaceChildren(...names.map((v) => h('option', { value: v })));
+    voiceChoices = names;
+    syncVoicePick();
+    $('cv-p-voice-note').textContent = served.voices.length
+        ? `${served.voices.length} voices on your voice server; pick one or type a mix.`
+        : served.error ?? '';
+}
+
+/** Make *name* the personality Reachy uses: now if it is talking, and from its next start. */
+async function choosePersonality(name: string, noteId: string) {
+    note(noteId, `Switching to ${personalityLabel(name)}…`);
+    try {
+        all = await personalityCall('choose', { name });
+        let said = `Reachy uses ${personalityLabel(name)} from now on.`;
+        if (live()) {
+            const r = await rpc<{ status?: string }>('personalities.apply', { name, persist: false }, 60000);
+            said = r.status ?? said;
+        }
+        fillPersonalities(all, all.startup);
+        note(noteId, said);
+    } catch (e) {
+        note(noteId, errText(e), true);
+    }
+}
+
 // ------------------------------------------------------------------ loading
 
 async function loadAll() {
     if (!live()) { setAvailable(false); return; }
     setAvailable(true);
     try {
-        const [status, lang, people, voices] = await Promise.all([
+        const [status, lang] = await Promise.all([
             rpc<Status>('conversation.status'),
             rpc<Language>('language.get'),
-            rpc<AllPersonalities>('personalities.all'),
-            rpc<string[]>('voices.list').catch(() => [] as string[]),
         ]);
-        all = people;
-        fillPersonalities(people, status.personality ?? people.current);
-        // Voice: the voices your voice server really has (the app's own list is stock names it may lack);
-        // the box stays editable for mixes like af_bella(.4)+am_adam(.6).
-        const served = await api.voices().catch(() => ({ voices: [] as string[], error: null }));
-        const names = served.voices.length ? served.voices : voices;
-        $('cv-voices').replaceChildren(...names.map((v) => h('option', { value: v })));
-        voiceChoices = names;
-        syncVoicePick();
-        const voiceNote = $('cv-p-voice-note');
-        voiceNote.textContent = served.voices.length
-            ? `${served.voices.length} voices on your voice server; pick one or type a mix.`
-            : served.error ?? '';
         // Language.
         for (const id of ['cv-language']) {
             const sel = $<HTMLSelectElement>(id);
@@ -123,6 +181,10 @@ function fillPersonalities(p: AllPersonalities, current: string) {
     })));
     sel.value = keep && names.includes(keep) ? keep : current;
     sel.disabled = p.locked;
+    const quick = $<HTMLSelectElement>('q-personality');
+    quick.replaceChildren(...names.map((n) => h('option', { value: n, textContent: personalityLabel(n) })));
+    quick.value = current;
+    quick.disabled = p.locked;
     showPersonality($<HTMLSelectElement>('cv-personality').value);
     if (p.locked) note('cv-p-note', `This robot is set to always use ${personalityLabel(p.locked_to ?? '')}.`);
 }
@@ -140,7 +202,7 @@ function showPersonality(name: string) {
     tools.replaceChildren(...(p?.available_tools ?? []).map((t) => h('label', { className: 'tool' },
         h('input', { type: 'checkbox', value: t, checked: p!.enabled_tools.includes(t), disabled: !editable }),
         h('span', { textContent: t.replace(/_/g, ' ') }))));
-    for (const id of ['cv-p-save', 'cv-p-use', 'cv-p-start', 'cv-p-delete', 'cv-p-copy']) {
+    for (const id of ['cv-p-save', 'cv-p-use', 'cv-p-delete', 'cv-p-copy']) {
         $<HTMLButtonElement>(id).disabled = !editable;
     }
     // Pollen's own personalities can't be deleted; yours can.
@@ -192,18 +254,6 @@ async function refreshPeople() {
 
 // ------------------------------------------------------------------ actions
 
-async function usePersonality(name: string, persist: boolean, noteId: string) {
-    note(noteId, `Switching to ${personalityLabel(name)}…`);
-    try {
-        const r = await rpc<{ status?: string }>('personalities.apply', { name, persist }, 60000);
-        note(noteId, r.status ?? 'Done.');
-        all = await rpc<AllPersonalities>('personalities.all');
-        fillPersonalities(all, name);
-    } catch (e) {
-        note(noteId, errText(e), true);
-    }
-}
-
 function editedPersonality(asNew: string | null) {
     const tools = [...document.querySelectorAll<HTMLInputElement>('#cv-p-tools input:checked')].map((i) => i.value);
     const current = $<HTMLSelectElement>('cv-personality').value;
@@ -222,12 +272,14 @@ async function savePersonality(asNew: string | null) {
     if (!body.instructions.trim()) { note('cv-p-note', 'The instructions can’t be empty.', true); return; }
     note('cv-p-note', 'Saving…');
     try {
-        const r = await rpc<{ value: string }>('personalities.save', body);
-        all = await rpc<AllPersonalities>('personalities.all');
-        fillPersonalities(all, (await rpc<Status>('conversation.status')).personality ?? all.current);
-        $<HTMLSelectElement>('cv-personality').value = r.value;
-        showPersonality(r.value);
-        note('cv-p-note', `Saved as ${personalityLabel(r.value)}. Use it now to hear the changes.`);
+        all = await personalityCall('save', body);
+        const saved = all.done?.value ?? body.name;
+        fillPersonalities(all, all.startup);
+        $<HTMLSelectElement>('cv-personality').value = saved;
+        showPersonality(saved);
+        note('cv-p-note', saved === all.startup && live()
+            ? `Saved ${personalityLabel(saved)}. Press "Use this one" to hear the changes now.`
+            : `Saved ${personalityLabel(saved)}.`);
     } catch (e) {
         note('cv-p-note', errText(e), true);
     }
@@ -352,15 +404,9 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
 
     // Settings → Conversation app
     $('cv-personality').onchange = () => showPersonality($<HTMLSelectElement>('cv-personality').value);
-    $('cv-p-use').onclick = () => void usePersonality($<HTMLSelectElement>('cv-personality').value, false, 'cv-p-note');
-    $('cv-p-start').onclick = () => {
-        const name = $<HTMLSelectElement>('cv-personality').value;
-        void rpc('personalities.set_default', { name }).then(async () => {
-            all = await rpc<AllPersonalities>('personalities.all');
-            fillPersonalities(all, all.current);
-            note('cv-p-note', `Reachy starts with ${personalityLabel(name)} from now on.`);
-        }, fail('cv-p-note'));
-    };
+    $('cv-p-use').onclick = () => void choosePersonality($<HTMLSelectElement>('cv-personality').value, 'cv-p-note');
+    $('cv-p-refresh').onclick = () => { note('cv-p-note', ''); void loadPersonalities(); };
+    $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
     $('cv-p-save').onclick = () => void savePersonality(null);
     $('cv-p-copy').onclick = () => {
         const name = $<HTMLInputElement>('cv-p-newname').value.trim();
@@ -370,9 +416,8 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     $('cv-p-delete').onclick = async () => {
         const name = $<HTMLSelectElement>('cv-personality').value;
         try {
-            await rpc('personalities.delete', { name });
-            all = await rpc<AllPersonalities>('personalities.all');
-            fillPersonalities(all, all.current);
+            all = await personalityCall('delete', { name });
+            fillPersonalities(all, all.startup);
             note('cv-p-note', `${personalityLabel(name)} deleted.`);
         } catch (e) {
             note('cv-p-note', errText(e), true);
@@ -385,11 +430,14 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
 
     onNote('conversation.transcript', onTranscript);
     onNote('conversation.personality', () => { if (loaded) void loadAll(); });
+    on(ROBOTS_CHANGED, () => void loadPersonalities());
     onLink((up) => { if (up && live()) void loadAll(); else if (!up) setAvailable(false); });
     window.addEventListener('studio:talking', () => void loadAll());
     window.addEventListener('studio:tab', (e) => {
         const tab = (e as CustomEvent<string>).detail;
         if ((tab === 'quick' || tab === 'conversation') && !loaded) void loadAll();
+        if ((tab === 'quick' || tab === 'conversation') && !all) void loadPersonalities();
     });
     setAvailable(false);
+    void loadPersonalities();
 }

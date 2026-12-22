@@ -225,6 +225,110 @@ def write_settings(robot: Any, values: dict[str, Any], servers: dict[str, Any] |
     return _settings_call(robot, clean, bridge)
 
 
+# ------------------------------------------------------------------ personalities
+
+# The files the conversation app keeps the personalities you made in (inside its
+# settings folder): Studio keeps the master copy of these, shared by all robots.
+PERSONALITY_FOLDER = "user_personalities"
+PERSONALITY_FILES = ("profile_voices.json", "profile_toolsets.json")
+
+# Reads {"home", "instance", "put", "startup", "op", "params"} on stdin. With "put", first makes
+# the robot's personality files exactly Studio's; with "startup", sets the one it starts with.
+# Then runs one of the app's own personality operations (it works with the app stopped) and
+# prints the result, the files afterwards and the startup personality.
+_PERSONALITIES = r"""
+import json, logging, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+folder = Path(req["home"]) / req["instance"]
+FOLDER, FILES = req["folder"], tuple(req["files"])
+logging.disable(logging.WARNING)
+from reachy_mini_conversation_app.config import config
+config.INSTANCE_PATH = folder
+from reachy_mini_conversation_app.personality_routes import PersonalityOps, RouteError
+from reachy_mini_conversation_app.startup_settings import read_startup_settings, write_startup_settings
+
+def ours(rel):
+    parts = Path(rel).parts
+    return ".." not in parts and (rel in FILES or (len(parts) >= 3 and parts[0] == FOLDER))
+
+put = req.get("put")
+if put is not None:
+    keep = {rel for rel in put if ours(rel)}
+    root = folder / FOLDER
+    if root.is_dir():
+        for p in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            rel = p.relative_to(folder).as_posix()
+            if p.is_file() and rel not in keep:
+                p.unlink()
+            elif p.is_dir() and not any(p.iterdir()):
+                p.rmdir()
+    for name in FILES:
+        if name not in keep and (folder / name).exists():
+            (folder / name).unlink()
+    for rel in sorted(keep):
+        t = folder / rel
+        t.parent.mkdir(parents=True, exist_ok=True)
+        if not t.is_file() or t.read_text(encoding="utf-8", errors="replace") != put[rel]:
+            t.write_text(put[rel], encoding="utf-8")
+if req.get("startup") is not None:
+    pick = req["startup"]
+    write_startup_settings(folder, profile=None if pick in ("", "default") else pick)
+
+def persist(p):
+    write_startup_settings(folder, profile=p)
+
+ops = PersonalityOps(None, lambda: None, persist_personality=persist, persist_default_personality=persist,
+                     get_persisted_personality=lambda: read_startup_settings(folder).profile)
+op, params = req.get("op") or "all", req.get("params") or {}
+result, error = None, None
+try:
+    if op == "save":
+        result = ops.save(params)
+    elif op == "delete":
+        result = ops.delete(str(params.get("name") or ""))
+    elif op == "start_with":
+        result = ops.set_default(str(params.get("name") or ""))
+    out = ops.get_all()
+    if result:
+        out["done"] = result
+    result = out
+except RouteError as e:
+    error = e.message if e.message != e.reason else e.reason.replace("_", " ")
+
+files = {}
+root = folder / FOLDER
+for p in sorted(root.rglob("*")) if root.is_dir() else []:
+    if p.is_file() and not p.name.startswith("."):
+        try:
+            files[p.relative_to(folder).as_posix()] = p.read_text(encoding="utf-8")
+        except UnicodeError:
+            pass
+for name in FILES:
+    if (folder / name).is_file():
+        files[name] = (folder / name).read_text(encoding="utf-8")
+print(json.dumps({"result": result, "error": error, "files": files,
+                  "startup": read_startup_settings(folder).profile or "default"}))
+"""
+
+
+def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = None,
+                  put: dict[str, str] | None = None, startup: str | None = None) -> dict[str, Any]:
+    """Run a personality operation on the robot, after making its copy match *put* and *startup*.
+
+    Returns {"result": the app's personalities (as its "personalities.all"), "error",
+    "files": the robot's personality files afterwards, "startup"}.
+    """
+    req = {"home": robot.home(), "instance": INSTANCE, "folder": PERSONALITY_FOLDER,
+           "files": list(PERSONALITY_FILES), "put": put, "startup": startup, "op": op, "params": params or {}}
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_PERSONALITIES)}", buf,
+                                  stdin_text=json.dumps(req), timeout=90)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't reach the personalities on the robot (exit {code}):\n{err[-400:]}")
+    return json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+
+
 # ------------------------------------------------------------------ install
 
 
