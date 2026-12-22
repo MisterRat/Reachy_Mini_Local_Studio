@@ -452,6 +452,17 @@ def create_app(state: App) -> FastAPI:
     async def robots_list() -> dict[str, Any]:
         return {"robots": [robot_json(r) for r in s().robots], "active": s().active_robot}
 
+    def refuse_this_computer(host: str) -> None:
+        """The robot is never this computer: localhost would make Studio (and its MCP) talk to itself."""
+        h = host.strip().strip("[]").lower()
+        try:
+            loop = ipaddress.ip_address(h).is_loopback
+        except ValueError:
+            loop = h in ("localhost", "localhost.localdomain") or h.endswith(".localhost")
+        if loop:
+            raise HTTPException(status_code=400, detail=f"{host} is this computer, not the robot. Use the robot's "
+                                "address on your network (for example reachy-mini.local).")
+
     @app.post("/api/robots", dependencies=auth)
     async def robots_add(request: Request) -> dict[str, Any]:
         b = await request.json()
@@ -459,6 +470,7 @@ def create_app(state: App) -> FastAPI:
         relay = b.get("connection") == "relay"
         if not host and not relay:
             raise HTTPException(status_code=400, detail="host is required")
+        refuse_this_computer(host)
         entry = config.add_robot(str(b.get("name") or host), host or "relay", int(b.get("apiPort") or 8000),
                                  int(b.get("signalingPort") or 8443), b.get("token") or None)
         if relay:
@@ -470,6 +482,8 @@ def create_app(state: App) -> FastAPI:
     async def robots_update(robot_id: str, request: Request) -> dict[str, Any]:
         get_entry(robot_id)
         b = await request.json()
+        if b.get("host"):
+            refuse_this_computer(str(b["host"]))
         changes = {"name": b.get("name"), "host": b.get("host"), "api_port": b.get("apiPort"),
                    "signaling_port": b.get("signalingPort"), "connection": b.get("connection"),
                    "relay_name": b.get("relayName")}
