@@ -17,8 +17,10 @@ type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', te
 interface Choices { choices: string[]; current: string; startup: string; locked: boolean; locked_to: string | null }
 interface Personality {
     name: string; instructions: string; greeting: string; voice: string; uses_default_voice: boolean;
-    available_tools: string[]; enabled_tools: string[];
+    available_tools: string[]; enabled_tools: string[]; answers_to?: string[];
 }
+interface Ignored { name: string; enabled: boolean; personality: string; answers_to: string[];
+    ignored: Array<{ text: string; at: number; suggestion: string | null }> }
 interface AllPersonalities extends Omit<Choices, 'choices'> { personalities: Personality[]; done?: { value?: string } }
 interface Status {
     personality: string | null; voice: string; language: string; memory_enabled: boolean;
@@ -153,6 +155,7 @@ async function loadAll() {
             rpc<Status>('conversation.status'),
             rpc<Language>('language.get'),
         ]);
+        void refreshMissed();
         // Language.
         for (const id of ['cv-language']) {
             const sel = $<HTMLSelectElement>(id);
@@ -199,6 +202,8 @@ function showPersonality(name: string) {
     const editable = !!p && !all?.locked;
     $<HTMLInputElement>('cv-p-name').value = p ? personalityLabel(p.name) : '';
     $<HTMLInputElement>('cv-p-greeting').value = p?.greeting ?? '';
+    $<HTMLInputElement>('cv-p-answers').value = (p?.answers_to ?? []).join(', ');
+    $<HTMLInputElement>('cv-p-answers').disabled = !editable || !name.startsWith('user_personalities/');
     $<HTMLTextAreaElement>('cv-p-instructions').value = p?.instructions ?? '';
     $<HTMLInputElement>('cv-p-voice').value = p && !p.uses_default_voice ? p.voice : '';
     defaultVoice = p?.uses_default_voice ? p.voice : '';
@@ -253,6 +258,47 @@ function fillPeople(p: People) {
     note('cv-people-note', state, !!p.error);
 }
 
+/** The sentences Reachy didn't answer for want of its name, each with a one-click "add this spelling". */
+async function refreshMissed() {
+    const box = $('cv-p-missed');
+    let got: Ignored;
+    try {
+        got = await rpc<Ignored>('name.ignored');
+    } catch {
+        show(box, false);
+        return;
+    }
+    const list = $('cv-p-missed-list');
+    const mine = got.personality.startsWith('user_personalities/');
+    const rows = got.ignored.slice(0, 6).map((i) => {
+        const add = i.suggestion && mine && !got.answers_to.some((a) => a.toLowerCase() === i.suggestion!.toLowerCase())
+            ? h('button', { type: 'button', className: 'secondary small', textContent: `Answer to "${i.suggestion}"` })
+            : null;
+        if (add) add.onclick = () => void addSpelling(got.personality, i.suggestion!);
+        return h('li', {}, h('span', { textContent: `“${i.text}” ` }), add ?? '');
+    });
+    list.replaceChildren(...rows);
+    show(box, got.enabled && rows.length > 0);
+}
+
+/** Add *spelling* to the names *personality* answers to (saved like any change to it, in Studio's copy). */
+async function addSpelling(personality: string, spelling: string) {
+    const p = all?.personalities.find((x) => x.name === personality);
+    if (!p) { note('cv-p-note', 'Refresh the personalities first.', true); return; }
+    note('cv-p-note', `Adding "${spelling}"…`);
+    try {
+        all = await personalityCall('save', {
+            name: personality.replace(/^user_personalities\//, ''), instructions: p.instructions, greeting: p.greeting,
+            voice: p.uses_default_voice ? '' : p.voice, answers_to: [...(p.answers_to ?? []), spelling], overwrite: true,
+        });
+        fillPersonalities(all, all.startup);
+        note('cv-p-note', `${personalityLabel(personality)} now answers to "${spelling}" too.`);
+        void refreshMissed();
+    } catch (e) {
+        note('cv-p-note', errText(e), true);
+    }
+}
+
 async function refreshPeople() {
     fillPeople(await rpc<People>('faces.list'));
 }
@@ -266,6 +312,7 @@ function editedPersonality(asNew: string | null) {
         name: asNew ?? current.replace(/^user_personalities\//, ''),
         instructions: $<HTMLTextAreaElement>('cv-p-instructions').value,
         greeting: $<HTMLInputElement>('cv-p-greeting').value,
+        answers_to: $<HTMLInputElement>('cv-p-answers').value,
         voice: $<HTMLInputElement>('cv-p-voice').value.trim(),
         tools_text: tools.map((t) => `${t}\n`).join(''),
         overwrite: asNew === null,
@@ -410,7 +457,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     // Settings → Conversation app
     $('cv-personality').onchange = () => showPersonality($<HTMLSelectElement>('cv-personality').value);
     $('cv-p-use').onclick = () => void choosePersonality($<HTMLSelectElement>('cv-personality').value, 'cv-p-note');
-    $('cv-p-refresh').onclick = () => { note('cv-p-note', ''); void loadPersonalities(); };
+    $('cv-p-refresh').onclick = () => { note('cv-p-note', ''); void loadPersonalities(); if (live()) void refreshMissed(); };
     $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
     $('cv-p-save').onclick = () => void savePersonality(null);
     $('cv-p-copy').onclick = () => {
