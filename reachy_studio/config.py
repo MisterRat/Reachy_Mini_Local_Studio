@@ -321,7 +321,9 @@ class Config:
                         if k == "tts_speed":
                             v = round(min(2.0, max(0.5, v)), 2)
                     elif isinstance(current, dict):
-                        v = {str(a)[:60]: str(b)[:500] for a, b in dict(v or {}).items()}
+                        v = dict(v or {})
+                        if k == "view":  # the window's small choices; nothing else is ever cut short
+                            v = {str(a)[:60]: str(b)[:500] for a, b in v.items()}
                     elif isinstance(current, str):
                         v = "" if v is None else str(v).strip()
                     setattr(self.settings, k, v)

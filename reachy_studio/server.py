@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from reachy_studio import (
+    backup_keep,
     __version__,
     cloudflare,
     daemon_swap,
@@ -101,6 +102,16 @@ def create_app(state: App) -> FastAPI:
     async def lifespan(_app: FastAPI) -> Any:
         # Away from home, robots set up on the home network are reached through your relay.
         watch = asyncio.create_task(state.robots.watch_routes())
+
+        def keep_backups() -> None:  # one a day with changes, five each (also for older backups)
+            for r in list(s().robots):
+                try:
+                    backup_keep.prune_robot(backups_root(), r.id)
+                    backup_keep.prune_app(backups_root(), r.id)
+                except Exception:  # noqa: BLE001 - never stop Studio starting
+                    logging.getLogger("studio").exception("Tidying the backups of %s", r.name)
+
+        asyncio.get_running_loop().run_in_executor(None, keep_backups)
         try:
             yield
         finally:
@@ -706,6 +717,11 @@ def create_app(state: App) -> FastAPI:
         def work() -> dict[str, Any]:
             st = config.settings
             put = dict(st.personalities) if st.personalities_taken else None
+            if put is not None and not all(robot_conversation.profile_ok(t) for rel, t in put.items()
+                                           if rel.endswith("profile.md")):
+                # A damaged copy (Studio 0.2.48-0.2.55 cut files at 500 characters): never push
+                # it over the robot's; take the robot's in instead.
+                put = None
             startup = entry.personality or None
             if op == "choose":
                 startup = str(params.get("name") or "") or "default"
@@ -1106,6 +1122,11 @@ def create_app(state: App) -> FastAPI:
                         time.sleep(0.5)
                     raise daemon_swap.SwapError("The conversation app didn't stop; try again in a moment.")
 
+                def restart_conv() -> None:
+                    """Restart the conversation app: stop it (however the robot answers), then start it."""
+                    stop_conv()
+                    http_robot("POST", f"apps/start-app/{CONV}")
+
                 def backup() -> robot_backup.LocalBackup:
                     made = robot_backup.make_backup(robot, backups_root(), entry.id, entry.name, emit)
                     # A robot that is connected and backed up is set up, however the
@@ -1153,7 +1174,7 @@ def create_app(state: App) -> FastAPI:
                         restart = True
                     if restart and conv_running():
                         emit("Restarting the conversation app so it uses them …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return saved
 
                 def sync_app_settings(robot: Any) -> bool:
@@ -1250,7 +1271,7 @@ def create_app(state: App) -> FastAPI:
                     emit("Saved on the robot.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses them …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return {"settings": saved}
                 if action in ("faces-on", "faces-off"):
                     on = action == "faces-on"
@@ -1263,7 +1284,7 @@ def create_app(state: App) -> FastAPI:
                          if enabled else "Face recognition is off. The people Reachy knows are kept.")
                     if conv_running():
                         emit("Restarting the conversation app so it uses it …")
-                        http_robot("POST", "apps/restart-current-app")
+                        restart_conv()
                     return {"faces": enabled}
                 if action == "wifi":
                     st = robot_wifi.status(robot)

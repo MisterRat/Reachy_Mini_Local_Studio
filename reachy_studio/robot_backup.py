@@ -435,6 +435,9 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
         }
         (folder / MANIFEST).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         say(f"Backup verified: {len(files)} items, {size / 1e6:.0f} MB, saved in {folder}")
+        from reachy_studio import backup_keep
+
+        backup_keep.prune_robot(root, robot_id, say)
         return LocalBackup(folder, manifest)
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)

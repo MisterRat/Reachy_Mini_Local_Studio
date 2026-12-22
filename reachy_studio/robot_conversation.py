@@ -312,6 +312,12 @@ print(json.dumps({"result": result, "error": error, "files": files,
 """
 
 
+def profile_ok(text: str) -> bool:
+    """Whether a personality's profile.md is whole (front matter opened and closed with +++)."""
+    lines = [ln.strip() for ln in text.splitlines()]
+    return bool(lines) and lines[0] == "+++" and "+++" in lines[1:]
+
+
 def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = None,
                   put: dict[str, str] | None = None, startup: str | None = None) -> dict[str, Any]:
     """Run a personality operation on the robot, after making its copy match *put* and *startup*.
@@ -520,7 +526,6 @@ def install_pollen(robot: Any, emit: Callable[[str], None]) -> dict[str, Any]:
 # Studio can copy them again). A few MB, not a whole-robot backup.
 
 APP_BACKUPS = "conversation-app"  # folder in this robot's backup folder on this computer
-KEEP_APP_BACKUPS = 5
 
 _PACK = r"""
 import io, json, sys, tarfile, hashlib, importlib.metadata as md
@@ -644,9 +649,9 @@ def backup_app(robot: Any, backups_root: Path, robot_id: str, emit: Callable[[st
     (folder / f"{name}.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     emit(f"Backed up the conversation app {info['version']} and its settings "
          f"({max(1, info['bytes'] // 1024)} KB, checked).")
-    for old in list_app_backups(backups_root, robot_id)[KEEP_APP_BACKUPS:]:
-        Path(old["archive"]).unlink(missing_ok=True)
-        Path(old["archive"]).with_suffix("").with_suffix(".json").unlink(missing_ok=True)
+    from reachy_studio import backup_keep
+
+    backup_keep.prune_app(backups_root, robot_id, emit)
     return info
 
 
