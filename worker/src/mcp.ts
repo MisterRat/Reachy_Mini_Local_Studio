@@ -7,15 +7,17 @@
 
 import { bearer, json, robotTokenFor, safeEqual } from './auth';
 import { VERSION, type Env } from './env';
+import { b64 } from './hub';
 
 export const EMOTIONS_DATASET = 'pollen-robotics/reachy-mini-emotions-library';
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const INSTRUCTIONS =
     'Control a Reachy Mini robot: a small expressive desktop robot with a head that looks '
-    + 'around, two antennas, a rotating body and a speaker. Angles are in degrees. Head: roll tilts '
+    + 'around, a camera, two antennas, a rotating body and a speaker. Angles are in degrees. Head: roll tilts '
     + 'sideways (positive = right), pitch nods (positive = look down), yaw turns (positive = left). '
-    + 'Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot.';
+    + 'Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot, '
+    + 'and take_picture to see what is in front of it.';
 
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const ACT = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -161,6 +163,14 @@ export const TOOLS: Tool[] = [
             return { ok: true, said: a.text };
         },
     },
+    {
+        name: 'take_picture',
+        description: "Take a picture with the robot's camera and look at it. Shows what is in front of the robot right now. "
+            + 'Turn the head or body first to look somewhere else: the picture is taken once the move is done. '
+            + 'Use it whenever someone asks what you see, or shows you something.',
+        annotations: READ, properties: { robot: robotParam },
+        run: async (a, c) => new Picture(await c.photo(await c.pick(a.robot))),
+    },
 ];
 
 const rad = (v: unknown) => (Number(v ?? 0) * Math.PI) / 180;
@@ -176,6 +186,18 @@ export function toolList() {
 }
 
 class ToolError extends Error {}
+
+/** A tool result that is a JPEG (passed on to the AI app, never kept). */
+class Picture {
+    constructor(readonly jpeg: Uint8Array) {}
+
+    content() {
+        return [
+            { type: 'text', text: JSON.stringify({ ok: true, picture: 'attached: what the robot sees right now' }) },
+            { type: 'image', data: b64(this.jpeg), mimeType: 'image/jpeg' },
+        ];
+    }
+}
 
 interface CallResult { ok: boolean; status: number; data?: unknown; error?: string }
 
@@ -210,10 +232,27 @@ export class ToolContext {
         return robotTokenFor(this.env, name);
     }
 
-    async call(name: string, method: string, path: string, body?: unknown, quiet = false): Promise<CallResult> {
-        const headers: Record<string, string> = {};
+    private headers(name: string): Record<string, string> {
         const tok = this.robotToken(name);
-        if (tok) headers['X-Reachy-Token'] = tok;
+        return tok ? { 'X-Reachy-Token': tok } : {};
+    }
+
+    async photo(name: string): Promise<Uint8Array> {
+        const r = await this.hub.fetch(`https://hub/robots/${encodeURIComponent(name)}/api/camera/photo`,
+            { headers: this.headers(name) });
+        if (r.ok) return new Uint8Array(await r.arrayBuffer());
+        const text = await r.text();
+        if (r.status === 404) {
+            throw new ToolError("This robot's software can't take pictures for AI apps yet: update it in Studio (Robots, Robot software).");
+        }
+        if (r.status === 401) throw new ToolError(`Robot ${name} refused the access token (ROBOT_TOKEN)`);
+        let msg = text;
+        try { msg = String((JSON.parse(text) as { detail?: unknown }).detail ?? text); } catch { /* keep text */ }
+        throw new ToolError(`Robot error ${r.status}: ${msg}`);
+    }
+
+    async call(name: string, method: string, path: string, body?: unknown, quiet = false): Promise<CallResult> {
+        const headers = this.headers(name);
         let payload: BodyInit | undefined;
         if (body instanceof FormData) payload = body;
         else if (body !== undefined) {
@@ -284,7 +323,7 @@ async function rpc(m: RpcRequest, ctx: ToolContext): Promise<unknown | null> {
             if (missing.length) return err(-32602, `Missing arguments: ${missing.join(', ')}`);
             try {
                 const out = await tool.run(args, ctx);
-                return ok({ content: [{ type: 'text', text: JSON.stringify(out) }], isError: false });
+                return ok({ content: out instanceof Picture ? out.content() : [{ type: 'text', text: JSON.stringify(out) }], isError: false });
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
                 return ok({ content: [{ type: 'text', text: JSON.stringify({ ok: false, error: msg }) }], isError: true });

@@ -114,7 +114,8 @@ share one.
 
 AI apps connect to `https://<your relay>/mcp` (Streamable HTTP) with the
 header `Authorization: Bearer <MCP token>` (Studio: *AI & connections → MCP on your
-relay → Copy*). The tools are the same as Studio's own MCP server. Apps that
+relay → Copy*). The tools are the same as Studio's own MCP server, `take_picture`
+included: whoever has this token can see through the robot's camera. Apps that
 only accept OAuth sign-in (no way to set a header) can't use the relay's MCP
 yet; Studio's own MCP server has OAuth for those. For the
 `speak` tool, tick *Let the relay's MCP make the robot speak* when setting up

@@ -259,7 +259,7 @@ describe('robot command relay', () => {
             const tools = await (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json() as { result: { tools: Array<{ name: string }> } };
             expect(tools.result.tools.map((t) => t.name)).toEqual([
                 'list_robots', 'robot_status', 'get_pose', 'wake_up', 'go_to_sleep', 'move_head', 'move_antennas',
-                'turn_body', 'list_emotions', 'play_emotion', 'stop_moves', 'get_volume', 'set_volume', 'speak']);
+                'turn_body', 'list_emotions', 'play_emotion', 'stop_moves', 'get_volume', 'set_volume', 'speak', 'take_picture']);
         });
 
         it('runs tools on the robot through its link, with the robot token', async () => {
@@ -284,6 +284,29 @@ describe('robot command relay', () => {
             const missing = await call('get_volume', { robot: 'nobody' });
             expect(missing.isError).toBe(true);
             robot.ws.close();
+        });
+
+        it('takes a picture: the JPEG arrives whole, as an MCP image', async () => {
+            const jpeg = new Uint8Array(400_000).map((_, i) => (i * 31 + (i >> 8)) & 0xff);
+            const old = new TextEncoder().encode('{"detail":"Not Found"}');
+            const robots = [
+                await fakeRobot('cam_bot', (req) => (req.path === '/api/camera/photo'
+                    && (req.headers as Record<string, string>)['x-reachy-token'] === ROBOT_TOKEN
+                    ? { status: 200, body: jpeg } : { status: 401, body: old })),
+                await fakeRobot('old_bot', () => ({ status: 404, body: old })),
+            ];
+            const take = async (robot: string) => (await (await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call',
+                params: { name: 'take_picture', arguments: { robot } } })).json() as
+                { result: { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError: boolean } }).result;
+            const { content, isError } = await take('cam_bot');
+            expect(isError).toBe(false);
+            expect(content.map((c) => c.type)).toEqual(['text', 'image']);
+            expect(content[1]!.mimeType).toBe('image/jpeg');
+            expect(Buffer.from(content[1]!.data!, 'base64').equals(Buffer.from(jpeg))).toBe(true);
+            const tooOld = await take('old_bot');
+            expect(tooOld.isError).toBe(true);
+            expect(tooOld.content[0]!.text).toContain('update it in Studio');
+            for (const r of robots) r.ws.close();
         });
     });
 });

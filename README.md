@@ -233,9 +233,15 @@ works on your network and over the internet. *New token* replaces it.
 
 Tools: `list_robots`, `robot_status`, `get_pose`, `wake_up`, `go_to_sleep`,
 `move_head`, `move_antennas`, `turn_body`, `list_emotions`, `play_emotion`,
-`stop_moves`, `get_volume`, `set_volume`, `speak`. Each takes an optional `robot`
+`stop_moves`, `get_volume`, `set_volume`, `speak`, `take_picture`. Each takes an optional `robot`
 (its name, from `list_robots`) when you have several. The AI app never needs a robot's
 address: Studio reaches the robot, at home or through your relay.
+
+`take_picture` sends one photo from the robot's camera to the AI app that asked, so its AI
+model must accept **images** as well as tool calling (in Open WebUI: the model's *Vision*
+capability on, and *Function Calling* on *Native*). Neither Studio nor the robot keeps the
+photo; the AI app may keep it in its chat history. Anyone with the MCP access token can take
+pictures.
 
 ### From the internet (optional)
 
