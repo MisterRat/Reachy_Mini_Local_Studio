@@ -245,6 +245,9 @@ class Settings:
     personalities: dict[str, str] = field(default_factory=dict)
     #: Whether Studio has taken them in from a robot yet (the first time it looked).
     personalities_taken: bool = False
+    #: The voice each personality talks with, as the conversation app last said ("" = the
+    #: general voice above). Used by the `speak` tool; the app works it out itself.
+    personality_voices: dict[str, str] = field(default_factory=dict)
 
     def robot(self, robot_id: str | None = None) -> RobotEntry | None:
         rid = robot_id or self.active_robot

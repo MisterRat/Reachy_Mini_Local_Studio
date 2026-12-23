@@ -25,6 +25,9 @@ const LINK_TIMEOUT_MS = 30_000;
 /** Raw bytes per WebSocket frame on the robot link (base64 stays under 1 MiB). */
 export const LINK_CHUNK = 256 * 1024;
 
+/** What the MCP `speak` tool sounds like on one robot. */
+export interface RobotVoice { voice: string; fallback: string; speed: number }
+
 type Msg = Record<string, unknown> & { type?: string };
 
 interface Peer {
@@ -82,10 +85,41 @@ export class Hub implements DurableObject {
         if (p === '/send' && req.method === 'POST') return this.send(token, req);
         if (p === '/api/robot-status' && req.method === 'GET') return json({ robots: this.robotStatus() });
         if (p === '/api/robots' && req.method === 'GET') return json({ robots: this.linkedRobots() });
+        if (p === '/speech' && req.method === 'GET') return json({ robots: await this.voices() });
+        if (p === '/speech' && req.method === 'PUT') return this.saveVoices(req);
         if (p === '/robot/link') return this.acceptLink(req, url);
         const m = /^\/robots\/([^/]+)(\/.*)$/.exec(p);
         if (m) return this.forward(decodeURIComponent(m[1]!), m[2]! + url.search, req);
         return detail(404, 'Not found');
+    }
+
+    // ================================================================ voices for the MCP `speak` tool
+
+    private async voices(): Promise<Record<string, RobotVoice>> {
+        return (await this.ctx.storage.get<Record<string, RobotVoice>>('voices')) ?? {};
+    }
+
+    /** Studio says which voice each robot's personality has; robots it doesn't name keep theirs. */
+    private async saveVoices(req: Request): Promise<Response> {
+        let body: { robots?: unknown } | null;
+        try {
+            body = await req.json();
+        } catch {
+            return detail(400, 'Invalid JSON');
+        }
+        const robots = body?.robots;
+        if (!robots || typeof robots !== 'object' || Array.isArray(robots)) return detail(400, 'robots must be an object');
+        const all = await this.voices();
+        for (const [name, v] of Object.entries(robots as Record<string, Partial<RobotVoice> | null>)) {
+            const speed = Number(v?.speed ?? 1);
+            if (!name || name.length > 64 || typeof v?.voice !== 'string' || !v.voice || v.voice.length > 500
+                || !(speed >= 0.25 && speed <= 4)) return detail(400, `Not a voice for ${name.slice(0, 64)}`);
+            const fallback = typeof v.fallback === 'string' ? v.fallback.slice(0, 500) : '';
+            all[name.toLowerCase()] = { voice: v.voice, fallback, speed };
+        }
+        if (Object.keys(all).length > 100) return detail(400, 'Too many robots');
+        await this.ctx.storage.put('voices', all);
+        return json({ ok: true });
     }
 
     // ================================================================ signalling

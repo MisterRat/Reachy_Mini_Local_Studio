@@ -7,6 +7,7 @@
 
 import { bearer, json, robotTokenFor, safeEqual } from './auth';
 import { VERSION, type Env } from './env';
+import type { RobotVoice } from './hub';
 import { b64 } from './hub';
 
 export const EMOTIONS_DATASET = 'pollen-robotics/reachy-mini-emotions-library';
@@ -154,7 +155,7 @@ export const TOOLS: Tool[] = [
         properties: { text: { type: 'string', minLength: 1, maxLength: 2000 }, robot: robotParam }, required: ['text'],
         run: async (a, c) => {
             const name = await c.pick(a.robot);
-            const { audio, ext } = await c.tts(String(a.text));
+            const { audio, ext } = await c.tts(String(a.text), name);
             const file = `mcp_speech.${ext}`;
             const form = new FormData();
             form.append('file', new Blob([audio], { type: 'application/octet-stream' }), file);
@@ -277,17 +278,31 @@ export class ToolContext {
         return (await this.call(name, method, path, body)).data;
     }
 
-    async tts(text: string): Promise<{ audio: ArrayBuffer; ext: string }> {
+    /** The voice and speed Studio gave for this robot (its personality's), else the relay's own. */
+    private async voice(name: string): Promise<RobotVoice> {
+        const own = this.env.TTS_VOICE || 'alloy';
+        const r = await this.hub.fetch('https://hub/speech');
+        const { robots } = (await r.json()) as { robots: Record<string, RobotVoice> };
+        const v = robots[name.toLowerCase()];
+        return v ? { ...v, fallback: v.fallback || own } : { voice: own, fallback: own, speed: 1 };
+    }
+
+    async tts(text: string, name: string): Promise<{ audio: ArrayBuffer; ext: string }> {
         const base = this.env.TTS_URL?.replace(/\/+$/, '');
         if (!base) throw new ToolError("Text-to-speech isn't set up on the relay (TTS_URL).");
         const format = this.env.TTS_FORMAT || 'mp3';
-        const r = await fetch(`${base}/audio/speech`, {
+        const { voice, fallback, speed } = await this.voice(name);
+        const say = (v: string) => fetch(`${base}/audio/speech`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json',
                        ...(this.env.TTS_API_KEY ? { Authorization: `Bearer ${this.env.TTS_API_KEY}` } : {}) },
-            body: JSON.stringify({ model: this.env.TTS_MODEL || 'tts-1', voice: this.env.TTS_VOICE || 'alloy',
-                                   input: text, response_format: format }),
+            body: JSON.stringify({ model: this.env.TTS_MODEL || 'tts-1', voice: v,
+                                   input: text, response_format: format,
+                                   ...(Math.abs(speed - 1) < 0.01 ? {} : { speed }) }),
         });
+        let r = await say(voice);
+        // A voice this server doesn't have: say it in the general one rather than not at all.
+        if ([400, 404, 422].includes(r.status) && voice !== fallback) r = await say(fallback);
         if (!r.ok) throw new ToolError(`Text-to-speech failed: HTTP ${r.status}`);
         return { audio: await r.arrayBuffer(), ext: format === 'opus' ? 'ogg' : format };
     }

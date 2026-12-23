@@ -6,6 +6,7 @@
  *   GET  /robot/link?name=…  (WebSocket)              a robot dials out for its command relay
  *   ANY  /robots/<name>/…                             reach a robot's local API through its link
  *   GET  /api/robots                                  robots with a command link
+ *   PUT  /speech                                      voice and speed `speak` uses per robot (from Studio)
  *   POST /mcp                                         MCP server (MCP_TOKEN)
  *   GET  /health                                      public: is the relay up
  *
