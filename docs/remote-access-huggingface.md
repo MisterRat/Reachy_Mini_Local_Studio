@@ -15,15 +15,17 @@ need your own relay.
 1. **On the robot, sign in to Hugging Face** in Pollen's robot dashboard
    (`http://reachy-mini.local`). That is the account its relay connection
    uses.
-2. **In Studio:** *Settings → Use your robots from anywhere → Hugging Face.*
+2. **In Studio:** *AI & connections → Use your robots from anywhere → Hugging Face.*
    Create a token at <https://huggingface.co/settings/tokens> (type **Read**,
    the same account as the robot), paste it, **Save**.
 3. **On the robot (once, at home):** *Robots tab → your robot → Set up remote
    access on the robot.* With the local-first daemon this turns on only the
    Hugging Face relay and its TURN service; telemetry and the rest of offline
    mode stay off.
-4. **When you're away:** on the Robots tab, open that robot's *More settings*,
-   choose **Through my relay** and **Save**.
+4. **When you're away:** nothing to do. Studio tries the robot on the network you're
+   on first and, when it doesn't answer there, reaches it through Hugging Face's relay
+   by itself. To have Studio connect only when you press Connect, turn on *Disable
+   automatic connections* (AI & connections, Connecting to your robots).
 
 ## Privacy
 

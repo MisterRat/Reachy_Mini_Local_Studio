@@ -5,11 +5,19 @@ Windows and Linux, built from one code base by GitHub Actions (macOS builds are 
 
 - **Setup wizard**: finds your robot on the network, connects to it and makes its first
   backup. Keeps a list if you have several
-- **Robot page**: live camera, status, volume, wake/sleep, manual control
+- **Reachy tab**: camera (off until you turn it on), live 3D view, status, expressions
+  and dances, move Reachy by hand, sound, and a chat
+- **Quick settings**: the everyday switches (volume, microphone, personality, idle
+  behaviours, updates…); everything else is under the other tabs
 - **Chat with the robot** through any OpenAI-compatible AI you host (Open WebUI,
   Ollama, LM Studio, vLLM, llama.cpp…). Hold to talk through the robot's microphone;
   replies come out of its speaker. The AI moves the head, antennas and body,
   looks through the camera and plays emotions.
+- **Reachy talks on its own**, with this computer off: Studio installs and sets up the
+  local-first conversation app on the robot (personalities, voice, answer only to its
+  name, recognising people)
+- **Privacy & logs**: logs are kept 24 hours, then deleted; see everything Studio and the
+  robot keep, and delete it
 - **Swaps the robot's software** between Pollen's daemon and the local-first fork
   ([MisterRat/reachy_mini](https://github.com/MisterRat/reachy_mini)), with a
   backup first and automatic rollback
@@ -45,10 +53,10 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 1. The **setup wizard** opens the first time: it finds your robot, connects to it and
    backs it up (see [Setup wizard](#setup-wizard)). Add another robot later with
    **Robots → Set up a robot**.
-2. **Settings → AI model**: the address of your AI server and a model. Pick a model
+2. **AI & connections → AI model**: the address of your AI server and a model. Pick a model
    that supports **tool calling**; for the camera, one that also takes **images**
    (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3…).
-3. **Robot** tab: type, or hold **Hold to talk** (or the space bar).
+3. **Reachy** tab: type, or hold **Hold to talk** (or the space bar).
 
 | AI server | Server URL | voice |
 |---|---|---|
@@ -61,26 +69,42 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 
 ## Conversation on the robot
 
-The **Conversation** tab sets up Reachy to talk by itself, with this computer off: the
+The **Conversation app** tab sets up Reachy to talk by itself, with this computer off: the
 [local-first conversation app](https://github.com/MisterRat/reachy_mini_conversation_app)
-(our fork of Pollen's, nothing reaches the internet unless you turn it on) runs on the robot,
-and the voice comes from your own [speech-to-speech](https://github.com/huggingface/speech-to-speech)
-server.
+(our fork of Pollen's, nothing reaches the internet unless you turn it on) runs on the robot.
 
 - **Install our conversation app**: Studio downloads the release's wheel from GitHub on this
-  computer, checks GitHub's SHA-256, makes a fresh backup of the robot, then installs it in
-  place of Pollen's copy. Personalities, memory and settings are kept. To go back, restore
-  that backup. The version is pinned in `reachy_studio/conversation_version.py`.
-- **Settings** saved on the robot: voice server (`ws://<host>:8765/v1/realtime`), time zone,
-  answer-only-to-its-name (name, follow-up window), local web search (SearXNG) and weather
-  (Open-Meteo). **More settings** opens the app's own page (personalities, voices, memory…)
-  with the robot's access token.
-- **Start talking / Stop**, and **start when an antenna is touched** (Pollen's daemon wakes
-  the robot and starts the chosen app).
-- **Pollen's usage data**: the robot's telemetry switch (blocked anyway by the local-first
-  robot software).
+  computer, checks GitHub's SHA-256, backs up the conversation app and its settings, then
+  installs it in place of Pollen's copy. Personalities, the people Reachy knows and settings are
+  kept. *Undo the last update* puts the one from before back. The version is pinned in
+  `reachy_studio/conversation_version.py`.
+- **Reachy's voice**: *Built in* uses your own AI model and voice servers (*AI & connections*):
+  speech recognition, the AI model and speech, all OpenAI-compatible. Or *My own
+  speech-to-speech server* (`ws://<host>:<port>/v1/realtime`).
+- **Settings** saved on the robot: time zone, answer only when it hears its name (follow-up
+  window), local web search (SearXNG) and weather (Open-Meteo).
+- **Personalities**: kept in Studio's settings file and shared by all your robots (each robot
+  keeps a copy, brought in line whenever Studio connects). Pick the one Reachy uses in Quick
+  settings. Each has a voice, a greeting, instructions and **Also answers to**: other ways speech
+  recognition writes the name (for example "Zoe" for "Zoey"). Under it, the sentences Reachy
+  didn't answer because it didn't hear its name, with a button to add a spelling that sounds like
+  the name.
+- **Language and behaviour**: language, gestures while talking, head and antenna moves, and
+  whether it may look through its camera.
+- **People Reachy knows** (off by default): Reachy greets someone new, learns their name and a few
+  things about them, and knows them next time. It keeps faceprints (numbers worked out from a
+  face), never pictures, on the robot only. While Studio runs, it does the face work on this
+  computer, so the robot only takes a photo every 3 seconds.
+- **Start talking / Stop**, and **start when an antenna is touched**.
+- **Go back to Pollen's conversation app** (from the robot's factory copy) and **Pollen's usage
+  data** (blocked anyway by the local-first robot software).
 
-Changes need a verified backup, like everything else that changes the robot.
+## Privacy & logs
+
+Logs (the robot's software, the conversation app, Studio and its robot jobs) are kept 24 hours,
+for finding problems, then deleted. The only personal data kept for good is *People Reachy knows*,
+which you manage person by person. The tab lists everything Studio and the robot keep, what it
+is, and a button to delete it.
 
 ## Setup wizard
 
@@ -95,7 +119,7 @@ The first time Studio opens, a three-step wizard walks you through it:
    backup, with progress for packing, copying and checking.
 
 The simulator and a Reachy Mini Lite skip the backup (nothing to back up). Run it again
-any time: *Set up a robot* on the Robots tab, or Settings → *Run the setup wizard again*.
+any time: *Set up a robot* on the Robots tab, or AI & connections → *Run the setup wizard again*.
 Nothing you've set up is lost.
 
 ## Backups on this computer
@@ -123,7 +147,9 @@ settings folder), as `<robot>/<date>/`:
   leftover files); if unpacking fails, the previous ones are put back. A fresh backup
   of the robot as it is now is made first. A changed robot name or boot setting takes
   effect at the robot's next restart.
-- Backups are never deleted automatically: *Delete this backup* removes one.
+- **How many are kept:** the most recent backup of each day there was a change, five in all
+  (the same for the conversation app's own backups). A backup identical to the one before it
+  replaces it. *Delete this backup* removes one by hand.
 
 ## Wi-Fi
 
@@ -173,7 +199,7 @@ Command line (same code): `python -m reachy_studio.daemon_swap --help`.
 
 ![How Studio, AI apps and the robot connect: on your home network, through your own Cloudflare relay, or through Hugging Face's relay](docs/connectivity.svg)
 
-Off by default: then nothing goes to the internet. **Settings → Use your robots from
+Off by default: then nothing goes to the internet. **AI & connections → Use your robots from
 anywhere** offers:
 
 - **My own relay on Cloudflare**: a small relay (the `worker/` folder) that Studio
@@ -187,19 +213,29 @@ Both use the same protocol, so the robot's daemon and the browser SDK work with
 either. The robot and Studio only make outgoing connections, and the robot's
 access token is still required for every command.
 
+**Home or away, by itself.** Studio tries a robot on the network you're on first; if it
+doesn't answer, it tries your relay (when one is set up), otherwise it searches your network
+once. It checks only when something changes (Studio starts, the network changes, the computer
+wakes, a request fails), never on a timer. *Disable automatic connections* (AI & connections,
+Connecting to your robots) stops all automatic connecting and searching.
+
+The Cloudflare relay is set up **once**, with a Cloudflare API token, on one computer. Every
+other Studio just needs the relay address and relay key.
+
 ## MCP server
 
-**Settings → MCP server** turns it on (port 8346 by default). Studio shows the address,
+**AI & connections → MCP server** turns it on (port 8346 by default). Studio shows the address,
 for example `http://192.168.1.20:8346/mcp` (transport: Streamable HTTP).
 
 **Sign-in: the MCP access token.** AI apps send it as `Authorization: Bearer <token>`.
-Copy it from Settings and paste it where the app asks for an API key or headers. This
+Copy it from AI & connections and paste it where the app asks for an API key or headers. This
 works on your network and over the internet. *New token* replaces it.
 
 Tools: `list_robots`, `robot_status`, `get_pose`, `wake_up`, `go_to_sleep`,
 `move_head`, `move_antennas`, `turn_body`, `list_emotions`, `play_emotion`,
 `stop_moves`, `get_volume`, `set_volume`, `speak`. Each takes an optional `robot`
-(name or address) when you have several.
+(its name, from `list_robots`) when you have several. The AI app never needs a robot's
+address: Studio reaches the robot, at home or through your relay.
 
 ### From the internet (optional)
 
@@ -218,10 +254,10 @@ metadata (RFC 9728), authorization server metadata (RFC 8414), dynamic client
 registration (RFC 7591), PKCE, refresh-token rotation. *New token* or *Sign out all AI
 apps* signs them all out.
 
-## Remote access
+## Open Studio from other devices
 
-**Settings → Remote access** lets a phone or another computer open Studio at
-`http://<this-computer>:8765/`, signed in with the Studio token shown there. Off by
+**AI & connections → Open Studio from other devices** lets a phone or another computer open
+Studio at `http://<this-computer>:8765/`, signed in with the Studio token shown there. Off by
 default: then only this computer can open it.
 
 ## Development
@@ -256,10 +292,15 @@ bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last nu
 | `reachy_studio/mcp_server.py`, `mcp_auth.py` | MCP server, bearer and OAuth sign-in |
 | `reachy_studio/daemon_swap.py` | SSH daemon swap with backup and rollback |
 | `reachy_studio/robot_backup.py` | full backups to this computer: make, verify, restore |
+| `reachy_studio/backup_keep.py` | how many backups are kept |
+| `reachy_studio/robot_api.py` | reaching each robot: directly, or through the relay when away |
+| `reachy_studio/robot_conversation.py` | installs and sets up the conversation app, personalities |
+| `reachy_studio/robot_faces.py`, `face_engine.py` | face recognition done on this computer |
+| `reachy_studio/privacy.py` | what is kept, logs kept 24 hours |
 | `reachy_studio/discovery.py` | mDNS + subnet scan |
 | `reachy_studio/cloudflare.py` | sets up your relay Worker on Cloudflare |
 | `worker/` | the relay: Hugging Face-compatible signalling, TURN, robot command link, MCP (TypeScript, `npm test`) |
-| `web/src/` | UI: `main.ts` robot page and chat, `wizard.ts` setup wizard, `robots.ts`, `settings.ts`, `agent.ts`, `tools.ts`, `voice.ts` |
+| `web/src/` | UI: `main.ts` Reachy tab and chat, `wizard.ts` setup wizard, `robots.ts`, `settings.ts`, `convlive.ts` conversation app settings, `agent.ts`, `tools.ts`, `voice.ts` |
 | `packaging/` | PyInstaller spec and icons |
 | `.github/scripts/next_version.py` | which version a merge to `main` is released as |
 | `tests/fake_robot/setup_fake_robot.sh` | fake robot over SSH for testing the daemon swap |
