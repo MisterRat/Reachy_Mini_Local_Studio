@@ -104,7 +104,7 @@ function loadPersonalities(): Promise<void> {
             all = await personalityCall('all');
             fillPersonalities(all, all.startup);
             note('q-personality-note', 'Make and change personalities in Settings, Conversation app.');
-            void loadVoices();
+            if (!editingVoice()) void loadVoices(); // never while a custom voice is being typed
         } catch (e) {
             note('q-personality-note', `Couldn't read the personalities: ${errText(e)}`, true);
             note('cv-p-note', `Couldn't read the personalities: ${errText(e)}`, true);
@@ -122,7 +122,7 @@ async function loadVoices() {
     const names = served.voices.length ? served.voices : fromApp;
     $('cv-voices').replaceChildren(...names.map((v) => h('option', { value: v })));
     voiceChoices = names;
-    syncVoicePick();
+    syncVoicePick(editingVoice()); // started typing one meanwhile: leave the box alone
     $('cv-p-voice-note').textContent = served.voices.length
         ? `${served.voices.length} voices on your voice server; pick one or type a mix.`
         : served.error ?? '';
@@ -180,7 +180,13 @@ async function loadAll() {
     }
 }
 
+/** What the form showed when it was last filled in, to tell whether something was typed since. */
+let shown = '';
+const formNow = () => JSON.stringify(editedPersonality(null));
+const unsaved = () => shown !== '' && (formNow() !== shown || editingVoice());
+
 function fillPersonalities(p: AllPersonalities, current: string) {
+    const typing = unsaved(); // never overwrite what someone is typing
     const names = p.personalities.map((x) => x.name);
     const sel = $<HTMLSelectElement>('cv-personality');
     const keep = sel.value;
@@ -193,7 +199,7 @@ function fillPersonalities(p: AllPersonalities, current: string) {
     quick.replaceChildren(...names.map((n) => h('option', { value: n, textContent: personalityLabel(n) })));
     quick.value = current;
     quick.disabled = p.locked;
-    showPersonality($<HTMLSelectElement>('cv-personality').value);
+    if (!typing || sel.value !== keep) showPersonality(sel.value);
     if (p.locked) note('cv-p-note', `This robot is set to always use ${personalityLabel(p.locked_to ?? '')}.`);
 }
 
@@ -217,6 +223,7 @@ function showPersonality(name: string) {
     }
     // Pollen's own personalities can't be deleted; yours can.
     $<HTMLButtonElement>('cv-p-delete').disabled = !editable || !name.startsWith('user_personalities/');
+    shown = formNow();
 }
 
 // ------------------------------------------------------------------ people (face recognition)
@@ -291,6 +298,11 @@ async function addSpelling(personality: string, spelling: string) {
             name: personality.replace(/^user_personalities\//, ''), instructions: p.instructions, greeting: p.greeting,
             voice: p.uses_default_voice ? '' : p.voice, answers_to: [...(p.answers_to ?? []), spelling], overwrite: true,
         });
+        if (unsaved() && $<HTMLSelectElement>('cv-personality').value === personality) {
+            // The form keeps what is being typed: put the new spelling in it too, or saving would drop it.
+            const box = $<HTMLInputElement>('cv-p-answers');
+            box.value = [box.value.trim().replace(/,$/, ''), spelling].filter(Boolean).join(', ');
+        }
         fillPersonalities(all, all.startup);
         note('cv-p-note', `${personalityLabel(personality)} now answers to "${spelling}" too.`);
         void refreshMissed();
@@ -323,10 +335,16 @@ async function savePersonality(asNew: string | null) {
     const body = editedPersonality(asNew);
     if (!body.instructions.trim()) { note('cv-p-note', 'The instructions can’t be empty.', true); return; }
     note('cv-p-note', 'Saving…');
+    const sent = formNow();
     try {
         all = await personalityCall('save', body);
         const saved = all.done?.value ?? body.name;
+        const more = formNow() !== sent; // typed while it was saving: keep it
         fillPersonalities(all, all.startup);
+        if (more) {
+            note('cv-p-note', `Saved ${personalityLabel(saved)} as it was when you pressed Save. What you typed since is not saved yet.`);
+            return;
+        }
         $<HTMLSelectElement>('cv-personality').value = saved;
         showPersonality(saved);
         note('cv-p-note', saved === all.startup && live()
@@ -398,8 +416,18 @@ const CUSTOM = '\u0000custom';
 let voiceChoices: string[] = [];
 let defaultVoice = '';
 
-/** Fill the voice dropdown (the default, the voice server's voices, a mix) to match the voice box. */
-function syncVoicePick() {
+/** Whether a custom voice is being entered: "A mix or another name…" was picked, or its box is in use. */
+function editingVoice(): boolean {
+    const box = $<HTMLInputElement>('cv-p-voice');
+    if ($<HTMLSelectElement>('cv-p-voice-pick').value !== CUSTOM) return false;
+    const value = box.value.trim();
+    return document.activeElement === box || value === '' || voiceChoices.includes(value)
+        || (shown !== '' && formNow() !== shown);
+}
+
+/** Fill the voice dropdown (the default, the voice server's voices, a mix) to match the voice box.
+ *  With *editing*, the box is being typed in: it stays as it is. */
+function syncVoicePick(editing = false) {
     const pick = $<HTMLSelectElement>('cv-p-voice-pick');
     const box = $<HTMLInputElement>('cv-p-voice');
     const value = box.value.trim();
@@ -408,7 +436,7 @@ function syncVoicePick() {
         ...voiceChoices.map((v) => h('option', { value: v, textContent: v })),
         h('option', { value: CUSTOM, textContent: 'A mix or another name…' }),
     );
-    const listed = value === '' || voiceChoices.includes(value);
+    const listed = !editing && (value === '' || voiceChoices.includes(value));
     pick.value = listed ? value : CUSTOM;
     show(box, !listed);
 }
@@ -457,7 +485,11 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     // Settings → Conversation app
     $('cv-personality').onchange = () => showPersonality($<HTMLSelectElement>('cv-personality').value);
     $('cv-p-use').onclick = () => void choosePersonality($<HTMLSelectElement>('cv-personality').value, 'cv-p-note');
-    $('cv-p-refresh').onclick = () => { note('cv-p-note', ''); void loadPersonalities(); if (live()) void refreshMissed(); };
+    $('cv-p-refresh').onclick = () => {
+        note('cv-p-note', unsaved() ? 'Your unsaved changes were kept. Choose another personality and come back to drop them.' : '');
+        void loadPersonalities();
+        if (live()) void refreshMissed();
+    };
     $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
     $('cv-p-save').onclick = () => void savePersonality(null);
     $('cv-p-copy').onclick = () => {
@@ -469,6 +501,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         const name = $<HTMLSelectElement>('cv-personality').value;
         try {
             all = await personalityCall('delete', { name });
+            shown = ''; // its unsaved changes go with it
             fillPersonalities(all, all.startup);
             note('cv-p-note', `${personalityLabel(name)} deleted.`);
         } catch (e) {

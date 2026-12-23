@@ -17,6 +17,7 @@ import logging
 import platform
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -552,6 +553,10 @@ def create_app(state: App) -> FastAPI:
                 missing.append(item.label)  # this robot's software doesn't have it
                 continue
             on_robot = item.read(r.json())
+            if key == "telemetry" and r.json().get("disabled_by_env"):
+                # Blocked by our robot software, and Studio shows no switch for it. "On" chosen
+                # before must not come back to life if the robot returns to Pollen's software.
+                master[key] = False
             if key not in master:
                 master[key] = on_robot
                 taken.append(item.label)
@@ -839,15 +844,19 @@ def create_app(state: App) -> FastAPI:
                 robot.close()
             # What the robot has now is what Studio had plus this change: keep it as the master copy.
             config.update(personalities=out["files"], personalities_taken=True)
+            if out.get("voices"):
+                config.update(personality_voices=out["voices"])
             config.update_robot(entry.id, personality=out["startup"])
             if out.get("error"):
                 raise HTTPException(400, str(out["error"]))
             return {**(out.get("result") or {}), "startup": out["startup"]}
 
         try:
-            return await asyncio.to_thread(work)
+            result = await asyncio.to_thread(work)
         except daemon_swap.SwapError as e:
             raise HTTPException(502, str(e)) from None
+        tell_relay_voices()
+        return result
 
     @app.post("/api/robots/{robot_id}/app-settings/keep", dependencies=auth)
     async def robot_app_settings_keep(robot_id: str, request: Request) -> dict[str, Any]:
@@ -1007,6 +1016,32 @@ def create_app(state: App) -> FastAPI:
                   for x in r.json().get("robots", [])]
         return {"robots": robots, "mode": s().remote_mode}
 
+    def push_relay_voices() -> bool | None:
+        """Tell your relay which voice and speed its MCP `speak` tool uses for each robot.
+
+        None: nothing to tell. False: the relay didn't take it (not reachable, or an older one).
+        """
+        base, token = config.relay_base(), config.relay_token()
+        if s().remote_mode != "cloudflare" or not base or not token or not state.speech.tts().enabled:
+            return None
+        # Only robots whose personality this Studio knows: another Studio may know the others.
+        voices = {state.robots.relay_name(e): {
+            "voice": state.speech.personality_voice(e) or s().tts_voice,
+            "fallback": s().tts_voice, "speed": s().tts_speed}
+            for e in s().robots if (e.personality or "default") in s().personality_voices}
+        if not voices:
+            return None
+        try:
+            r = httpx.put(f"{base}/speech", json={"robots": voices}, timeout=10,
+                          headers={"Authorization": f"Bearer {token}"})
+        except httpx.HTTPError:
+            return False
+        return r.status_code < 300
+
+    def tell_relay_voices() -> None:
+        """The same, without making anyone wait for it."""
+        threading.Thread(target=push_relay_voices, name="relay-voices", daemon=True).start()
+
     @app.post("/api/remote/check", dependencies=auth)
     async def remote_check() -> dict[str, Any]:
         url = s().relay_url
@@ -1046,6 +1081,10 @@ def create_app(state: App) -> FastAPI:
             if new_key:
                 config.secrets.set("relay_key", relay_key)
             config.update(remote_mode="cloudflare", relay_url=result.url, relay_turn=result.turn)
+            for _ in range(5):  # an updated relay takes a few seconds to answer everywhere
+                if push_relay_voices() is not False:
+                    break
+                time.sleep(2)
             emit("Saved in Settings. Next: Robots tab → your robot → Set up remote access on the robot.")
             return {"url": result.url, "turn": result.turn}
 
@@ -1556,6 +1595,8 @@ def create_app(state: App) -> FastAPI:
         if b.get("ui_remote_access"):
             config.ensure_token("ui_token")
         config.update(**b)
+        if any(k.startswith("tts_") for k in b):
+            tell_relay_voices()
         return settings_json()
 
     @app.get("/api/settings/secret/{key}", dependencies=auth)

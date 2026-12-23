@@ -355,6 +355,9 @@ async function watchForJobs() {
         return;
     }
     if (!job || jobRunning) return;
+    // The Conversation app tab's own look at the robot changes nothing. Following it here ended in
+    // ROBOTS_CHANGED, which made that tab look again: an endless loop that kept refreshing it.
+    if (job.action === 'conversation') return;
     if (job.robot && job.robot !== selected && robots.some((r) => r.id === job!.robot)) {
         selected = job.robot;
         renderList();

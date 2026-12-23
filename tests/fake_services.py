@@ -186,7 +186,7 @@ async def robot_echo(path: str, request: Request):
             KEPT["startup_app"] = body.get("startup_app", KEPT["startup_app"]) if body else KEPT["startup_app"]
             return {"startup_app": KEPT["startup_app"]}
         KEPT["telemetry"] = body.get("enabled", KEPT["telemetry"])
-        return {"enabled": KEPT["telemetry"]}
+        return {"enabled": KEPT["telemetry"], "disabled_by_env": KEPT.get("telemetry_blocked", False)}
     if path == "daemon/robot-name":
         if request.method == "POST":
             import json as _json

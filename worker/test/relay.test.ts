@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer } from 'node:http';
 import { MCP_TOKEN, RELAY_KEY, ROBOT_TOKEN, Sse, send, sleep, startWorker, type DevWorker } from './helpers';
 
 let w: DevWorker;
@@ -162,8 +163,8 @@ describe('signalling (Hugging Face protocol)', () => {
 });
 
 describe('robot command relay', () => {
-    async function fakeRobot(name: string, handler: (req: Record<string, unknown>, body: Uint8Array) => { status: number; headers?: Record<string, string>; body?: Uint8Array }) {
-        const ws = new WebSocket(`${w.url.replace('http', 'ws')}/robot/link?name=${name}`,
+    async function fakeRobot(name: string, handler: (req: Record<string, unknown>, body: Uint8Array) => { status: number; headers?: Record<string, string>; body?: Uint8Array }, base = w.url) {
+        const ws = new WebSocket(`${base.replace('http', 'ws')}/robot/link?name=${name}`,
             { headers: { Authorization: `Bearer ${RELAY_KEY}.link-${name}` } } as unknown as string[]);
         const reqs = new Map<number, { head: Record<string, unknown>; parts: Uint8Array[] }>();
         const seen: Array<Record<string, unknown>> = [];
@@ -285,6 +286,53 @@ describe('robot command relay', () => {
             expect(missing.isError).toBe(true);
             robot.ws.close();
         });
+
+        it("speaks in the voice Studio gave for the robot's personality, at its speed", async () => {
+            const asked: Array<Record<string, unknown>> = [];
+            const server = createServer((req, res) => {
+                let text = '';
+                req.on('data', (d) => { text += d; });
+                req.on('end', () => {
+                    const b = JSON.parse(text) as Record<string, unknown>;
+                    asked.push(b);
+                    res.statusCode = b.voice === 'nobody' ? 400 : 200;
+                    res.end('sound');
+                });
+            });
+            await new Promise<void>((r) => { server.listen(0, '127.0.0.1', () => r()); });
+            const port = (server.address() as { port: number }).port;
+            const w2 = await startWorker({ TTS_URL: `http://127.0.0.1:${port}/v1`, TTS_VOICE: 'general' });
+            try {
+                const put = async (robots: unknown, key = APP) => (await fetch(`${w2.url}/speech`, { method: 'PUT',
+                    headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ robots }) })).status;
+                const robot = await fakeRobot('Talker', () => ({ status: 200, body: new TextEncoder().encode('{"ok":true}') }), w2.url);
+                const speak = async () => {
+                    const r = await (await fetch(`${w2.url}/mcp`, { method: 'POST',
+                        headers: { Authorization: `Bearer ${MCP_TOKEN}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+                                               params: { name: 'speak', arguments: { text: 'hi' } } }) })).json() as { result: { isError: boolean } };
+                    expect(r.result.isError).toBe(false);
+                };
+                await speak(); // nothing from Studio yet
+                expect(asked.at(-1)).toMatchObject({ voice: 'general' });
+                expect(asked.at(-1)).not.toHaveProperty('speed');
+
+                expect(await put({}, 'wrong')).toBe(401);
+                expect(await put({}, MCP_TOKEN)).toBe(401);
+                expect(await put({ Talker: { voice: 'x', speed: 99 } })).toBe(400);
+                expect(await put({ talker: { voice: 'a(.1)+b(.9)', fallback: 'general', speed: 1.2 } })).toBe(200);
+                await speak();
+                expect(asked.at(-1)).toMatchObject({ voice: 'a(.1)+b(.9)', speed: 1.2 });
+
+                expect(await put({ Talker: { voice: 'nobody', fallback: 'other', speed: 1 } })).toBe(200);
+                await speak();
+                expect(asked.slice(-2).map((b) => b.voice)).toEqual(['nobody', 'other']);
+                robot.ws.close();
+            } finally {
+                w2.stop();
+                server.close();
+            }
+        }, 60_000);
 
         it('takes a picture: the JPEG arrives whole, as an MCP image', async () => {
             const jpeg = new Uint8Array(400_000).map((_, i) => (i * 31 + (i >> 8)) & 0xff);

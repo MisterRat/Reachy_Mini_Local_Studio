@@ -307,7 +307,15 @@ for p in sorted(root.rglob("*")) if root.is_dir() else []:
 for name in FILES:
     if (folder / name).is_file():
         files[name] = (folder / name).read_text(encoding="utf-8")
-print(json.dumps({"result": result, "error": error, "files": files,
+# The voice each personality really talks with (Pollen's name voices only its own server has).
+voices = {}
+try:
+    from reachy_mini_conversation_app.profile_voices import read_profile_voice
+    for p in (result or {}).get("personalities", []):
+        voices[p["name"]] = read_profile_voice(p["name"], folder) or ""
+except Exception:
+    voices = None  # an app without this: Studio goes by the list above
+print(json.dumps({"result": result, "error": error, "files": files, "voices": voices,
                   "startup": read_startup_settings(folder).profile or "default"}))
 """
 
@@ -323,7 +331,8 @@ def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = N
     """Run a personality operation on the robot, after making its copy match *put* and *startup*.
 
     Returns {"result": the app's personalities (as its "personalities.all"), "error",
-    "files": the robot's personality files afterwards, "startup"}.
+    "files": the robot's personality files afterwards, "startup", "voices": the voice
+    each one talks with ("" = the general one)}.
     """
     req = {"home": robot.home(), "instance": INSTANCE, "folder": PERSONALITY_FOLDER,
            "files": list(PERSONALITY_FILES), "put": put, "startup": startup, "op": op, "params": params or {}}
@@ -332,7 +341,11 @@ def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = N
                                   stdin_text=json.dumps(req), timeout=90)
     if code != 0:
         raise daemon_swap.SwapError(f"Couldn't reach the personalities on the robot (exit {code}):\n{err[-400:]}")
-    return json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    out = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    if out.get("voices") is None:
+        out["voices"] = {p["name"]: "" if p.get("uses_default_voice") else str(p.get("voice") or "")
+                         for p in (out.get("result") or {}).get("personalities", [])}
+    return out
 
 
 # ------------------------------------------------------------------ the app's own settings file

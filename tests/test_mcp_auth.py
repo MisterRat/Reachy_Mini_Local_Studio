@@ -176,6 +176,28 @@ def test_tools_listed(mcp_server):
     assert {"move_head", "move_antennas", "speak", "play_emotion", "wake_up"} <= names
 
 
+def test_speak_uses_the_personalitys_voice(mcp_server, state, fakes):
+    c = mcp_server()
+    entry = state.config.settings.robots[0]
+
+    def speak() -> dict:
+        r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                                 "params": {"name": "speak", "arguments": {"text": "hello"}}},
+                   headers={**MCP_HEADERS, "Authorization": "Bearer static-mcp-token",
+                            "MCP-Protocol-Version": "2025-06-18"})
+        assert r.status_code == 200, r.text
+        return [x["body"] for x in fakes.LLM_REQUESTS if x["path"].endswith("/audio/speech")][-1]
+
+    state.config.update(tts_voice="general", tts_speed=1.2,
+                        personality_voices={"default": "", "user_personalities/Kiva": "af_bella(.1)+zf_xiaoni(.9)"})
+    assert speak()["voice"] == "general"  # no personality read from the robot yet
+    state.config.update_robot(entry.id, personality="user_personalities/Kiva")
+    asked = speak()
+    assert asked["voice"] == "af_bella(.1)+zf_xiaoni(.9)" and asked["speed"] == 1.2
+    state.config.update_robot(entry.id, personality="default")
+    assert speak()["voice"] == "general"  # one with no voice of its own
+
+
 def _take_picture(c) -> dict:
     r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                              "params": {"name": "take_picture", "arguments": {}}},

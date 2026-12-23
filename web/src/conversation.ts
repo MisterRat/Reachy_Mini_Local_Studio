@@ -55,10 +55,12 @@ function render() {
             : state.running?.name ? `no (${state.running.name} is running)` : 'no');
         $<HTMLInputElement>('cv-wake').checked = state.wakeApp === state.app;
         const t = state.telemetry;
+        // Our robot software blocks it whatever is chosen: no switch then, it would do nothing.
+        show($('cv-telemetry-row'), !!t && !t.blocked);
         $<HTMLInputElement>('cv-telemetry').checked = !!t?.enabled;
         $<HTMLInputElement>('cv-telemetry').disabled = busy || !t || !backedUp;
         $('cv-telemetry-note').textContent = !t ? 'This robot software has no telemetry setting.'
-            : t.blocked ? 'Off: blocked on the robot whatever this switch says (local-first robot software).'
+            : t.blocked ? 'No usage data is sent to Pollen: this robot\'s software blocks it.'
                 : t.enabled ? 'On: the robot reports anonymous usage to Pollen. Turn it off to keep everything at home.'
                     : 'Off: nothing is reported to Pollen.';
         const page = $<HTMLAnchorElement>('cv-page');

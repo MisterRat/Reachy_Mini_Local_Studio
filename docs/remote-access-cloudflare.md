@@ -121,7 +121,9 @@ only accept OAuth sign-in (no way to set a header) can't use the relay's MCP
 yet; Studio's own MCP server has OAuth for those. For the
 `speak` tool, tick *Let the relay's MCP make the robot speak* when setting up
 (or set `TTS_URL`, `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE` secrets): the
-text-to-speech server must be reachable from the internet.
+text-to-speech server must be reachable from the internet. Studio tells the
+relay the voice of the personality each robot uses, and the voice speed, whenever
+they change; `TTS_VOICE` is used until then.
 
 With several robots, name the one to use (`robot` argument), or set
 `DEFAULT_ROBOT`; give each robot's access token in `ROBOT_TOKENS` as JSON

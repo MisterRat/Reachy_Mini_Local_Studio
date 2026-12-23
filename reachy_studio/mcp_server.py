@@ -204,7 +204,8 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MC
         """Say something out loud through the robot's speaker (uses the app's text-to-speech server)."""
         try:
             r = rid(robot)
-            audio, ext = await speech.synthesize(text)
+            # In the voice of the personality this robot uses, like when it talks on its own.
+            audio, ext = await speech.synthesize(text, speech.personality_voice(robots.robot(r)))
             name = f"mcp_speech.{ext}"
             await robots.json("POST", "media/sounds/upload", robot_id=r,
                               files={"file": (name, audio, "application/octet-stream")})

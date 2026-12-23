@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from reachy_studio.config import Config
+from reachy_studio.config import Config, RobotEntry
+
+log = logging.getLogger(__name__)
 
 
 class SpeechError(Exception):
@@ -132,6 +135,12 @@ class Speech:
 
     # ------------------------------------------------------------ calls
 
+    def personality_voice(self, entry: RobotEntry | None) -> str | None:
+        """The voice of the personality this robot uses, or None when it has none of its own."""
+        if entry is None:
+            return None
+        return self.config.settings.personality_voices.get(entry.personality or "default") or None
+
     async def synthesize(self, text: str, voice: str | None = None, fmt: str | None = None) -> tuple[bytes, str]:
         """Text-to-speech; returns (audio bytes, file extension)."""
         ep = self.tts()
@@ -143,6 +152,11 @@ class Speech:
                    "response_format": fmt, **speed_field(s.tts_speed)}
         try:
             r = await self.client().post(f"{ep.base_url}/audio/speech", json=payload, headers=ep.headers())
+            if r.status_code in (400, 404, 422) and payload["voice"] != s.tts_voice:
+                # A voice this server doesn't have: say it in the general one rather than not at all.
+                log.warning("The voice server refused the voice %r; using %r", payload["voice"], s.tts_voice)
+                payload["voice"] = s.tts_voice
+                r = await self.client().post(f"{ep.base_url}/audio/speech", json=payload, headers=ep.headers())
         except httpx.HTTPError as e:
             raise SpeechError(f"Text-to-speech server unreachable: {e}") from e
         if r.status_code >= 400:

@@ -628,6 +628,13 @@ def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, m
     sync = local.post(f"/api/robots/{robot_id}/settings/sync").json()
     assert sync["changed"] == ["start-up volume"] and fakes.KEPT["startup_volume"] == 75
 
+    # Telemetry turned on where the robot's software blocks it: forgotten, so it can't come back
+    # to life if the robot returns to Pollen's software.
+    monkeypatch.setitem(fakes.KEPT, "telemetry_blocked", True)
+    config.update_robot(robot_id, robot_settings={**config.settings.robot(robot_id).robot_settings, "telemetry": True})
+    assert local.post(f"/api/robots/{robot_id}/settings/sync").json()["changed"] == []
+    assert config.settings.robot(robot_id).robot_settings["telemetry"] is False
+
 
 def test_a_robot_is_never_this_computer(local):
     """localhost would make Studio, and AI apps through its MCP server, talk to this computer."""

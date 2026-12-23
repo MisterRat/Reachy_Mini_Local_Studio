@@ -237,6 +237,9 @@ Tools: `list_robots`, `robot_status`, `get_pose`, `wake_up`, `go_to_sleep`,
 (its name, from `list_robots`) when you have several. The AI app never needs a robot's
 address: Studio reaches the robot, at home or through your relay.
 
+`speak` uses the voice of the personality the robot uses (the general voice when it has none of its
+own) and Studio's voice speed.
+
 `take_picture` sends one photo from the robot's camera to the AI app that asked, so its AI
 model must accept **images** as well as tool calling (in Open WebUI: the model's *Vision*
 capability on, and *Function Calling* on *Native*). Neither Studio nor the robot keeps the

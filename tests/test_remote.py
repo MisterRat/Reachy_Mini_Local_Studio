@@ -41,6 +41,13 @@ def fake_relay() -> tuple[FastAPI, list]:
     async def robots(request: Request):
         return {"robots": [{"name": "desk_bot", "since": "now"}]}
 
+    @app.put("/speech")
+    async def speech(request: Request):
+        if not ok(request):
+            return JSONResponse({"detail": "Invalid token"}, 401)
+        seen.append({"name": "speech", "robots": (await request.json())["robots"]})
+        return {"ok": True}
+
     @app.api_route("/robots/{name}/api/{path:path}", methods=["GET", "POST"])
     async def forward(name: str, path: str, request: Request):
         seen.append({"name": name, "path": path, "headers": dict(request.headers), "body": await request.body()})
@@ -126,6 +133,51 @@ def test_remote_robot_list_and_check(config, local, relay):
     assert local.post("/api/remote/check").json()["app"] == "reachy-mini-relay"
     config.secrets.set("relay_key", "nope")
     assert local.get("/api/remote/robots").status_code == 401
+
+
+def test_relay_is_told_the_personalitys_voice(config, local, relay, monkeypatch):
+    """Switching personality, or changing the voice or speed, reaches the relay's `speak` by itself."""
+    import time
+
+    from reachy_studio import daemon_swap, robot_conversation
+
+    url, seen = relay
+    entry = config.settings.robots[0]
+    config.update_robot(entry.id, relay_name="desk_bot")
+    config.update(tts_voice="general")
+
+    class Robot:
+        def __init__(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(daemon_swap, "Robot", Robot)
+    monkeypatch.setattr(robot_conversation, "personalities", lambda robot, op, params, put, startup: {
+        "result": {"personalities": []}, "error": None, "files": {}, "startup": startup or "default",
+        "voices": {"default": "", "user_personalities/Kiva": "af_bella"}})
+
+    def told(change) -> dict:
+        before = len(seen)
+        change()
+        for _ in range(100):
+            if new := [x for x in seen[before:] if x["name"] == "speech"]:
+                return new[-1]["robots"]
+            time.sleep(0.02)
+        return {}
+
+    def choose(name):
+        return lambda: local.post(f"/api/robots/{entry.id}/personalities",
+                                  json={"op": "choose", "params": {"name": name}})
+
+    local.put("/api/settings", json={"tts_speed": 1.1})  # no relay: nobody to tell, and no error
+    config.update(remote_mode="cloudflare", relay_url=url)
+    config.secrets.set("relay_key", RELAY_KEY)
+    assert told(choose("user_personalities/Kiva")) == {
+        "desk_bot": {"voice": "af_bella", "fallback": "general", "speed": 1.1}}
+    assert told(lambda: local.put("/api/settings", json={"tts_speed": 1.3}))["desk_bot"]["speed"] == 1.3
+    assert told(choose("default"))["desk_bot"]["voice"] == "general"
 
 
 def test_relay_secrets_can_be_shown_but_not_from_elsewhere(config, local, remote):
