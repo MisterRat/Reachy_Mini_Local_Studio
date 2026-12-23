@@ -2,7 +2,7 @@
 
 import { api, type AppInfo, type Job, type Pictures, type Settings } from './api.js';
 import { showRelayButton } from './robots.js';
-import { $, SETTINGS_CHANGED, confirmBox, copy, emit, errText, h, show } from './ui.js';
+import { $, SETTINGS_CHANGED, confirmBox, copy, emit, errText, h, lostTrack, show } from './ui.js';
 
 let current: Settings | null = null;
 let app: AppInfo | null = null;
@@ -357,6 +357,7 @@ export function initSettings() {
             }
         } catch (e) {
             $('cf-job-log').textContent += errText(e);
+            lostTrack($('cf-job-state'));
         } finally {
             btn.disabled = false;
         }

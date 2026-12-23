@@ -6,7 +6,7 @@
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
 import { rpc } from './link.js';
-import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, h, lostTrack, on, show, working } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
@@ -223,6 +223,7 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
         return job;
     } catch (e) {
         note(errText(e), true);
+        lostTrack($('cv-job-state'));
         return null;
     } finally {
         done();

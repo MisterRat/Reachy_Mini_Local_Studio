@@ -92,6 +92,13 @@ export const ask = (message: string) => modal(message, { input: true, cancel: tr
 export const confirmBox = async (message: string, ok = 'OK') => (await modal(message, { cancel: true, ok })) !== null;
 export const alertBox = async (message: string) => { await modal(message, {}); };
 
+/** Studio can't follow a task any more: stop its "working…" badge from spinning for ever. */
+export function lostTrack(badge: HTMLElement) {
+    if (!badge.classList.contains('busy')) return;
+    badge.textContent = 'lost track';
+    badge.className = 'pill err';
+}
+
 // ------------------------------------------------------------ busy buttons
 
 let lastPressed: HTMLElement | null = null;

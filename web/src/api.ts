@@ -21,6 +21,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     return (type.includes('application/json') ? res.json() : res.blob()) as Promise<T>;
 }
 
+/**
+ * The same, for a task's progress: Studio's server restarts for a moment when its port or
+ * "Let phones and other computers open Studio" changes. The task goes on meanwhile, so ask again.
+ */
+async function patient<T>(path: string, forMs = 30000): Promise<T> {
+    const end = Date.now() + forMs;
+    for (;;) {
+        try {
+            return await request<T>(path);
+        } catch (e) {
+            if (e instanceof ApiError || Date.now() > end) throw e; // it answered, or it's really gone
+            await new Promise((r) => setTimeout(r, 1000));
+        }
+    }
+}
+
 const json = (body: unknown, method = 'POST'): RequestInit => ({
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -138,7 +154,7 @@ export const api = {
         request<{ job: string }>(`/api/robots/${id}/daemon`, json(body)),
     idle: (id: string) => request<IdleInfo>(`/api/robots/${id}/idle`),
     saveIdle: (id: string, b: Partial<IdleSettings>) => request<IdleInfo>(`/api/robots/${id}/idle`, json(b, 'PUT')),
-    job: (id: string, since: number) => request<Job>(`/api/jobs/${id}?since=${since}`),
+    job: (id: string, since: number) => patient<Job>(`/api/jobs/${id}?since=${since}`),
     currentJob: () => request<{ job: Job | null }>('/api/jobs/current'),
     conversation: (id: string) => request<ConversationState>(`/api/robots/${id}/conversation`),
     conversationDo: (id: string, what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) =>
