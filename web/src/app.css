@@ -39,6 +39,13 @@ button.small { padding: 4px 12px; font-size: 13px; }
 button.secondary { background: var(--panel); color: var(--text); border-color: var(--line); }
 button.secondary:hover:not(:disabled) { background: var(--accent-soft); filter: none; }
 button:disabled { opacity: .5; cursor: default; }
+/* Pressed: every button shows it, whatever its colour. .pressed (ui.ts) keeps it long enough to see on a quick click. */
+button, a.button { transition: filter .15s, background .15s, transform .08s, box-shadow .15s; }
+button:active:not(:disabled), button.pressed, a.button:active, a.button.pressed { transform: scale(.95); filter: brightness(.88); }
+button.secondary:active:not(:disabled), button.secondary.pressed, a.button:active, a.button.pressed {
+  background: color-mix(in srgb, var(--accent) 35%, var(--panel)); border-color: var(--accent); filter: none;
+}
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled), button.pressed, a.button:active, a.button.pressed { transform: none; } }
 input[type=text], input[type=password], textarea, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; }
 input:focus, textarea:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
 input[type=range], input[type=checkbox] { accent-color: var(--accent); }

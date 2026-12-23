@@ -2,7 +2,7 @@
 
 import { ApiError, api, type BackupList, type IdleInfo, type IdleSettings, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
-import { $, alertBox, ask, confirmBox, copy, emit, errText, h, on, ROBOTS_CHANGED, show, working } from './ui.js';
+import { $, alertBox, ask, confirmBox, copy, emit, errText, h, lostTrack, on, ROBOTS_CHANGED, show, working } from './ui.js';
 
 let robots: Robot[] = [];
 let selected: string | null = null; // robot shown in the detail panel
@@ -336,6 +336,7 @@ async function followJob(jobId: string, action: string) {
         handleResult(action, job.result);
     } catch (e) {
         $('job-log').textContent += `\nLost track of this task: ${errText(e)}\n`;
+        lostTrack($('job-state'));
     } finally {
         done();
         jobRunning = false;

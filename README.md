@@ -222,9 +222,9 @@ Connecting to your robots) stops all automatic connecting and searching.
 The Cloudflare relay is set up **once**, with a Cloudflare API token, on one computer. Every
 other Studio just needs the relay address and relay key.
 
-## MCP server
+## Studio's MCP server
 
-**AI & connections → MCP server** turns it on (port 8346 by default). Studio shows the address,
+**AI & connections → Studio's MCP server** turns it on (port 8346 by default). Studio shows the address,
 for example `http://192.168.1.20:8346/mcp` (transport: Streamable HTTP).
 
 **Sign-in: the MCP access token.** AI apps send it as `Authorization: Bearer <token>`.
