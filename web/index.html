@@ -624,7 +624,8 @@
       </label>
 
       <div id="remote-cloudflare" class="hidden">
-        <p class="hint"><b>One relay for all your robots and computers.</b> It is set up <b>once</b>, on one computer, with a Cloudflare API token (below). Every other Studio only needs the relay's <b>address</b> and <b>key</b>: copy them from the Studio that set it up and paste them here. No Cloudflare account or token is needed there.</p>
+        <p class="hint">The relay is a small program that runs on Cloudflare, in your own account, not on any of your computers. Your robots and Studio both connect out to it, and it passes messages between them. One relay serves all your robots and computers.</p>
+        <p class="hint"><b>On your first computer:</b> set up the relay with a Cloudflare API token (below). <b>On every other computer:</b> copy the relay's address and key from the first one and paste them here. No Cloudflare token is needed there.</p>
         <div class="grid2">
           <label class="stack">Relay address <input data-setting="relay_url" type="text" placeholder="https://reachy-mini-relay.you.workers.dev"></label>
           <label class="stack">Relay key (paste one to replace it) <input data-secret="relay_key" type="password"></label>
@@ -638,12 +639,13 @@
           <span id="relay-check-result" class="hint"></span>
         </div>
         <details id="cf-setup">
-          <summary>Set up my relay on Cloudflare: once, on one computer only (step by step)</summary>
-          <p class="hint">Only once, for all your robots. <b>Already set up on another computer? Don't do this here:</b> paste the relay address and key above instead. Running it again is only for repairing or updating the relay; it keeps the same relay key, so your other computers and robots keep working.</p>
+          <summary>Set up or update my relay on Cloudflare (step by step)</summary>
+          <p class="hint"><b>When to do this:</b> the first time, and again when a new Studio version brings a newer relay. Updating Studio doesn't update the relay, because the relay runs on Cloudflare. Doing it once updates it for all your robots and computers, at home and away.</p>
+          <p class="hint"><b>Where to do this:</b> always on the computer that first set the relay up. It works from anywhere with internet. That computer has the relay's keys, so your robots, other computers and AI apps keep working. On another computer, the relay would get a new MCP token, and your AI apps would stop working until you gave it to them.</p>
           <ol class="steps">
             <li>Make a free account at <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a> (no credit card needed). Open <b>Workers &amp; Pages</b> once so your account gets its <code>workers.dev</code> address.</li>
             <li>Go to <b>My Profile → API Tokens → Create Token → Create Custom Token</b>. Name it "Reachy Mini". Add these permissions, both for <b>Account</b>: <b>Workers Scripts – Edit</b> and <b>Realtime – Edit</b> (for the video relay; it may be listed as <b>Calls</b>). Create it and copy it.</li>
-            <li>Paste it here and press <b>Set up my relay</b>. Studio creates the relay on <i>your</i> account, makes its keys and fills in the address above. The Cloudflare token is used once and not kept.</li>
+            <li>Paste it here and press <b>Set up my relay</b>. Studio creates the relay on <i>your</i> account, makes its keys and fills in the address above. Studio doesn't keep the Cloudflare token: save it somewhere safe to use again for updates.</li>
             <li>Robots tab → each robot → <b>Set up remote access on the robot</b> (on your home network, once per robot). After that, Studio reaches it through the relay by itself when you are away.</li>
           </ol>
           <div class="grid2">

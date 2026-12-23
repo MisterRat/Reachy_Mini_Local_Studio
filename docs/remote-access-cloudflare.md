@@ -61,12 +61,18 @@ current figures.
    press Connect, turn on *Disable automatic connections* (AI & connections,
    Connecting to your robots).
 
-The relay is set up **once**, on one computer, and serves all your robots.
+The relay runs on Cloudflare, not on your computers, and one relay serves all your
+robots and computers.
 To use it from another computer, install Studio there, choose *My own relay on
 Cloudflare*, and paste the **relay address** and **relay key** (Copy buttons on
 the first computer). Don't run *Set up my relay* there: no Cloudflare account or
-token is needed on the other computers. Running it again is only for repairing
-or updating the relay; it keeps the same relay key.
+token is needed on the other computers.
+
+**Updating the relay.** Updating Studio doesn't update the relay. When a new Studio
+version brings a newer relay, run *Set up my relay* again on the computer that first
+set it up, from anywhere with internet. Once is enough for all your robots and
+computers, and it keeps the same relay key and MCP token. (On another computer the
+relay would get a new MCP token, and your AI apps would need it.)
 
 ## Set it up by hand (wrangler)
 
