@@ -19,6 +19,7 @@ import socket
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 import httpx
@@ -77,6 +78,36 @@ def _is_loopback(host: str | None) -> bool:
     return ip.is_loopback
 
 
+def _loopback_name(host_header: str) -> bool:
+    """Whether a Host header names this computer (127.0.0.1, localhost or [::1], any port)."""
+    name = host_header.strip().lower()
+    if name.startswith("["):
+        name = name[1:].split("]", 1)[0]
+    elif name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    return name in ("localhost", "testclient-local") or _is_loopback(name)
+
+
+def same_site_problem(client: str | None, host_header: str, origin: str | None,
+                      fetch_site: str | None) -> str | None:
+    """Why a request must be refused as coming from another web site (None = it's fine).
+
+    Requests from this computer get in without the Studio token, so a web page open
+    in the browser here must not be able to use that: by DNS rebinding (a site's name
+    pointed at 127.0.0.1, so its pages read Studio's answers) or by sending requests
+    from its own page (cross-site request forgery).
+    """
+    if _is_loopback(client) and not _loopback_name(host_header):
+        return "another site's name points at this computer"
+    if fetch_site == "cross-site":
+        return "a request from another web site"
+    if origin is not None:
+        netloc = urlsplit(origin).netloc.lower() if origin != "null" else ""
+        if netloc != host_header.strip().lower():
+            return "a request from another web page"
+    return None
+
+
 class App:
     """Shared state for the server, the MCP server and the desktop shell."""
 
@@ -122,6 +153,16 @@ def create_app(state: App) -> FastAPI:
 
     def s() -> Settings:
         return config.settings
+
+    @app.middleware("http")
+    async def same_site_only(request: Request, call_next: Any) -> Any:
+        problem = same_site_problem(request.client.host if request.client else None,
+                                    request.headers.get("host", ""), request.headers.get("origin"),
+                                    request.headers.get("sec-fetch-site"))
+        if problem:
+            log.warning("Refused %s %s: %s", request.method, request.url.path, problem)
+            return JSONResponse({"detail": "Refused: " + problem + "."}, status_code=403)
+        return await call_next(request)
 
     # ------------------------------------------------------------ auth
 

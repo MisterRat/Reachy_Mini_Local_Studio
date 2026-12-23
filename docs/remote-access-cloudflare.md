@@ -128,9 +128,12 @@ With several robots, name the one to use (`robot` argument), or set
 ## Security
 
 * Nothing at home accepts connections from the internet.
-* The relay key lets a device use the relay; the **robot's own access token**
-  is still required for every command (the robot checks it itself), so even
-  someone who took over the relay could not drive the robot without it.
+* The robot checks its **own access token** on every command, itself. The relay
+  keeps that token as a secret (`ROBOT_TOKEN`) and adds it to requests that come
+  without one, so a Studio with only the relay key can use the robot. That means
+  **the relay key is enough to control your robots through the relay**: keep it
+  as private as the robot's token. If it ever leaks, delete the Worker in the
+  Cloudflare dashboard: that shuts everything out at once.
 * Video and audio are end-to-end encrypted by WebRTC: the TURN relay can't see
   or hear them.
 * Cloudflare sees commands passing through (e.g. "move head", text to speak)
