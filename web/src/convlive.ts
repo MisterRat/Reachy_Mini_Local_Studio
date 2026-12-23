@@ -10,7 +10,7 @@ import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
 import { api } from './api.js';
-import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show } from './ui.js';
+import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
 
@@ -484,21 +484,25 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
 
     // Settings → Conversation app
     $('cv-personality').onchange = () => showPersonality($<HTMLSelectElement>('cv-personality').value);
-    $('cv-p-use').onclick = () => void choosePersonality($<HTMLSelectElement>('cv-personality').value, 'cv-p-note');
+    /** Show on the pressed button that it is busy until *work* ends. */
+    const busy = (id: string, work: Promise<unknown>) => void work.finally(working($(id)));
+    $('cv-p-use').onclick = () => busy('cv-p-use', choosePersonality($<HTMLSelectElement>('cv-personality').value, 'cv-p-note'));
     $('cv-p-refresh').onclick = () => {
         note('cv-p-note', unsaved() ? 'Your unsaved changes were kept. Choose another personality and come back to drop them.' : '');
-        void loadPersonalities();
+        const done = working($('cv-p-refresh'));
+        void loadPersonalities().finally(done);
         if (live()) void refreshMissed();
     };
     $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
-    $('cv-p-save').onclick = () => void savePersonality(null);
+    $('cv-p-save').onclick = () => busy('cv-p-save', savePersonality(null));
     $('cv-p-copy').onclick = () => {
         const name = $<HTMLInputElement>('cv-p-newname').value.trim();
         if (!name) { note('cv-p-note', 'Give the new personality a name first.', true); return; }
-        void savePersonality(name);
+        busy('cv-p-copy', savePersonality(name));
     };
     $('cv-p-delete').onclick = async () => {
         const name = $<HTMLSelectElement>('cv-personality').value;
+        const done = working($('cv-p-delete'));
         try {
             all = await personalityCall('delete', { name });
             shown = ''; // its unsaved changes go with it
@@ -506,6 +510,8 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
             note('cv-p-note', `${personalityLabel(name)} deleted.`);
         } catch (e) {
             note('cv-p-note', errText(e), true);
+        } finally {
+            done();
         }
     };
     $('cv-gestures').onchange = () => void rpc('gestures.set_enabled', { enabled: $<HTMLInputElement>('cv-gestures').checked })

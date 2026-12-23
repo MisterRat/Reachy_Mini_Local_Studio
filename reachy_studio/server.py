@@ -109,6 +109,11 @@ def same_site_problem(client: str | None, host_header: str, origin: str | None,
     return None
 
 
+# After an update, Cloudflare can keep the relay's old code running for up to 5 minutes
+# while robots are connected: Studio keeps offering it the voices until the new code takes them.
+RELAY_UPDATE_S = 420.0
+RELAY_RETRY_S = 15.0
+
 class App:
     """Shared state for the server, the MCP server and the desktop shell."""
 
@@ -1038,9 +1043,14 @@ def create_app(state: App) -> FastAPI:
             return False
         return r.status_code < 300
 
-    def tell_relay_voices() -> None:
-        """The same, without making anyone wait for it."""
-        threading.Thread(target=push_relay_voices, name="relay-voices", daemon=True).start()
+    def tell_relay_voices(for_s: float = 0) -> None:
+        """The same, without making anyone wait for it; keeps trying for *for_s* seconds."""
+        def run() -> None:
+            end = time.monotonic() + for_s
+            while push_relay_voices() is False and time.monotonic() < end:
+                time.sleep(RELAY_RETRY_S)
+
+        threading.Thread(target=run, name="relay-voices", daemon=True).start()
 
     @app.post("/api/remote/check", dependencies=auth)
     async def remote_check() -> dict[str, Any]:
@@ -1081,10 +1091,7 @@ def create_app(state: App) -> FastAPI:
             if new_key:
                 config.secrets.set("relay_key", relay_key)
             config.update(remote_mode="cloudflare", relay_url=result.url, relay_turn=result.turn)
-            for _ in range(5):  # an updated relay takes a few seconds to answer everywhere
-                if push_relay_voices() is not False:
-                    break
-                time.sleep(2)
+            tell_relay_voices(for_s=RELAY_UPDATE_S)
             emit("Saved in Settings. Next: Robots tab → your robot → Set up remote access on the robot.")
             return {"url": result.url, "turn": result.turn}
 

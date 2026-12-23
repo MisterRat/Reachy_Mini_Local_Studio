@@ -444,3 +444,35 @@ def test_a_second_computer_cannot_replace_the_relay_key(bundle):
     else:
         raise AssertionError("expected a refusal")
     assert not getattr(fake, "upload", None)
+
+
+def test_an_updated_relay_is_offered_the_voices_until_it_takes_them(config, local, monkeypatch):
+    """Cloudflare can keep the relay's old code (no /speech) running for minutes after an update."""
+    import time
+
+    from reachy_studio import server
+
+    app, answers = FastAPI(), [404, 404, 200]
+    got: list = []
+
+    @app.put("/speech")
+    async def speech(request: Request):
+        got.append(await request.json())
+        return JSONResponse({}, answers[min(len(got), 3) - 1])
+
+    port = free_port()
+    serve(app, port)
+    entry = config.settings.robots[0]
+    config.update_robot(entry.id, personality="user_personalities/Kiva")
+    config.update(personality_voices={"user_personalities/Kiva": "af_bella"})
+    config.secrets.set("relay_key", RELAY_KEY)
+    monkeypatch.setattr(server, "RELAY_RETRY_S", 0.05)
+    monkeypatch.setattr(cloudflare, "deploy",
+                        lambda *a, **k: cloudflare.Deployed(f"http://127.0.0.1:{port}", "acct", True))
+    assert local.post("/api/remote/cloudflare", json={"apiToken": "t"}).status_code == 200
+    for _ in range(100):
+        if len(got) >= 3:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+    assert len(got) == 3 and got[-1]["robots"][entry.name]["voice"] == "af_bella"  # then it stops

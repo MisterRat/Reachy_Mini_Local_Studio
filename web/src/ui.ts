@@ -100,6 +100,12 @@ document.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('button, label');
     // A confirmation box's own buttons don't count: the button that opened it does.
     if (el && !el.closest('dialog')) { lastPressed = el; lastPressedAt = Date.now(); }
+    // Show the press a moment, also after a quick click or Enter.
+    const button = (e.target as HTMLElement | null)?.closest<HTMLElement>('button, a.button');
+    if (button) {
+        button.classList.add('pressed');
+        setTimeout(() => button.classList.remove('pressed'), 220);
+    }
 }, true);
 
 /** Show a spinner on the button (or switch) the user just pressed, until the returned function is called.
