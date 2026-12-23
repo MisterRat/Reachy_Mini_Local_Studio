@@ -44,7 +44,7 @@ current figures.
    * **Realtime — Edit** (for the video relay; it may be listed as **Calls**)
 
    Create it and copy it.
-3. **In Studio:** *Settings → Use your robots from anywhere → My own relay on
+3. **In Studio:** *AI & connections → Use your robots from anywhere → My own relay on
    Cloudflare → Set up my relay on Cloudflare.* Paste the token and press
    **Set up my relay**. Studio creates the relay Worker on your account,
    makes a random **relay key** and an **MCP token**, adds a TURN key, and
@@ -58,7 +58,7 @@ current figures.
    you're on first, and when it doesn't answer there, reaches it through your
    relay by itself (and back again when you're home). *Robots on my relay*
    lists the robots your relay can see. To have Studio connect only when you
-   press Connect, turn on *Disable automatic connections* (Settings,
+   press Connect, turn on *Disable automatic connections* (AI & connections,
    Connecting to your robots).
 
 The relay is set up **once**, on one computer, and serves all your robots.
@@ -89,7 +89,7 @@ npx wrangler secret put TURN_KEY_ID
 npx wrangler secret put TURN_KEY_API_TOKEN
 ```
 
-Then in Studio: *Settings → Use your robots from anywhere → My own relay on
+Then in Studio: *AI & connections → Use your robots from anywhere → My own relay on
 Cloudflare*, paste the address and the relay key, **Save**, and continue with
 step 4 above.
 
@@ -113,7 +113,7 @@ share one.
 ## MCP from anywhere
 
 AI apps connect to `https://<your relay>/mcp` (Streamable HTTP) with the
-header `Authorization: Bearer <MCP token>` (Studio: *Settings → MCP on your
+header `Authorization: Bearer <MCP token>` (Studio: *AI & connections → MCP on your
 relay → Copy*). The tools are the same as Studio's own MCP server. Apps that
 only accept OAuth sign-in (no way to set a header) can't use the relay's MCP
 yet; Studio's own MCP server has OAuth for those. For the
@@ -128,16 +128,19 @@ With several robots, name the one to use (`robot` argument), or set
 ## Security
 
 * Nothing at home accepts connections from the internet.
-* The relay key lets a device use the relay; the **robot's own access token**
-  is still required for every command (the robot checks it itself), so even
-  someone who took over the relay could not drive the robot without it.
+* The robot checks its **own access token** on every command, itself. The relay
+  keeps that token as a secret (`ROBOT_TOKEN`) and adds it to requests that come
+  without one, so a Studio with only the relay key can use the robot. That means
+  **the relay key is enough to control your robots through the relay**: keep it
+  as private as the robot's token. If it ever leaks, delete the Worker in the
+  Cloudflare dashboard: that shuts everything out at once.
 * Video and audio are end-to-end encrypted by WebRTC: the TURN relay can't see
   or hear them.
 * Cloudflare sees commands passing through (e.g. "move head", text to speak)
   and, if you use the relay's MCP, the robot's access token is stored as a
   Worker secret on your account.
 * To shut everything out: delete the Worker in the Cloudflare dashboard, or
-  set the robot back to *Off* (Settings) and run *Set up remote access on the
+  set Studio back to *Off* (AI & connections) and run *Set up remote access on the
   robot* again.
 
 ## Troubleshooting

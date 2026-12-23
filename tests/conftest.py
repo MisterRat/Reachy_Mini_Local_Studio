@@ -72,7 +72,7 @@ def state(config) -> App:
 @pytest.fixture
 def local(state) -> TestClient:
     """The app's own window: a client on this computer."""
-    return TestClient(create_app(state), client=("127.0.0.1", 50000))
+    return TestClient(create_app(state), client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8765")
 
 
 @pytest.fixture
