@@ -186,8 +186,17 @@ def _take_picture(c) -> dict:
     return json.loads(body)["result"]
 
 
-def test_take_picture(mcp_server, fakes, monkeypatch):
+def test_take_picture(mcp_server, state, fakes, monkeypatch):
     c = mcp_server()
+    # Off on the robot (nobody chose yet), then off in Studio: no picture either way.
+    monkeypatch.setitem(fakes.PHOTO, "allowed", False)
+    assert "turned off" in json.loads(_take_picture(c)["content"][0]["text"])["error"]
+    monkeypatch.setitem(fakes.PHOTO, "allowed", True)
+    state.config.update(mcp_pictures=False)
+    (text,) = _take_picture(c)["content"]
+    assert "turned off" in json.loads(text["text"])["error"]
+
+    state.config.update(mcp_pictures=True)
     text, picture = _take_picture(c)["content"]
     assert json.loads(text["text"])["ok"] is True
     assert picture["type"] == "image" and picture["mimeType"] == "image/jpeg"
@@ -198,6 +207,6 @@ def test_take_picture(mcp_server, fakes, monkeypatch):
     (text,) = _take_picture(c)["content"]
     assert "camera is not running" in json.loads(text["text"])["error"]
     # Robot software from before GET /api/camera/photo.
-    monkeypatch.setitem(fakes.PHOTO, "status", 404)
+    monkeypatch.setitem(fakes.PHOTO, "supported", False)
     (text,) = _take_picture(c)["content"]
     assert "update it in Studio" in json.loads(text["text"])["error"]

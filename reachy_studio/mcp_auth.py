@@ -225,7 +225,8 @@ def _page(body: str) -> str:
 def _consent_form(req_id: str, client_name: str, error: str = "") -> str:
     return _page(
         f"<h2>Allow {client_name} to control your robot?</h2>"
-        "<p>It will be able to move the robot, change its volume, make it speak and take pictures with its camera.</p>"
+        "<p>It will be able to move the robot, change its volume, make it speak and, "
+        "if you allow it in Studio, take pictures with its camera.</p>"
         "<form method=post><input type=hidden name=req value='" + html.escape(req_id) + "'>"
         "<label>Paste the <b>MCP access token</b> from Reachy Mini Local Studio (Settings → MCP):"
         "<input name=token type=password autocomplete=off autofocus required></label>"

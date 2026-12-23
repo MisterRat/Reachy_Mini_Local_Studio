@@ -1,6 +1,6 @@
 /** Settings tab: AI model, voice, MCP server, remote access, app behaviour. */
 
-import { api, type AppInfo, type Job, type Settings } from './api.js';
+import { api, type AppInfo, type Job, type Pictures, type Settings } from './api.js';
 import { showRelayButton } from './robots.js';
 import { $, SETTINGS_CHANGED, confirmBox, copy, emit, errText, h, show } from './ui.js';
 
@@ -212,10 +212,55 @@ function showUpdate(u: AppInfo['update']) {
     }
 }
 
+// ------------------------------------------------------------ pictures for AI apps
+
+let picturesAsked = 0;
+
+function showPictures(p: Pictures) {
+    $<HTMLInputElement>('mcp-pictures').checked = p.allowed;
+    const to = p.allowed ? 'on' : 'off';
+    const why: Partial<Record<Pictures['robots'][number]['result'], string>> = {
+        differs: `not switched ${to} yet: connect to it on the Reachy tab.`,
+        unreachable: `can't be reached now. Studio makes sure it's ${to} the next time you connect to it on the Reachy tab.`,
+        needs_backup: `not switched ${to}: Studio changes nothing on a robot until it has a backup (Robots, Back up now).`,
+        failed: `couldn't be switched ${to}. Try again.`,
+        // Too old to take pictures at all: only worth saying when they're wanted.
+        ...(p.allowed ? { needs_update: 'needs a robot software update before it can take pictures (Robots, Robot software).' } : {}),
+    };
+    $('mcp-pictures-note').replaceChildren(...p.robots.flatMap((r) =>
+        (why[r.result] ? [h('div', { className: 'error' }, `${r.name}: ${why[r.result]}`)] : [])));
+}
+
+async function refreshPictures() {
+    const mine = ++picturesAsked;
+    try {
+        const p = await api.pictures();
+        if (mine === picturesAsked) showPictures(p); // not over a newer click
+    } catch { /* Studio is closing */ }
+}
+
+async function setPictures() {
+    const el = $<HTMLInputElement>('mcp-pictures');
+    const mine = ++picturesAsked;
+    const allowed = el.checked;
+    el.disabled = true;
+    $('mcp-pictures-note').textContent = 'Telling your robots…';
+    try {
+        const p = await api.allowPictures(allowed);
+        if (mine === picturesAsked) showPictures(p);
+    } catch (err) {
+        el.checked = !allowed;
+        $('mcp-pictures-note').replaceChildren(h('span', { className: 'error' }, `Could not change it: ${errText(err)}`));
+    } finally {
+        el.disabled = false;
+    }
+}
+
 // ------------------------------------------------------------ wiring
 
 export async function loadSettings() {
     fill(await api.settings());
+    void refreshPictures();
     await refreshInfo();
 }
 
@@ -279,6 +324,7 @@ export function initSettings() {
             void refreshInfo();
         };
     });
+    $('mcp-pictures').onchange = () => void setPictures();
     $('oauth-signout').onclick = async () => {
         if (!(await confirmBox('Sign out every AI app that connected with OAuth? They can sign in again with the MCP token.', 'Sign out all'))) return;
         await api.oauthSignOut();

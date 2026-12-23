@@ -471,6 +471,66 @@ def create_app(state: App) -> FastAPI:
         await state.robots.check_route(entry, asked=True)
         return {"viaRelay": state.robots.via_relay(s().robot(robot_id) or entry)}
 
+    async def may_change_robot(entry: Any) -> bool:
+        """Whether Studio may change the robot's settings now (a verified backup comes first)."""
+        return (state.robots.via_relay(entry) or robot_backup.has_verified(backups_root(), entry.id)
+                or await nothing_to_back_up(entry))
+
+    async def robot_pictures(entry: Any) -> bool | str:
+        """Whether the robot lets AI apps take pictures, or why Studio can't tell."""
+        try:
+            r = await state.robots.request("GET", "camera/photo/allowed", robot_id=entry.id, timeout=6)
+            if r.status_code == 404:
+                return "needs_update"  # software from before pictures: it can't take any
+            return bool(r.json()["allowed"]) if r.status_code < 300 else "failed"
+        except RobotUnavailable:
+            return "unreachable"
+        except (ValueError, KeyError, TypeError):
+            return "failed"
+
+    async def tell_pictures(entry: Any, allowed: bool) -> str:
+        """Give the robot its copy of "Let AI apps take pictures"; returns how it went."""
+        now = await robot_pictures(entry)
+        if isinstance(now, str):
+            return now
+        if now == allowed:
+            return "same"
+        if not await may_change_robot(entry):
+            return "needs_backup"
+        try:
+            w = await state.robots.request("PUT", "camera/photo/allowed", robot_id=entry.id,
+                                           json={"allowed": allowed}, timeout=6)
+        except RobotUnavailable:
+            return "unreachable"
+        return "changed" if w.status_code < 300 else "failed"
+
+    @app.get("/api/mcp/pictures", dependencies=auth)
+    async def pictures_get() -> dict[str, Any]:
+        """The switch "Let AI apps take pictures", and what each robot has."""
+        entries = list(s().robots)
+        found = await asyncio.gather(*(robot_pictures(e) for e in entries))
+        chosen = s().mcp_pictures
+        return {"allowed": any(f is True for f in found) if chosen is None else chosen,
+                # Never chosen here: Studio changes nothing on the robots, so there is nothing to report.
+                "robots": [{"name": e.name, "result": "same" if chosen is None or f == chosen else
+                            f if isinstance(f, str) else "differs"}
+                           for e, f in zip(entries, found, strict=True)]}
+
+    @app.put("/api/mcp/pictures", dependencies=auth)
+    async def pictures_put(request: Request) -> dict[str, Any]:
+        """Turn pictures for AI apps on or off, on every robot, at once.
+
+        A robot that can't be told now gets it the next time Studio connects to it.
+        """
+        allowed = (await request.json()).get("allowed")
+        if not isinstance(allowed, bool):
+            raise HTTPException(400, "allowed must be true or false")
+        config.update(mcp_pictures=allowed)
+        entries = list(s().robots)
+        results = await asyncio.gather(*(tell_pictures(e, allowed) for e in entries))
+        return {"allowed": allowed, "robots": [{"name": e.name, "result": r}
+                                               for e, r in zip(entries, results, strict=True)]}
+
     @app.post("/api/robots/{robot_id}/settings/sync", dependencies=auth)
     async def robot_settings_sync(robot_id: str) -> dict[str, Any]:
         """Bring the robot's own settings in line with Studio's master copy.
@@ -481,8 +541,7 @@ def create_app(state: App) -> FastAPI:
         """
         entry = get_entry(robot_id)
         taken, changed, differs, missing = [], [], [], []
-        may_change = (state.robots.via_relay(entry) or robot_backup.has_verified(backups_root(), entry.id)
-                      or await nothing_to_back_up(entry))
+        may_change = await may_change_robot(entry)
         master = dict(entry.robot_settings)
         for key, item in robot_settings.ITEMS.items():
             try:
@@ -504,6 +563,12 @@ def create_app(state: App) -> FastAPI:
                                                json=item.body(master[key]), timeout=10)
                 (changed if w.status_code < 300 else differs).append(item.label)
         config.update_robot(robot_id, robot_settings=master)
+        if s().mcp_pictures is not None:
+            result = await tell_pictures(entry, s().mcp_pictures)
+            if result == "changed":
+                changed.append("pictures for AI apps")
+            elif result == "needs_backup":
+                differs.append("pictures for AI apps")
         return {"taken": taken, "changed": changed, "differs": differs, "missing": missing,
                 "needsBackup": bool(differs) and not may_change}
 

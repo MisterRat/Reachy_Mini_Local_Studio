@@ -248,7 +248,8 @@ export class ToolContext {
         if (r.status === 401) throw new ToolError(`Robot ${name} refused the access token (ROBOT_TOKEN)`);
         let msg = text;
         try { msg = String((JSON.parse(text) as { detail?: unknown }).detail ?? text); } catch { /* keep text */ }
-        throw new ToolError(`Robot error ${r.status}: ${msg}`);
+        // 403: pictures are turned off on the robot (it says where to turn them on).
+        throw new ToolError(r.status === 403 ? msg : `Robot error ${r.status}: ${msg}`);
     }
 
     async call(name: string, method: string, path: string, body?: unknown, quiet = false): Promise<CallResult> {

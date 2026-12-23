@@ -576,8 +576,11 @@
 
     <section>
       <h2>MCP server</h2>
-      <p class="hint">Lets AI apps (Open WebUI, Claude, Cursor, LM Studio…) control your robots with the standard Model Context Protocol, and take pictures with their cameras.</p>
+      <p class="hint">Lets AI apps (Open WebUI, Claude, Cursor, LM Studio…) control your robots with the standard Model Context Protocol.</p>
       <label><input data-setting="mcp_enabled" type="checkbox"> Turn on the MCP server</label>
+      <label class="switch"><input id="mcp-pictures" type="checkbox"><span></span> Let AI apps take pictures</label>
+      <p class="hint">Off: AI apps can't take pictures with your robots' cameras, neither through this MCP server nor through your relay's. On: any AI app with an MCP token can. Studio and the robot keep no copy; the AI app may keep the picture in its chat. Changes at once, without Save.</p>
+      <div id="mcp-pictures-note" class="hint"></div>
       <div class="grid2">
         <label class="stack">Port <input data-setting="mcp_port" type="number" min="1" max="65535"></label>
       </div>
@@ -653,7 +656,7 @@
           <p class="hint">Prefer doing it by hand? Follow <a href="https://github.com/MisterRat/Reachy_Mini_Local_Studio/blob/main/docs/remote-access-cloudflare.md" target="_blank" rel="noopener">the manual guide</a> (uses Cloudflare's <code>wrangler</code> tool).</p>
         </details>
         <h3>MCP on your relay</h3>
-        <p class="hint">AI apps anywhere can control your robots, and take pictures with their cameras, at <code id="relay-mcp-url">&lt;relay&gt;/mcp</code> with this token (<code>Authorization: Bearer</code>), even when this computer is off. Apps that only accept OAuth sign-in can't use it yet.</p>
+        <p class="hint">AI apps anywhere can control your robots at <code id="relay-mcp-url">&lt;relay&gt;/mcp</code> with this token (<code>Authorization: Bearer</code>), even when this computer is off. Apps that only accept OAuth sign-in can't use it yet.</p>
         <div class="row secret">
           <input id="relay-mcp-token" type="password" readonly placeholder="created when you set up the relay">
           <button type="button" data-secret-show="relay-mcp-token" class="secondary">Show</button>

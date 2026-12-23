@@ -194,6 +194,10 @@ class Settings:
     # ``Authorization: Bearer <MCP token>``, on the LAN or over the internet.
     mcp_enabled: bool = False
     mcp_port: int = 8346
+    #: "Let AI apps take pictures": every robot keeps a copy and enforces it, also for the
+    #: relay's MCP. None = never chosen in this Studio: the robots are left as they are (off,
+    #: unless another Studio turned it on).
+    mcp_pictures: bool | None = None
     #: Optional extra: OAuth 2.1 sign-in for AI apps that can't send a token.
     #: Needs mcp_public_url (an https:// address that reaches this server).
     mcp_oauth: bool = False

@@ -35,6 +35,8 @@ EMOTIONS_DATASET = "pollen-robotics/reachy-mini-emotions-library"
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 ACT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 Deg = Annotated[float, Field(ge=-180, le=180)]
+PICTURES_OFF = ("Taking pictures is turned off for AI apps. The robot's owner can turn it on in Studio "
+                "(AI & connections, Let AI apps take pictures).")
 NO_PHOTO = ("This robot's software can't take pictures for AI apps yet: update it in Studio "
             "(Robots, Robot software).")
 
@@ -219,10 +221,13 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MC
         somewhere else: the picture is taken once the move is done. Use it whenever someone
         asks what you see, or shows you something.
         """
+        if config.settings.mcp_pictures is False:
+            return _err(RobotUnavailable(PICTURES_OFF))
         try:
             photo = await robots.answer("GET", "camera/photo", robot_id=rid(robot))
         except RobotUnavailable as e:
-            return _err(RobotUnavailable(NO_PHOTO) if e.status == 404 else e)
+            known = {403: PICTURES_OFF, 404: NO_PHOTO}.get(e.status or 0)  # 403: the robot's own copy says no
+            return _err(RobotUnavailable(known) if known else e)
         # Handed straight to the AI app: Studio keeps no copy.
         return [json.dumps({"ok": True, "picture": "attached: what the robot sees right now"}),
                 Image(data=photo.content, format="jpeg")]

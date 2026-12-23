@@ -240,8 +240,9 @@ address: Studio reaches the robot, at home or through your relay.
 `take_picture` sends one photo from the robot's camera to the AI app that asked, so its AI
 model must accept **images** as well as tool calling (in Open WebUI: the model's *Vision*
 capability on, and *Function Calling* on *Native*). Neither Studio nor the robot keeps the
-photo; the AI app may keep it in its chat history. Anyone with the MCP access token can take
-pictures.
+photo; the AI app may keep it in its chat history. **AI & connections → Let
+AI apps take pictures** must be on (it is off by default); then anyone with the MCP access
+token can take pictures. The robot enforces the switch, so it covers the relay's MCP server too.
 
 ### From the internet (optional)
 

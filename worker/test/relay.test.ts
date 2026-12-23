@@ -293,6 +293,7 @@ describe('robot command relay', () => {
                 await fakeRobot('cam_bot', (req) => (req.path === '/api/camera/photo'
                     && (req.headers as Record<string, string>)['x-reachy-token'] === ROBOT_TOKEN
                     ? { status: 200, body: jpeg } : { status: 401, body: old })),
+                await fakeRobot('off_bot', () => ({ status: 403, body: new TextEncoder().encode('{"detail":"Pictures are turned off"}') })),
                 await fakeRobot('old_bot', () => ({ status: 404, body: old })),
             ];
             const take = async (robot: string) => (await (await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call',
@@ -306,6 +307,9 @@ describe('robot command relay', () => {
             const tooOld = await take('old_bot');
             expect(tooOld.isError).toBe(true);
             expect(tooOld.content[0]!.text).toContain('update it in Studio');
+            const off = await take('off_bot');
+            expect(off.isError).toBe(true);
+            expect(JSON.parse(off.content[0]!.text!).error).toBe('Pictures are turned off');
             for (const r of robots) r.ws.close();
         });
     });
