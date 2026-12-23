@@ -123,6 +123,9 @@ IDLE: dict = {"supported": True, "settings": {"enabled": False, "breathing": Tru
 ROBOT_LOG: list[str] = []
 ROBOT_NAME: dict[str, str] = {"value": "fakebot"}
 SOUNDS: list[str] = ["chime.wav"]
+#: What the fake robot's camera gives (no jpeg: this error).
+PHOTO: dict = {"jpeg": b"\xff\xd8fake photo\xff\xd9", "status": 503, "detail": "The robot's camera is not running.",
+               "allowed": False, "supported": True}
 #: The fake robot's own saved settings (robot_settings.py's items).
 KEPT: dict = {"rate": "balanced", "startup_volume": 75, "mic": 80, "startup_app": None, "telemetry": False}
 
@@ -201,6 +204,17 @@ async def robot_echo(path: str, request: Request):
         if name in SOUNDS:
             SOUNDS.remove(name)
         return {"status": "ok"}
+    if path == "camera/photo/allowed" and PHOTO["supported"]:
+        if request.method == "PUT":
+            PHOTO["allowed"] = json.loads(await request.body())["allowed"]
+        return {"allowed": PHOTO["allowed"]}
+    if path.startswith("camera/photo") and not PHOTO["supported"]:
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    if path == "camera/photo" and not PHOTO["allowed"]:
+        return JSONResponse({"detail": "Taking pictures is turned off"}, status_code=403)
+    if path == "camera/photo":
+        return (Response(PHOTO["jpeg"], media_type="image/jpeg") if PHOTO["jpeg"] else
+                JSONResponse({"detail": PHOTO["detail"]}, status_code=PHOTO["status"]))
     if path == "daemon/restart":
         return {"job_id": "restart-1"}
     canned = {

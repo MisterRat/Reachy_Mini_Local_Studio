@@ -69,6 +69,13 @@ export interface ToolSpec {
     function: { name: string; description: string; parameters: Record<string, unknown> };
 }
 
+/** "Let AI apps take pictures", and how it stands on each robot. */
+export interface Pictures {
+    allowed: boolean;
+    robots: Array<{ name: string;
+        result: 'same' | 'changed' | 'differs' | 'needs_update' | 'needs_backup' | 'unreachable' | 'failed' }>;
+}
+
 export const api = {
     session: () => request<{ authenticated: boolean; auth_required: boolean }>('/api/session'),
     login: (token: string) => request<{ ok: boolean }>('/api/login', json({ token })),
@@ -146,6 +153,8 @@ export const api = {
     settings: () => request<Settings>('/api/settings'),
     view: () => request<{ view: Record<string, string> }>('/api/view'),
     saveView: (v: Record<string, string>) => request<{ view: Record<string, string> }>('/api/view', json(v, 'PUT')),
+    pictures: () => request<Pictures>('/api/mcp/pictures'),
+    allowPictures: (allowed: boolean) => request<Pictures>('/api/mcp/pictures', json({ allowed }, 'PUT')),
     saveSettings: (s: Record<string, unknown>) => request<Settings>('/api/settings', json(s, 'PUT')),
     testAi: (part: 'llm' | 'voice') => request<{
         checks: Array<{ name: string; ok: boolean | null; detail: string }>;

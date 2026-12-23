@@ -18,7 +18,7 @@ import math
 from typing import Annotated, Any
 
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -35,12 +35,17 @@ EMOTIONS_DATASET = "pollen-robotics/reachy-mini-emotions-library"
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 ACT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 Deg = Annotated[float, Field(ge=-180, le=180)]
+PICTURES_OFF = ("Taking pictures is turned off for AI apps. The robot's owner can turn it on in Studio "
+                "(AI & connections, Let AI apps take pictures).")
+NO_PHOTO = ("This robot's software can't take pictures for AI apps yet: update it in Studio "
+            "(Robots, Robot software).")
 
 INSTRUCTIONS = (
     "Control a Reachy Mini robot: a small expressive desktop robot with a head that looks "
-    "around, two antennas, a rotating body and a speaker. Angles are in degrees. Head: roll tilts "
+    "around, a camera, two antennas, a rotating body and a speaker. Angles are in degrees. Head: roll tilts "
     "sideways (positive = right), pitch nods (positive = look down), yaw turns (positive = left). "
-    "Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot. "
+    "Call wake_up first if the robot is asleep. Use speak to talk out loud through the robot, "
+    "and take_picture to see what is in front of it. "
     "This server reaches the robots itself, wherever you are: you never need a robot's network "
     "address. Leave `robot` empty to use the selected robot, or give a name from list_robots."
 )
@@ -207,6 +212,25 @@ def build_mcp(config: Config, robots: RobotAPI, speech: Speech, **kw: Any) -> MC
             return json.dumps({"ok": True, "said": text})
         except (RobotUnavailable, SpeechError) as e:
             return _err(e)
+
+    @mcp.tool(annotations=READ, structured_output=False)
+    async def take_picture(robot: str | None = None) -> Any:
+        """Take a picture with the robot's camera and look at it.
+
+        Shows what is in front of the robot right now. Turn the head or body first to look
+        somewhere else: the picture is taken once the move is done. Use it whenever someone
+        asks what you see, or shows you something.
+        """
+        if config.settings.mcp_pictures is False:
+            return _err(RobotUnavailable(PICTURES_OFF))
+        try:
+            photo = await robots.answer("GET", "camera/photo", robot_id=rid(robot))
+        except RobotUnavailable as e:
+            known = {403: PICTURES_OFF, 404: NO_PHOTO}.get(e.status or 0)  # 403: the robot's own copy says no
+            return _err(RobotUnavailable(known) if known else e)
+        # Handed straight to the AI app: Studio keeps no copy.
+        return [json.dumps({"ok": True, "picture": "attached: what the robot sees right now"}),
+                Image(data=photo.content, format="jpeg")]
 
     return mcp
 

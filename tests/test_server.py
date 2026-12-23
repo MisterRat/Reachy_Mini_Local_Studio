@@ -674,3 +674,41 @@ def test_a_damaged_master_copy_is_never_pushed(local, config, robot_id, monkeypa
                   personalities_taken=True)
     local.post(f"/api/robots/{robot_id}/personalities", json={"op": "all"})
     assert calls == [None] and config.settings.personalities["user_personalities/Kiva/profile.md"] == whole
+
+
+def test_pictures_switch(local, config, robot_id, fakes, monkeypatch):
+    """Let AI apps take pictures: off by default, told to the robots, kept in line on connect."""
+    from reachy_studio.config import Config
+
+    for key, value in {"allowed": False, "supported": True}.items():
+        monkeypatch.setitem(fakes.PHOTO, key, value)
+    backed_up = {"yes": False}
+    monkeypatch.setattr(robot_backup, "has_verified", lambda *a: backed_up["yes"])
+
+    def put(allowed):
+        return local.put("/api/mcp/pictures", json={"allowed": allowed}).json()
+
+    def sync():
+        return local.post(f"/api/robots/{robot_id}/settings/sync").json()
+
+    name = config.settings.robot(robot_id).name
+    assert local.get("/api/mcp/pictures").json() == {"allowed": False, "robots": [{"name": name, "result": "same"}]}
+
+    # Never chosen here: what another Studio set on the robot is shown and left alone.
+    fakes.PHOTO["allowed"] = True
+    sync()
+    assert fakes.PHOTO["allowed"] is True and local.get("/api/mcp/pictures").json()["allowed"] is True
+    fakes.PHOTO["allowed"] = False
+
+    # Like every change to a robot, a backup comes first.
+    assert put(True)["robots"][0]["result"] == "needs_backup" and fakes.PHOTO["allowed"] is False
+    assert "pictures for AI apps" in sync()["differs"]
+    backed_up["yes"] = True
+    assert "pictures for AI apps" in sync()["changed"] and fakes.PHOTO["allowed"] is True
+    assert put(False) == {"allowed": False, "robots": [{"name": name, "result": "changed"}]}
+    assert fakes.PHOTO["allowed"] is False
+    assert Config(folder=config.folder, use_keyring=False).settings.mcp_pictures is False  # saved
+
+    monkeypatch.setitem(fakes.PHOTO, "supported", False)
+    assert put(True)["robots"][0]["result"] == "needs_update"
+    assert local.put("/api/mcp/pictures", json={"allowed": "no"}).status_code == 400

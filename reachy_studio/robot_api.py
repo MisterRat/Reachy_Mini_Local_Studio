@@ -13,7 +13,11 @@ from reachy_studio.config import Config, RobotEntry
 
 
 class RobotUnavailable(Exception):
-    pass
+    """The robot can't be reached, or refused the request (*status*: its HTTP answer)."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class RobotAPI:
@@ -226,16 +230,21 @@ class RobotAPI:
             raise RobotUnavailable("Your relay refused the relay key (Settings, Remote access).")
         return r
 
-    async def json(self, method: str, path: str, **kw: Any) -> Any:
+    async def answer(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        """The robot's answer to a request; raises RobotUnavailable when it refused."""
         r = await self.request(method, path, **kw)
         if r.status_code == 401:
-            raise RobotUnavailable("The robot refused the access token (set it in the Robots tab).")
+            raise RobotUnavailable("The robot refused the access token (set it in the Robots tab).", 401)
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail", r.text)
             except ValueError:
                 detail = r.text
-            raise RobotUnavailable(f"Robot answered HTTP {r.status_code}: {str(detail)[:300]}")
+            raise RobotUnavailable(f"Robot answered HTTP {r.status_code}: {str(detail)[:300]}", r.status_code)
+        return r
+
+    async def json(self, method: str, path: str, **kw: Any) -> Any:
+        r = await self.answer(method, path, **kw)
         try:
             return r.json()
         except ValueError:

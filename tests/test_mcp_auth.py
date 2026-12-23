@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import secrets
 from urllib.parse import parse_qs, urlparse
 
@@ -173,3 +174,39 @@ def test_tools_listed(mcp_server):
     names = {t["name"] for t in __import__("json").loads(
         [ln for ln in r.text.splitlines() if ln.startswith("data:")][0][5:])["result"]["tools"]}
     assert {"move_head", "move_antennas", "speak", "play_emotion", "wake_up"} <= names
+
+
+def _take_picture(c) -> dict:
+    r = c.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                             "params": {"name": "take_picture", "arguments": {}}},
+               headers={**MCP_HEADERS, "Authorization": "Bearer static-mcp-token",
+                        "MCP-Protocol-Version": "2025-06-18"})
+    assert r.status_code == 200, r.text
+    body = r.text.split("data:", 1)[1] if r.headers["content-type"].startswith("text/event-stream") else r.text
+    return json.loads(body)["result"]
+
+
+def test_take_picture(mcp_server, state, fakes, monkeypatch):
+    c = mcp_server()
+    # Off on the robot (nobody chose yet), then off in Studio: no picture either way.
+    monkeypatch.setitem(fakes.PHOTO, "allowed", False)
+    assert "turned off" in json.loads(_take_picture(c)["content"][0]["text"])["error"]
+    monkeypatch.setitem(fakes.PHOTO, "allowed", True)
+    state.config.update(mcp_pictures=False)
+    (text,) = _take_picture(c)["content"]
+    assert "turned off" in json.loads(text["text"])["error"]
+
+    state.config.update(mcp_pictures=True)
+    text, picture = _take_picture(c)["content"]
+    assert json.loads(text["text"])["ok"] is True
+    assert picture["type"] == "image" and picture["mimeType"] == "image/jpeg"
+    assert base64.b64decode(picture["data"]) == fakes.PHOTO["jpeg"]
+
+    # No picture: the AI app is told why.
+    monkeypatch.setitem(fakes.PHOTO, "jpeg", None)
+    (text,) = _take_picture(c)["content"]
+    assert "camera is not running" in json.loads(text["text"])["error"]
+    # Robot software from before GET /api/camera/photo.
+    monkeypatch.setitem(fakes.PHOTO, "supported", False)
+    (text,) = _take_picture(c)["content"]
+    assert "update it in Studio" in json.loads(text["text"])["error"]

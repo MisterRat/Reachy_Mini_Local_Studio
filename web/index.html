@@ -578,6 +578,9 @@
       <h2>MCP server</h2>
       <p class="hint">Lets AI apps (Open WebUI, Claude, Cursor, LM Studio…) control your robots with the standard Model Context Protocol.</p>
       <label><input data-setting="mcp_enabled" type="checkbox"> Turn on the MCP server</label>
+      <label class="switch"><input id="mcp-pictures" type="checkbox"><span></span> Let AI apps take pictures</label>
+      <p class="hint">Off: AI apps can't take pictures with your robots' cameras, neither through this MCP server nor through your relay's. On: any AI app with an MCP token can. Studio and the robot keep no copy; the AI app may keep the picture in its chat. Changes at once, without Save.</p>
+      <div id="mcp-pictures-note" class="hint"></div>
       <div class="grid2">
         <label class="stack">Port <input data-setting="mcp_port" type="number" min="1" max="65535"></label>
       </div>
