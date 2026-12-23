@@ -293,7 +293,7 @@ adding the macOS line back to the build matrix in `.github/workflows/build.yml` 
 back. The
 version is `reachy_studio/__init__.py`'s if that has no release yet (raise it there for a
 bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last number
-(`0.2.0` → `0.2.1`). A commit with `[skip ci]` in its message is neither built nor released.
+(`1.0.0` → `1.0.1`). A commit with `[skip ci]` in its message is neither built nor released.
 
 | path | what |
 |---|---|
