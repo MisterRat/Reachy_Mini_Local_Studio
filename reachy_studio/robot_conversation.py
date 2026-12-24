@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import shlex
 from pathlib import Path
 from typing import Any, Callable
@@ -52,9 +53,13 @@ ENV_KEYS: dict[str, str] = {
     "weatherPlace": "REACHY_MINI_WEATHER_PLACE",
     "weatherUnits": "REACHY_MINI_WEATHER_UNITS",
     "weatherGeocodingUrl": "REACHY_MINI_WEATHER_GEOCODING_URL",
+    "speakFirst": "REACHY_MINI_SPEAK_FIRST",
+    "quietHours": "REACHY_MINI_QUIET_HOURS",
     "timezone": "TZ",
 }
-BOOL_FIELDS = {"nameMode"}
+BOOL_FIELDS = {"nameMode", "speakFirst"}
+ON_UNLESS_SAID = {"speakFirst"}  # switches that are on when nothing was ever chosen
+_QUIET = re.compile(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d")
 
 # Run on the robot with the apps environment's Python.
 _PROBE = r"""
@@ -185,7 +190,8 @@ def _settings_call(robot: Any, values: dict[str, Any] | None,
                                     f"conversation settings (exit {code}):\n{err[-400:]}")
     data = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
     for f in BOOL_FIELDS:
-        data[f] = str(data.get(f, "")).strip().lower() in {"1", "true", "yes", "on"}
+        said = str(data.get(f, "")).strip().lower()
+        data[f] = said in {"1", "true", "yes", "on"} or (not said and f in ON_UNLESS_SAID)
     return data
 
 
@@ -199,7 +205,8 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
     for field in ENV_KEYS:
         v = values.get(field)
         if field in BOOL_FIELDS:
-            out[field] = "true" if v in (True, "true", "1", 1) else "false"
+            missing = v in (None, "") and field in ON_UNLESS_SAID
+            out[field] = "true" if missing or v in (True, "true", "1", 1) else "false"
         elif field == "followUpSeconds":
             try:
                 out[field] = str(max(0, min(120, int(float(v))))) if v not in (None, "") else ""
@@ -207,6 +214,8 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
                 raise daemon_swap.SwapError("Follow-up window: a number of seconds, please.") from None
         else:
             out[field] = str(v or "").strip()
+    if out["quietHours"] and not _QUIET.fullmatch(out["quietHours"]):
+        raise daemon_swap.SwapError("Quiet hours: choose both a start and an end, or neither.")
     if out["weatherUnits"] not in ("", "celsius", "fahrenheit"):
         raise daemon_swap.SwapError("Weather units: celsius or fahrenheit.")
     if out["weatherLocation"]:

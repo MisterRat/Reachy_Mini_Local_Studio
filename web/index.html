@@ -68,6 +68,39 @@
       <p class="hint">Each press plays one of Reachy's takes of that feeling, picked at random. Dances play by themselves while Reachy is idle (Settings, Robots, Idle behaviours).</p>
       <div class="row"><button id="moves-stop" type="button" class="secondary small">Stop</button><span id="moves-note" class="hint"></span></div>
     </details>
+    <details id="agenda" class="agenda hidden" open>
+      <summary>Timers and lists</summary>
+      <p id="agenda-off" class="hint"></p>
+      <div id="agenda-body" class="hidden">
+        <div id="agenda-ringing" class="row hidden" role="alert">
+          <strong>Ringing</strong><span class="spacer"></span>
+          <button id="agenda-snooze" type="button" class="secondary small">In 10 minutes</button>
+          <button id="agenda-stop" type="button" class="small">Stop</button>
+        </div>
+        <div id="agenda-items" class="list"></div>
+        <form id="agenda-add" class="row agenda-form">
+          <label class="stack">New <select id="agenda-kind"><option value="timer">Timer</option><option value="alarm">Alarm</option><option value="reminder">Reminder</option></select></label>
+          <label class="stack grow">For <input id="agenda-label" type="text" maxlength="200" placeholder="e.g. pasta" autocomplete="off"></label>
+          <label class="stack">Minutes <input id="agenda-minutes" type="text" inputmode="decimal" size="5" value="10"></label>
+          <label class="stack">At <input id="agenda-at" type="time"></label>
+          <label class="stack">Repeat <select id="agenda-repeat"><option value="once">Once</option><option value="daily">Every day</option><option value="weekdays">Monday to Friday</option><option value="weekends">Weekends</option></select></label>
+          <button type="submit" class="secondary">Add</button>
+        </form>
+        <div class="row">
+          <label class="stack grow">List <select id="list-pick" class="hidden"></select></label>
+          <button id="list-copy" type="button" class="secondary small hidden">Copy</button>
+          <button id="list-delete" type="button" class="secondary small danger hidden">Delete list</button>
+        </div>
+        <div id="list-entries" class="list"></div>
+        <form id="list-add" class="row agenda-form">
+          <label class="stack grow">Add to it <input id="list-new" type="text" placeholder="milk, eggs" autocomplete="off"></label>
+          <label class="stack">Or to a new list <input id="list-name" type="text" size="12" maxlength="60" placeholder="name" autocomplete="off"></label>
+          <button type="submit" class="secondary">Add</button>
+        </form>
+        <p id="agenda-note" class="hint"></p>
+        <p class="hint">The robot keeps these and rings by itself, with Studio closed too. Touch an antenna to stop it. Not for medicine or safety: a robot can be off or out of earshot.</p>
+      </div>
+    </details>
     <details id="manual" class="hidden">
       <summary>Move Reachy by hand</summary>
       <label>Head roll <input data-axis="roll" type="range" min="-30" max="30" value="0"></label>
@@ -144,12 +177,14 @@
     <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Turn it on and off with the talking-head button next to the microphone on the Reachy tab.</p>
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
-    <p class="hint">Its name and the follow-up time are in Settings. Changing this restarts the conversation on the robot.</p>
+    <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
+    <p class="hint">Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
     <label class="stack">Personality <select id="q-personality"></select></label>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
     <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own.</p>
     <div id="q-live" class="hidden">
+      <div class="row" data-live><button id="q-listen" type="button" class="secondary">Stop listening for an hour</button><span id="q-listen-note" class="hint"></span></div>
       <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
       <p id="q-live-note" class="hint"></p>
     </div>
@@ -169,6 +204,7 @@
     <p class="hint warn">Streaming video keeps the robot's processor busy (about half of one of its 4 cores) and can make Reachy's speech choppy and its moves laggy. Off, anything that needs the camera takes a photo when it needs one.</p>
     <label class="switch"><input id="opt-3d" type="checkbox"><span></span> Show the live 3D view on the Reachy tab</label>
     <label class="switch"><input id="opt-expressions" type="checkbox"><span></span> Show the Expressions buttons on the Reachy tab</label>
+    <label class="switch"><input id="opt-agenda" type="checkbox"><span></span> Show timers and lists on the Reachy tab</label>
     <label class="switch"><input id="opt-manual" type="checkbox"><span></span> Show Move Reachy by hand on the Reachy tab</label>
     <p class="hint">With none of these on, the Reachy tab is just the conversation, in one column.</p>
   </section>
@@ -393,6 +429,13 @@
     <div class="grid2">
       <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
     </div>
+    <h3>Speaking first</h3>
+    <label><input id="cv-speakFirst" type="checkbox" checked> Reachy may start talking by itself, for example to greet someone it knows</label>
+    <div class="grid2">
+      <label class="stack">Quiet from <input id="cv-quietFrom" type="time"></label>
+      <label class="stack">Until <input id="cv-quietTo" type="time"></label>
+    </div>
+    <p class="hint">In the quiet hours Reachy only answers. Timers, alarms and reminders always ring and are always said, whatever is chosen here.</p>
     <h3>Web search (off until given an address)</h3>
     <div class="grid2">
       <label class="stack">Web search (SearXNG address) <input id="cv-searchUrl" type="text" placeholder="http://192.168.1.20:8888"></label>

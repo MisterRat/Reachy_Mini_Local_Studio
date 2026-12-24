@@ -109,7 +109,7 @@ function syncQuick() {
     $<HTMLInputElement>('q-cv-wake').disabled = wake.disabled;
     // Name mode is saved with the rest of the settings: only once they're loaded from the robot.
     const canSave = !$<HTMLButtonElement>('cv-save').disabled && settingsLoaded;
-    $<HTMLInputElement>('q-cv-nameMode').disabled = !canSave;
+    for (const id of ['q-cv-nameMode', 'q-cv-speakFirst']) $<HTMLInputElement>(id).disabled = !canSave;
     const running = isTalking();
     if (running !== lastTalking) {
         lastTalking = running;
@@ -155,6 +155,10 @@ function fill(s: ConversationSettings) {
     $<HTMLSelectElement>('cv-voiceSource').value = s.voiceSource === 'builtin' || !s.voiceUrl ? 'builtin' : 'server';
     showVoiceSource();
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
+    for (const id of ['cv-speakFirst', 'q-cv-speakFirst']) $<HTMLInputElement>(id).checked = s.speakFirst !== false;
+    const [from, to] = (s.quietHours || '-').split('-');
+    $<HTMLInputElement>('cv-quietFrom').value = from ?? '';
+    $<HTMLInputElement>('cv-quietTo').value = to ?? '';
     settingsLoaded = true;
     $<HTMLInputElement>('q-cv-nameMode').checked = !!s.nameMode;
 }
@@ -169,6 +173,8 @@ function collect(): Record<string, unknown> {
     completeWeather();
     const out: Record<string, unknown> = {
         nameMode: $<HTMLInputElement>('cv-nameMode').checked,
+        speakFirst: $<HTMLInputElement>('cv-speakFirst').checked,
+        quietHours: ['cv-quietFrom', 'cv-quietTo'].map((id) => $<HTMLInputElement>(id).value).join('-').replace(/^-$/, ''),
         name: robotName, // Reachy has one name: the robot's (Settings, Robots)
         voiceSource: $<HTMLSelectElement>('cv-voiceSource').value,
     };
@@ -362,12 +368,12 @@ export function initConversation() {
         }
     };
     const saveName = async () => {
-        $<HTMLInputElement>('cv-nameMode').checked = $<HTMLInputElement>('q-cv-nameMode').checked;
+        for (const f of ['nameMode', 'speakFirst']) $<HTMLInputElement>(`cv-${f}`).checked = $<HTMLInputElement>(`q-cv-${f}`).checked;
         $('q-cv-note').textContent = 'Saving on the robot…';
         const job = await task('conversation-settings', { settings: collect() });
         $('q-cv-note').textContent = job?.state === 'done' ? 'Saved on the robot.' : $('cv-note').textContent || 'Not saved.';
     };
-    $('q-cv-nameMode').onchange = () => void saveName();
+    $('q-cv-nameMode').onchange = $('q-cv-speakFirst').onchange = () => void saveName();
     $<HTMLInputElement>('q-cv-wake').onchange = () => {
         const on = $<HTMLInputElement>('q-cv-wake').checked;
         $<HTMLInputElement>('cv-wake').checked = on;
