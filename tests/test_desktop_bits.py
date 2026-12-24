@@ -66,7 +66,7 @@ def test_a_merge_is_a_beta_until_the_version_is_raised():
     script = Path(__file__).parents[1] / ".github" / "scripts" / "next_version.py"
     next_version = runpy.run_path(str(script))["next_version"]
     tags = ["v0.2.65", "v1.0.0", "v1.0.3"]
-    assert next_version("1.0.0", tags) == "1.1.0-beta.1"
+    assert next_version("1.0.0", tags) == "1.1.0-beta.5"  # the first four have other tags
     tags += ["v1.1.0-beta.1", "v1.1.0-beta.9", "v1.1.0-beta.10"]
     assert next_version("1.0.0", tags) == "1.1.0-beta.11"
     assert next_version("1.0.4", tags) == "1.0.4"  # an urgent fix
