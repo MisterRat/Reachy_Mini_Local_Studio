@@ -6,6 +6,9 @@ https://github.com/MisterRat/reachy_mini (a fork of
 https://github.com/pollen-robotics/reachy_mini), Copyright Pollen Robotics,
 licensed under the Apache License, Version 2.0.
 
+PDF books are read with pypdf (https://github.com/py-pdf/pypdf), BSD 3-Clause
+License.
+
 The robot's 3D model (web/model/robot.glb, robot.json) is made from the URDF and
 meshes of Pollen Robotics' reachy_mini (Apache License 2.0), simplified by
 web/model/export.py.

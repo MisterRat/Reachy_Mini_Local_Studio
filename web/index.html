@@ -41,6 +41,7 @@
   <nav role="tablist" class="sub-nav">
     <button role="tab" data-tab="robots">Robots</button>
     <button role="tab" data-tab="conversation">Conversation app</button>
+    <button role="tab" data-tab="books">Books</button>
     <button role="tab" data-tab="settings">AI &amp; connections</button>
     <button role="tab" data-tab="privacy">Privacy &amp; logs</button>
   </nav>
@@ -591,6 +592,59 @@
 </main>
 
 <!-- ============================================================ Settings -->
+<main id="tab-books" class="tab page hidden">
+  <section>
+    <h2>Books on Reachy</h2>
+    <p class="hint">Reachy reads them aloud, word for word: "Read me my book", "Go back a page", "Read for 20 minutes". It keeps your place. Touch an antenna to stop. Needs the built-in voice (Conversation app, Voice) and your voice server; Studio may be closed.</p>
+    <div id="bk-robot" class="list"></div>
+    <div class="row"><button id="bk-refresh" type="button" class="secondary small">Refresh</button> <span id="bk-note" class="hint"></span></div>
+  </section>
+
+  <section>
+    <h2>Add a book</h2>
+    <div class="row">
+      <button id="bk-choose" type="button">Choose a file…</button>
+      <input id="bk-file" type="file" class="hidden" accept=".epub,.pdf,.txt,application/epub+zip,application/pdf,text/plain">
+      <span class="hint">ePub (best), PDF or plain text. Copy-protected books, such as most from Kindle, Apple or Kobo, and scanned PDFs can't be read.</span>
+    </div>
+    <p id="bk-add-note" class="hint"></p>
+    <div id="bk-preview" class="hidden">
+      <div class="grid2">
+        <label class="stack">Title <input id="bk-title" type="text" maxlength="200"></label>
+        <label class="stack">Author <input id="bk-author" type="text" maxlength="200"></label>
+      </div>
+      <p id="bk-about" class="hint"></p>
+      <p><strong>How it starts</strong></p>
+      <p id="bk-start" class="pre"></p>
+      <p><strong>From the middle</strong></p>
+      <p id="bk-middle" class="pre"></p>
+      <p class="hint">This is what Reachy will say. A PDF with columns or tables can come out jumbled; an ePub of the same book reads better.</p>
+      <div class="row"><button id="bk-add" type="button">Put it on Reachy</button> <button id="bk-cancel" type="button" class="secondary">Cancel</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>From Calibre</h2>
+    <p class="hint">Add books from your <a href="https://calibre-ebook.com" target="_blank" rel="noopener">Calibre</a> library. In Calibre, press Connect/share, Start Content server. Studio only reads: it never changes your library.</p>
+    <form id="cal-form" class="row">
+      <label class="stack grow">Address <input id="calibre-url" type="text" placeholder="http://192.168.1.20:8080"></label>
+      <label class="stack">User name (if it has one) <input id="calibre-user" type="text" autocomplete="off"></label>
+      <label class="stack">Password <input id="calibre-pass" type="password" autocomplete="off"></label>
+      <button type="submit" class="secondary">Connect</button>
+    </form>
+    <div id="calibre-on" class="hidden">
+      <form id="calibre-search" class="row">
+        <label class="stack">Library <select id="calibre-library"></select></label>
+        <label class="stack grow">Search title, author or series <input id="calibre-q" type="text" autocomplete="off"></label>
+        <button type="submit" class="secondary">Search</button>
+      </form>
+      <div id="calibre-books" class="list"></div>
+      <button id="calibre-more" type="button" class="secondary small hidden">More</button>
+    </div>
+    <p id="calibre-note" class="hint"></p>
+  </section>
+</main>
+
 <main id="tab-privacy" class="tab page hidden">
   <section>
     <h2>Privacy</h2>

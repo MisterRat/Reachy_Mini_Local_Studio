@@ -126,6 +126,15 @@ export const api = {
     privacyLocal: () => request<{ items: KeptItem[]; keep_logs_h: number }>('/api/privacy/local'),
     privacyLog: (name: 'studio' | 'jobs', grep = '') =>
         request<{ lines: string[] }>(`/api/privacy/log/${name}?grep=${encodeURIComponent(grep)}`),
+    bookOpen: (file: File) => {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        return request<BookPreview>('/api/books/open', { method: 'POST', body: form });
+    },
+    calibre: (q = '', library = '', offset = 0) =>
+        request<CalibreView>(`/api/books/calibre?${new URLSearchParams({ q, library, offset: String(offset) })}`),
+    calibreSet: (body: { url: string; user: string; password?: string }) => request<{ ok: boolean }>('/api/books/calibre', json(body)),
+    calibreOpen: (id: number, library: string) => request<BookPreview>('/api/books/calibre', json({ open: id, library })),
     calendars: (change?: { name: string; url: string } | { remove: string }) =>
         request<{ calendars: Calendar[] }>('/api/calendars', change && json(change)),
     privacyDelete: (id: string) => request<{ ok: boolean }>('/api/privacy/local/delete', json({ id })),
@@ -213,6 +222,13 @@ export interface ConversationSettings {
     speakFirst: boolean; quietHours: string;
     weatherPlace: string; weatherUnits: string; weatherGeocodingUrl: string;
     briefing: boolean; followUps: boolean; householdOnly: string; newsFeeds: string;
+}
+export interface RobotBook { id: string; title: string; author: string; series: string; bytes: number; chapters: number; chapter: number; read_at: number }
+export interface BookPreview { id: string; title: string; author: string; series: string; minutes: number; chapters: string[]; start: string; middle: string }
+export interface CalibreBook { id: number; title: string; author: string; series: string; format: string | null; formats: string[] }
+export interface CalibreView {
+    url: string; user: string; passwordSet: boolean; error?: string;
+    libraries?: Record<string, string>; library?: string; total?: number; books?: CalibreBook[];
 }
 export interface Calendar { id: string; name: string; host: string }
 export interface Place { name: string; label: string; location: string }
