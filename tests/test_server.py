@@ -719,3 +719,18 @@ def test_pictures_switch(local, config, robot_id, fakes, monkeypatch):
     monkeypatch.setitem(fakes.PHOTO, "supported", False)
     assert put(True)["robots"][0]["result"] == "needs_update"
     assert local.put("/api/mcp/pictures", json={"allowed": "no"}).status_code == 400
+
+
+def test_calendar_links_stay_secret(local, config):
+    """The page gets names only, the settings file no link; removing one deletes it."""
+    assert config.calendars() is None and local.get("/api/calendars").json() == {"calendars": []}
+    url = "https://calendar.example.org/secret-token/basic.ics"
+    got = local.post("/api/calendars", json={"name": "Family", "url": url})
+    assert "secret-token" not in got.text and got.json()["calendars"][0]["host"] == "calendar.example.org"
+    assert local.post("/api/calendars", json={"name": "Again", "url": url}).status_code == 400
+    assert local.post("/api/calendars", json={"url": "nonsense"}).status_code == 400
+    assert config.calendars() == [{"name": "Family", "url": url}]
+    assert "secret-token" not in (config.folder / "settings.json").read_text()
+    assert "secret-token" not in local.get("/api/config").text
+    local.post("/api/calendars", json={"remove": got.json()["calendars"][0]["id"]})
+    assert config.calendars() == [] and "secret-token" not in (config.folder / "secrets.json").read_text()

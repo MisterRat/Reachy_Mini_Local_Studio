@@ -920,6 +920,33 @@ def create_app(state: App) -> FastAPI:
         except daemon_swap.SwapError as e:
             raise HTTPException(502, str(e)) from None
 
+    def calendar_names() -> dict[str, Any]:
+        """The calendars, without their links: whoever has a link can read the calendar."""
+        return {"calendars": config.settings.calendars or []}
+
+    @app.get("/api/calendars", dependencies=auth)
+    async def calendars_get() -> dict[str, Any]:
+        return calendar_names()
+
+    @app.post("/api/calendars", dependencies=auth)
+    async def calendars_change(request: Request) -> dict[str, Any]:
+        """{"name", "url"} adds a calendar, {"remove": id} takes one away; the job "calendars" tells the robot."""
+        b = await request.json()
+        if "remove" in b:
+            config.remove_calendars([str(b["remove"])])
+            return calendar_names()
+        try:
+            new = robot_conversation.clean_calendar(str(b.get("name") or ""), str(b.get("url") or ""))
+        except daemon_swap.SwapError as e:
+            raise HTTPException(400, str(e)) from None
+        have = config.calendars() or []
+        if any(c["url"] == new["url"] for c in have):
+            raise HTTPException(400, "That calendar is already there.")
+        if len(have) >= robot_conversation.MAX_CALENDARS:
+            raise HTTPException(400, f"At most {robot_conversation.MAX_CALENDARS} calendars.")
+        config.add_calendar(new["name"] or "Calendar", new["url"])
+        return calendar_names()
+
     @app.post("/api/robots/{robot_id}/privacy", dependencies=auth)
     async def privacy_robot(robot_id: str, request: Request) -> dict[str, Any]:
         """The robot: what it keeps, its log, limiting the log to 24 hours, deleting."""
@@ -943,6 +970,8 @@ def create_app(state: App) -> FastAPI:
                     privacy.delete_robot_log(robot)
                 elif action == "delete":
                     privacy.delete_robot_item(robot, str(b.get("id") or ""))
+                    if b.get("id") == "calendar":  # or Studio would put them back
+                        config.remove_calendars([c["id"] for c in config.settings.calendars or []])
                 elif action != "inventory":
                     raise ValueError(f"Unknown action {action!r}.")
                 return privacy.robot_inventory(robot)
@@ -1235,6 +1264,7 @@ def create_app(state: App) -> FastAPI:
                   "conversation-settings": "Save the conversation settings on the robot",
                   "conversation-undo": "Put back the conversation app from before",
                   "ssh-password": "Change the robot's password",
+                  "calendars": "Save the calendar links on the robot",
                   "faces-on": "Turn on face recognition on the robot",
                   "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
@@ -1244,7 +1274,7 @@ def create_app(state: App) -> FastAPI:
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
                    "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join",
-                   "faces-on", "faces-off", "conversation-undo", "ssh-password"}
+                   "faces-on", "faces-off", "conversation-undo", "ssh-password", "calendars"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -1397,6 +1427,9 @@ def create_app(state: App) -> FastAPI:
                     current = robot_conversation.read_settings(robot)
                     if found.get("installed"):
                         app_changed = sync_app_settings(robot)
+                        links = config.calendars()
+                        if links is not None and found.get("ours"):
+                            app_changed = robot_conversation.put_calendars(robot, links) or app_changed
                         current = sync_conversation_settings(robot, current, restart=app_changed)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
                     return {"conversation": found, "settings": current,
@@ -1464,6 +1497,12 @@ def create_app(state: App) -> FastAPI:
                         emit("Restarting the conversation app so it uses them …")
                         restart_conv()
                     return {"settings": saved}
+                if action == "calendars":
+                    if robot_conversation.put_calendars(robot, config.calendars() or []) and conv_running():
+                        emit("Restarting the conversation app so it uses them …")
+                        restart_conv()
+                    emit("Saved on the robot.")
+                    return {"calendars": len(config.calendars() or [])}
                 if action in ("faces-on", "faces-off"):
                     on = action == "faces-on"
                     if on:

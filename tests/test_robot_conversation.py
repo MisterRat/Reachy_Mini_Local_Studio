@@ -321,3 +321,34 @@ class ShellRobotWithFiles(ShellRobot):
 
     def upload(self, local, remote, on_bytes=None):
         shutil.copyfile(local, remote)
+
+
+@posix_only
+def test_household_choices_reach_the_robot(robot, tmp_path):
+    """Off and calendar-only by default; "nothing" is a choice of its own; feeds one per line."""
+    clean = rc.clean_settings({})
+    assert (clean["briefing"], clean["followUps"], clean["householdOnly"]) == ("false", "false", "calendar")
+    saved = rc.write_settings(robot, {"briefing": True, "householdOnly": "none",
+                                      "newsFeeds": "https://example.org/a.xml\nhttps://example.org/b.xml"})
+    assert saved["briefing"] is True and saved["followUps"] is False
+    env = (tmp_path / rc.INSTANCE / ".env").read_text()
+    assert 'REACHY_MINI_HOUSEHOLD_ONLY="none"' in env
+    assert 'REACHY_MINI_NEWS_FEEDS="https://example.org/a.xml https://example.org/b.xml"' in env
+    assert rc.clean_settings({"householdOnly": "timers,calendar"})["householdOnly"] == "calendar,timers"
+    for bad in ({"householdOnly": "doors"}, {"newsFeeds": "example.org"}, {"newsFeeds": "file:///etc/passwd"}):
+        with pytest.raises(daemon_swap.SwapError):
+            rc.clean_settings(bad)
+
+
+@posix_only
+def test_calendar_links_are_private_on_the_robot(robot, tmp_path):
+    link = rc.clean_calendar("  My   family ", "webcal://calendar.example.org/secret/basic.ics")
+    assert link == {"name": "My family", "url": "https://calendar.example.org/secret/basic.ics"}
+    assert rc.put_calendars(robot, []) is False
+    assert rc.put_calendars(robot, [link]) is True and rc.put_calendars(robot, [link]) is False
+    file = tmp_path / rc.CALENDAR_FILE
+    assert json.loads(file.read_text()) == {"links": [link]} and file.stat().st_mode & 0o777 == 0o600
+    assert rc.put_calendars(robot, []) is True and not file.exists()
+    for bad in ("", "calendar.example.org/x.ics", "file:///etc/passwd", "https://example.org", "https://a b/c"):
+        with pytest.raises(daemon_swap.SwapError):
+            rc.clean_calendar("", bad)

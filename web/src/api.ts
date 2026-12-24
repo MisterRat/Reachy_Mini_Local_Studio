@@ -126,6 +126,8 @@ export const api = {
     privacyLocal: () => request<{ items: KeptItem[]; keep_logs_h: number }>('/api/privacy/local'),
     privacyLog: (name: 'studio' | 'jobs', grep = '') =>
         request<{ lines: string[] }>(`/api/privacy/log/${name}?grep=${encodeURIComponent(grep)}`),
+    calendars: (change?: { name: string; url: string } | { remove: string }) =>
+        request<{ calendars: Calendar[] }>('/api/calendars', change && json(change)),
     privacyDelete: (id: string) => request<{ ok: boolean }>('/api/privacy/local/delete', json({ id })),
     /** The personalities (Studio's master copy; the robot's copy brought in line first). */
     personalities: <T>(robotId: string, body: Record<string, unknown>) =>
@@ -210,7 +212,9 @@ export interface ConversationSettings {
     searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
     speakFirst: boolean; quietHours: string;
     weatherPlace: string; weatherUnits: string; weatherGeocodingUrl: string;
+    briefing: boolean; followUps: boolean; householdOnly: string; newsFeeds: string;
 }
+export interface Calendar { id: string; name: string; host: string }
 export interface Place { name: string; label: string; location: string }
 export interface Robot {
     id: string; name: string; host: string; apiPort: number; signalingPort: number;

@@ -27,7 +27,9 @@ interface Status {
     gestures_enabled: boolean; gestures_level: string; vision_enabled: boolean; voice_speed?: number;
 }
 interface Language { language: string; default_language: string; choices: Array<{ code: string; label?: string; name?: string }> }
-interface Person { id: string; name: string; details: string[]; first_seen: number; last_seen: number; times_seen: number; faceprints: number }
+interface Person { id: string; name: string; details: string[]; first_seen: number; last_seen: number; times_seen: number; faceprints: number;
+    /** Newer conversation app only. */
+    household?: boolean; messages?: Array<{ id: string; text: string; from: string; not_before: number }>; topics?: Array<{ id: string; text: string; ask_on: string }> }
 interface People { people: Person[]; enabled: boolean; models_ready: boolean; watching: boolean; error: string | null }
 
 export const GESTURE_LEVELS: Record<string, string> = {
@@ -268,7 +270,24 @@ function fillPeople(p: People) {
                     if (!(await confirmBox(`Forget ${person.name} completely: their faceprints and everything Reachy remembers about them?`, 'Forget'))) return;
                     void rpc('faces.forget', { id: person.id }).then(refreshPeople, fail('cv-people-note'));
                 } });
-            return h('div', { className: 'person' }, h('div', { className: 'row' }, name, save, forget), details, info);
+            const extras: HTMLElement[] = [];
+            if (person.household !== undefined) {
+                const box = h('input', { type: 'checkbox', checked: person.household });
+                box.onchange = () => void rpc('faces.update', { id: person.id, household: box.checked })
+                    .then(() => note('cv-people-note', `${person.name} ${box.checked ? 'is part of' : 'is no longer part of'} the household.`),
+                        (e) => { box.checked = !box.checked; fail('cv-people-note')(e); });
+                extras.push(h('label', {}, box, ' Part of the household'));
+            }
+            const kept = [
+                ...(person.messages ?? []).map((m) => ({ id: m.id, text: `Message${m.from ? ` from ${m.from}` : ''}: ${m.text}` })),
+                ...(person.topics ?? []).map((t) => ({ id: t.id, text: `To ask from ${t.ask_on}: ${t.text}` })),
+            ];
+            for (const k of kept) {
+                extras.push(h('div', { className: 'item' }, h('span', {}, k.text), h('span', { className: 'spacer' }),
+                    h('button', { type: 'button', className: 'secondary small', textContent: 'Delete',
+                        onclick: () => void rpc('faces.update', { id: person.id, delete: [k.id] }).then(refreshPeople, fail('cv-people-note')) })));
+            }
+            return h('div', { className: 'person' }, h('div', { className: 'row' }, name, save, forget), ...extras, details, info);
         }));
     }
     const state = !p.enabled ? '' : p.error ? p.error : !p.models_ready ? 'The face models are not on the robot yet: turn the switch off and on again.'

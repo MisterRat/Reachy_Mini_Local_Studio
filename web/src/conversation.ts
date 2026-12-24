@@ -6,11 +6,13 @@
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
 import { rpc } from './link.js';
+import { initCalendars } from './calendars.js';
 import { completeWeather, initWeather, showWeather } from './weather.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, h, lostTrack, on, show, working } from './ui.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation', 'weatherPlace',
-    'weatherUnits', 'weatherGeocodingUrl'] as const;
+    'weatherUnits', 'weatherGeocodingUrl', 'newsFeeds'] as const;
+const AREAS = ['calendar', 'lists', 'timers'];
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
 
 let robotId: string | null = null;
@@ -156,6 +158,10 @@ function fill(s: ConversationSettings) {
     showVoiceSource();
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
     for (const id of ['cv-speakFirst', 'q-cv-speakFirst']) $<HTMLInputElement>(id).checked = s.speakFirst !== false;
+    $<HTMLInputElement>('cv-newsFeeds').value = (s.newsFeeds || '').split(' ').join('\n');
+    for (const id of ['briefing', 'followUps'] as const) $<HTMLInputElement>(`cv-${id}`).checked = !!s[id];
+    const only = (s.householdOnly || 'calendar').split(',');
+    for (const a of AREAS) $<HTMLInputElement>(`cv-only-${a}`).checked = only.includes(a);
     const [from, to] = (s.quietHours || '-').split('-');
     $<HTMLInputElement>('cv-quietFrom').value = from ?? '';
     $<HTMLInputElement>('cv-quietTo').value = to ?? '';
@@ -175,6 +181,9 @@ function collect(): Record<string, unknown> {
         nameMode: $<HTMLInputElement>('cv-nameMode').checked,
         speakFirst: $<HTMLInputElement>('cv-speakFirst').checked,
         quietHours: ['cv-quietFrom', 'cv-quietTo'].map((id) => $<HTMLInputElement>(id).value).join('-').replace(/^-$/, ''),
+        briefing: $<HTMLInputElement>('cv-briefing').checked,
+        followUps: $<HTMLInputElement>('cv-followUps').checked,
+        householdOnly: AREAS.filter((a) => $<HTMLInputElement>(`cv-only-${a}`).checked).join(',') || 'none',
         name: robotName, // Reachy has one name: the robot's (Settings, Robots)
         voiceSource: $<HTMLSelectElement>('cv-voiceSource').value,
     };
@@ -379,6 +388,11 @@ export function initConversation() {
         $<HTMLInputElement>('cv-wake').checked = on;
         void control('wake', { on });
     };
+    initCalendars(async () => {
+        if (!installed?.ours || !backedUp) return installed?.ours ? NEED_BACKUP : 'Kept in Studio; it goes to the robot once our conversation app is on it.';
+        const job = await task('calendars');
+        return job?.state === 'done' ? '' : $('cv-note').textContent || 'Kept in Studio, but not on the robot yet.';
+    });
     void (async () => {
         const cfg = await api.config().catch(() => null);
         robotId = cfg?.robot?.id ?? null;

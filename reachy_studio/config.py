@@ -20,6 +20,7 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 log = logging.getLogger("studio.config")
 
@@ -245,6 +246,10 @@ class Settings:
     #: chat model): kept here so deleting the window's browser data loses nothing.
     view: dict[str, str] = field(default_factory=dict)
 
+    #: The calendars Reachy may read: id, name and server. The links are in the secret store.
+    #: None: never set here, so a robot's own links are left alone.
+    calendars: list[dict[str, str]] | None = None
+
     #: The personalities you made, shared by all robots, as the files the conversation
     #: app keeps them in (path in its settings folder -> text). The robots keep a copy.
     personalities: dict[str, str] = field(default_factory=dict)
@@ -349,6 +354,24 @@ class Config:
 
     def set_robot_token(self, robot_id: str, token: str | None) -> None:
         self.secrets.set(f"robot:{robot_id}", token)
+
+    def calendars(self) -> list[dict[str, str]] | None:
+        """The calendars Reachy may read, with their links (secrets); None: never set in this Studio."""
+        if self.settings.calendars is None:
+            return None
+        return [{"name": c["name"], "url": url} for c in self.settings.calendars
+                if (url := self.secrets.get(f"calendar:{c['id']}"))]
+
+    def add_calendar(self, name: str, url: str) -> None:
+        """Keep a calendar link: each in a secret of its own (Windows limits how long one may be)."""
+        entry = {"id": uuid.uuid4().hex[:8], "name": name, "host": urlsplit(url).hostname or ""}
+        self.secrets.set(f"calendar:{entry['id']}", url)
+        self.update(calendars=[*(self.settings.calendars or []), entry])
+
+    def remove_calendars(self, ids: list[str]) -> None:
+        for i in ids:
+            self.secrets.delete(f"calendar:{i}")
+        self.update(calendars=[c for c in self.settings.calendars or [] if c["id"] not in ids])
 
     def ssh_password(self, robot_id: str) -> str | None:
         """The robot's SSH password, once it isn't Pollen's default any more."""
