@@ -101,6 +101,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       release: ${{ steps.v.outputs.release }}
+      beta: ${{ steps.v.outputs.beta }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -204,4 +205,7 @@ jobs:
           name: v${{ needs.version.outputs.version }}
           files: out/*
           body: ${{ steps.files.outputs.note }}
+          # Betas never become "Latest": Studio's update check and the README's link follow that.
+          prerelease: ${{ needs.version.outputs.beta == 'true' }}
+          make_latest: ${{ needs.version.outputs.beta != 'true' }}
           generate_release_notes: true

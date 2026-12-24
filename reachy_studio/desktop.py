@@ -296,7 +296,7 @@ class Studio:
                 pass
 
     def _check_updates(self) -> None:
-        self.state.update_info = updates.check()
+        self.state.update_info = updates.check(self.config.settings.beta_updates)
         log.info("update check: %s", self.state.update_info)
 
 
