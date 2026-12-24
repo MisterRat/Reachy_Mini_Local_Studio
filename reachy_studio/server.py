@@ -29,14 +29,16 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from reachy_studio import (
-    backup_keep,
     __version__,
+    backup_keep,
+    books,
     cloudflare,
     daemon_swap,
     discovery,
     places,
     privacy,
     robot_backup,
+    robot_books,
     robot_conversation,
     robot_faces,
     robot_health,
@@ -123,6 +125,8 @@ class App:
         self.robots = RobotAPI(config)
         self.speech = Speech(config)
         self.jobs = Jobs()
+        #: Books converted but not on the robot yet, by id (in memory only).
+        self.opened_books: dict[str, dict[str, Any]] = {}
         #: OAuth sign-ins of AI apps to the MCP server (used only if enabled).
         self.oauth = StudioOAuthProvider(config.folder, lambda: config.secrets.get("mcp_token"))
         self.update_info: dict[str, Any] | None = None
@@ -920,6 +924,69 @@ def create_app(state: App) -> FastAPI:
         except daemon_swap.SwapError as e:
             raise HTTPException(502, str(e)) from None
 
+    # ------------------------------------------------------------ books
+
+    def keep_opened(book: dict[str, Any]) -> dict[str, Any]:
+        """Hold a converted book (in memory) until it is added or others are opened; return its preview."""
+        state.opened_books.pop(book["id"], None)
+        state.opened_books[book["id"]] = book
+        while len(state.opened_books) > 5:
+            state.opened_books.pop(next(iter(state.opened_books)))
+        return books.summary(book)
+
+    def calibre() -> books.Calibre:
+        return books.Calibre(s().calibre_url, s().calibre_user, config.secrets.get("calibre_password") or "")
+
+    @app.post("/api/books/open", dependencies=auth)
+    async def book_open(request: Request) -> dict[str, Any]:
+        """Convert a book file from this computer; it goes to the robot with the job "book-add"."""
+        upload = (await request.form()).get("file")
+        if upload is None or isinstance(upload, str):
+            raise HTTPException(400, "file is required")
+        data = await upload.read(books.MAX_FILE + 1)
+        try:
+            return keep_opened(await asyncio.to_thread(books.convert, upload.filename or "", data))
+        except books.BookError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/books/calibre", dependencies=auth)
+    async def calibre_get(q: str = "", library: str = "", offset: int = 0) -> dict[str, Any]:
+        """Your Calibre library: {"url", "user", "passwordSet", "libraries", "library", "total", "books"}."""
+        out: dict[str, Any] = {"url": s().calibre_url, "user": s().calibre_user,
+                               "passwordSet": bool(config.secrets.get("calibre_password"))}
+        if not s().calibre_url:
+            return out
+
+        def look() -> dict[str, Any]:
+            c = calibre()
+            libraries = c.libraries()
+            chosen = library if library in libraries else next(iter(libraries))
+            return {"libraries": libraries, "library": chosen, **c.search(q.strip()[:200], chosen, max(0, offset))}
+
+        try:
+            return {**out, **await asyncio.to_thread(look)}
+        except books.BookError as e:
+            return {**out, "error": str(e)}
+
+    @app.post("/api/books/calibre", dependencies=auth)
+    async def calibre_set(request: Request) -> dict[str, Any]:
+        """{"url", "user", "password"} (a password left out stays) or {"open": id, "library"} converts a book."""
+        b = await request.json()
+        try:
+            if "open" in b:
+                return keep_opened(await asyncio.to_thread(calibre().book, int(b["open"]), str(b.get("library") or "")))
+            url = str(b.get("url") or "").strip().rstrip("/")
+            if url:
+                books.Calibre(url)
+            if url != s().calibre_url or b.get("password") is not None:  # never send it to another address
+                config.secrets.set("calibre_password", str(b.get("password") or ""))
+            config.update(calibre_url=url, calibre_user=str(b.get("user") or "") if url else "")
+        except books.BookError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"ok": True}
+
+    # ------------------------------------------------------------ calendars
+
     def calendar_names() -> dict[str, Any]:
         """The calendars, without their links: whoever has a link can read the calendar."""
         return {"calendars": config.settings.calendars or []}
@@ -1265,6 +1332,9 @@ def create_app(state: App) -> FastAPI:
                   "conversation-undo": "Put back the conversation app from before",
                   "ssh-password": "Change the robot's password",
                   "calendars": "Save the calendar links on the robot",
+                  "books": "Look at the books on the robot",
+                  "book-add": "Put a book on the robot",
+                  "book-delete": "Delete a book from the robot",
                   "faces-on": "Turn on face recognition on the robot",
                   "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
@@ -1274,7 +1344,8 @@ def create_app(state: App) -> FastAPI:
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
                    "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join",
-                   "faces-on", "faces-off", "conversation-undo", "ssh-password", "calendars"}
+                   "faces-on", "faces-off", "conversation-undo", "ssh-password", "calendars",
+                   "book-add", "book-delete"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -1497,6 +1568,25 @@ def create_app(state: App) -> FastAPI:
                         emit("Restarting the conversation app so it uses them …")
                         restart_conv()
                     return {"settings": saved}
+                if action in ("books", "book-add", "book-delete"):
+                    if action == "books":
+                        return {"books": robot_books.books(robot)}
+                    before = len(robot_books.books(robot))
+                    if action == "book-add":
+                        book = state.opened_books.get(str(b.get("book") or ""))
+                        if book is None:
+                            raise daemon_swap.SwapError("Open the book again first.")
+                        book = {**book, **{k: str(b[k]).strip()[:200] for k in ("title", "author") if b.get(k)}}
+                        emit(f"Copying {book['title']} to the robot …")
+                        there = robot_books.books(robot, add=book)
+                        state.opened_books.pop(book["id"], None)
+                    else:
+                        there = robot_books.books(robot, delete=str(b.get("book") or ""))
+                    if bool(before) != bool(there) and conv_running():  # reading is offered once there is a book
+                        emit("Restarting the conversation app so it knows …")
+                        restart_conv()
+                    emit("Done.")
+                    return {"books": there}
                 if action == "calendars":
                     if robot_conversation.put_calendars(robot, config.calendars() or []) and conv_running():
                         emit("Restarting the conversation app so it uses them …")

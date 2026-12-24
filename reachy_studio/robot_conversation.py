@@ -57,11 +57,12 @@ ENV_KEYS: dict[str, str] = {
     "quietHours": "REACHY_MINI_QUIET_HOURS",
     "briefing": "REACHY_MINI_BRIEFING",
     "followUps": "REACHY_MINI_FOLLOW_UPS",
+    "activities": "REACHY_MINI_ACTIVITIES",
     "householdOnly": "REACHY_MINI_HOUSEHOLD_ONLY",
     "newsFeeds": "REACHY_MINI_NEWS_FEEDS",
     "timezone": "TZ",
 }
-BOOL_FIELDS = {"nameMode", "speakFirst", "briefing", "followUps"}
+BOOL_FIELDS = {"nameMode", "speakFirst", "briefing", "followUps", "activities"}
 HOUSEHOLD_AREAS = ("calendar", "lists", "timers")  # what can be for the household only; the default: calendar
 ON_UNLESS_SAID = {"speakFirst"}  # switches that are on when nothing was ever chosen
 _QUIET = re.compile(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d")

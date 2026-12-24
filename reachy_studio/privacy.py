@@ -209,6 +209,9 @@ ROBOT_ITEMS: dict[str, dict[str, Any]] = {
     "lists": {"name": "Lists and notes", "path": AGENDA, "agenda": "lists", "kept": "Until you delete them",
               "what": "Your shopping, to-do and other lists. See them on the Reachy tab.",
               "personal": True, "deletable": True},
+    "books": {"name": "Books and bookmarks", "path": f"{APP_DIR}/books", "kept": "Until you delete them",
+              "what": "The books Reachy reads aloud, and the place in each. Delete them one by one on the Books tab.",
+              "personal": True, "deletable": True},
     "settings": {"name": "Conversation app settings", "path": APP_DIR, "kept": "Until you change them",
                  "what": "The app's choices, personalities you made and the voice bridge settings (AI, speech and "
                  "voice server addresses and keys).", "personal": False, "deletable": False},

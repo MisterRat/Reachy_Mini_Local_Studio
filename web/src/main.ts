@@ -6,6 +6,7 @@ import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation, isTalking } from './conversation.js';
 import { initEditMenu } from './editmenu.js';
 import { initAgenda } from './agenda.js';
+import { initBooks } from './books.js';
 import { initExtras } from './extras.js';
 import { initFaceHelper } from './facehelper.js';
 import { initPrivacy } from './privacy.js';
@@ -454,6 +455,7 @@ async function start() {
         ['the 3D view', () => initLive3d(() => !!config?.robot)],
         ['Quick settings', initExtras],
         ['Timers and lists', initAgenda],
+        ['Books', initBooks],
         ['the Edit menu', initEditMenu],
         ['the conversation controls', () => initConversationLive({ addMessage })],
         ['face recognition', initFaceHelper],

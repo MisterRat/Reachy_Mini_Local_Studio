@@ -328,6 +328,7 @@ def test_household_choices_reach_the_robot(robot, tmp_path):
     """Off and calendar-only by default; "nothing" is a choice of its own; feeds one per line."""
     clean = rc.clean_settings({})
     assert (clean["briefing"], clean["followUps"], clean["householdOnly"]) == ("false", "false", "calendar")
+    assert clean["activities"] == "false"
     saved = rc.write_settings(robot, {"briefing": True, "householdOnly": "none",
                                       "newsFeeds": "https://example.org/a.xml\nhttps://example.org/b.xml"})
     assert saved["briefing"] is True and saved["followUps"] is False

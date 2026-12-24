@@ -252,6 +252,10 @@ class Settings:
     #: None: never set here, so a robot's own links are left alone.
     calendars: list[dict[str, str]] | None = None
 
+    #: Your Calibre library (its Content server), to add books from. The password is in the secret store.
+    calibre_url: str = ""
+    calibre_user: str = ""
+
     #: The personalities you made, shared by all robots, as the files the conversation
     #: app keeps them in (path in its settings folder -> text). The robots keep a copy.
     personalities: dict[str, str] = field(default_factory=dict)

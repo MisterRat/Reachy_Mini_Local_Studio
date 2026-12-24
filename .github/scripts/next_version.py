@@ -26,6 +26,10 @@ def parse(v: str) -> tuple[int, int, int] | None:
     return (int(m[1]), int(m[2]), int(m[3])) if m else None
 
 
+#: Betas that went out under other tags: v1.0.1, v1.0.2, v1.0.3 and v1.1.0-beta.1 are titled 1.1.0-beta.1 to beta.4.
+ALREADY = {(1, 1, 0): 4}
+
+
 def next_version(source: str, tags: list[str]) -> str:
     """The version a merge to main gets, from the source's version and the tags there are."""
     want = parse(source)
@@ -38,7 +42,7 @@ def next_version(source: str, tags: list[str]) -> str:
     target = (major, minor + 1, 0)
     betas = [m for m in map(BETA.match, tags) if m]
     done = [int(m[4]) for m in betas if (int(m[1]), int(m[2]), int(m[3])) == target]
-    return "{}.{}.{}-beta.{}".format(*target, max(done, default=0) + 1)
+    return "{}.{}.{}-beta.{}".format(*target, max([ALREADY.get(target, 0), *done]) + 1)
 
 
 def main() -> None:
