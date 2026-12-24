@@ -157,6 +157,7 @@ function fill(s: ConversationSettings) {
     $<HTMLSelectElement>('cv-voiceSource').value = s.voiceSource === 'builtin' || !s.voiceUrl ? 'builtin' : 'server';
     showVoiceSource();
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
+    $<HTMLInputElement>('cv-nameListener').checked = s.nameListener !== false;
     for (const id of ['cv-speakFirst', 'q-cv-speakFirst']) $<HTMLInputElement>(id).checked = s.speakFirst !== false;
     $<HTMLInputElement>('cv-newsFeeds').value = (s.newsFeeds || '').split(' ').join('\n');
     for (const id of ['briefing', 'followUps', 'activities'] as const) $<HTMLInputElement>(`cv-${id}`).checked = !!s[id];
@@ -179,6 +180,7 @@ function collect(): Record<string, unknown> {
     completeWeather();
     const out: Record<string, unknown> = {
         nameMode: $<HTMLInputElement>('cv-nameMode').checked,
+        nameListener: $<HTMLInputElement>('cv-nameListener').checked,
         speakFirst: $<HTMLInputElement>('cv-speakFirst').checked,
         quietHours: ['cv-quietFrom', 'cv-quietTo'].map((id) => $<HTMLInputElement>(id).value).join('-').replace(/^-$/, ''),
         briefing: $<HTMLInputElement>('cv-briefing').checked,

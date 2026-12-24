@@ -329,6 +329,8 @@ def test_household_choices_reach_the_robot(robot, tmp_path):
     clean = rc.clean_settings({})
     assert (clean["briefing"], clean["followUps"], clean["householdOnly"]) == ("false", "false", "calendar")
     assert clean["activities"] == "false"
+    assert clean["nameListener"] == "true"  # on unless switched off
+    assert rc.clean_settings({"nameListener": False})["nameListener"] == "false"
     saved = rc.write_settings(robot, {"briefing": True, "householdOnly": "none",
                                       "newsFeeds": "https://example.org/a.xml\nhttps://example.org/b.xml"})
     assert saved["briefing"] is True and saved["followUps"] is False

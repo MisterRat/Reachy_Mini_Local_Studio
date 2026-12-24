@@ -82,7 +82,8 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   speech recognition, the AI model and speech, all OpenAI-compatible. Or *My own
   speech-to-speech server* (`ws://<host>:<port>/v1/realtime`).
 - **Settings** saved on the robot: time zone, answer only when it hears its name (follow-up
-  window), local web search (SearXNG) and weather.
+  window; both antennas move the moment it hears its name, recognised on the robot itself, for any
+  name), local web search (SearXNG) and weather.
 - **Timers, alarms, reminders and lists**: ask Reachy ("Ten minutes for the pasta", "Add milk to the
   shopping list"), or use the card on the Reachy tab (Quick settings → Look → *Show timers and
   lists*). The robot keeps them and rings by itself, with Studio closed and the AI server off;
