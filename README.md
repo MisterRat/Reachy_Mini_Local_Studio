@@ -93,6 +93,8 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   recognises Sam. Needs *Recognise people*.
 - **Books read aloud**: add an ePub, PDF or text file, or a book from your Calibre library, on the Books tab.
   "Read me my book" reads it word for word and keeps your place. Needs the built-in voice.
+- **Cooking, games and language practice**: "Help me cook pancakes", "Quiz me about space". Off until you turn
+  it on in Settings → Conversation app.
 - **Good-morning briefing, calendar, news, follow-ups**: each off until you turn it on in Settings →
   Conversation app. The calendar is read-only, from its secret iCal link, and only for people you mark as
   household; Reachy keeps no events.

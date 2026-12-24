@@ -221,7 +221,7 @@ export interface ConversationSettings {
     searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
     speakFirst: boolean; quietHours: string;
     weatherPlace: string; weatherUnits: string; weatherGeocodingUrl: string;
-    briefing: boolean; followUps: boolean; householdOnly: string; newsFeeds: string;
+    briefing: boolean; followUps: boolean; activities: boolean; householdOnly: string; newsFeeds: string;
 }
 export interface RobotBook { id: string; title: string; author: string; series: string; bytes: number; chapters: number; chapter: number; read_at: number }
 export interface BookPreview { id: string; title: string; author: string; series: string; minutes: number; chapters: string[]; start: string; middle: string }

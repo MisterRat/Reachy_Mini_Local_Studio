@@ -88,6 +88,8 @@ nav button[aria-selected=true] { background: var(--panel); color: var(--accent);
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 16px; overflow-y: auto; max-width: 980px; width: 100%; margin: 0 auto; }
 .page section { flex: none; }
 .page form { display: flex; flex-direction: column; gap: 16px; }
+.page form.row { flex-direction: row; align-items: flex-end; gap: 8px; }
+.page form.row .stack { margin: 0; text-align: left; }
 .page section > label, .page details > label { display: block; margin: 6px 0; }
 h3 { font-size: 15px; margin: 18px 0 4px; }
 .page h2 { margin: 0; }

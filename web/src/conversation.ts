@@ -159,7 +159,7 @@ function fill(s: ConversationSettings) {
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
     for (const id of ['cv-speakFirst', 'q-cv-speakFirst']) $<HTMLInputElement>(id).checked = s.speakFirst !== false;
     $<HTMLInputElement>('cv-newsFeeds').value = (s.newsFeeds || '').split(' ').join('\n');
-    for (const id of ['briefing', 'followUps'] as const) $<HTMLInputElement>(`cv-${id}`).checked = !!s[id];
+    for (const id of ['briefing', 'followUps', 'activities'] as const) $<HTMLInputElement>(`cv-${id}`).checked = !!s[id];
     const only = (s.householdOnly || 'calendar').split(',');
     for (const a of AREAS) $<HTMLInputElement>(`cv-only-${a}`).checked = only.includes(a);
     const [from, to] = (s.quietHours || '-').split('-');
@@ -183,6 +183,7 @@ function collect(): Record<string, unknown> {
         quietHours: ['cv-quietFrom', 'cv-quietTo'].map((id) => $<HTMLInputElement>(id).value).join('-').replace(/^-$/, ''),
         briefing: $<HTMLInputElement>('cv-briefing').checked,
         followUps: $<HTMLInputElement>('cv-followUps').checked,
+        activities: $<HTMLInputElement>('cv-activities').checked,
         householdOnly: AREAS.filter((a) => $<HTMLInputElement>(`cv-only-${a}`).checked).join(',') || 'none',
         name: robotName, // Reachy has one name: the robot's (Settings, Robots)
         voiceSource: $<HTMLSelectElement>('cv-voiceSource').value,
