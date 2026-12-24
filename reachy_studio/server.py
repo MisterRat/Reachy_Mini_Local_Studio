@@ -1733,7 +1733,7 @@ def create_app(state: App) -> FastAPI:
 
     @app.post("/api/app/check-update", dependencies=auth)
     async def app_check_update() -> dict[str, Any]:
-        state.update_info = await asyncio.to_thread(updates.check)
+        state.update_info = await asyncio.to_thread(updates.check, s().beta_updates)
         return state.update_info or {}
 
     # ------------------------------------------------------------ web UI

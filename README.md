@@ -319,10 +319,10 @@ Build a package for the current OS:
 when both pass, GitHub publishes the next release with the apps attached. macOS builds are
 paused (GitHub's Mac machines kept delaying releases); the code still supports the Mac, so
 adding the macOS line back to the build matrix in `.github/workflows/build.yml` brings them
-back. The
-version is `reachy_studio/__init__.py`'s if that has no release yet (raise it there for a
-bigger step, e.g. `0.3.0`), otherwise one more than the newest release's last number
-(`1.0.0` → `1.0.1`). A commit with `[skip ci]` in its message is neither built nor released.
+back. A merge
+is released as a **beta** of the next version (`1.1.0-beta.1`, `1.1.0-beta.2`, …), which GitHub
+marks as a pre-release. To publish a finished version, which becomes *Latest*, raise the version in
+`reachy_studio/__init__.py` to it (e.g. `1.1.0`, or `1.0.4` for an urgent fix) and merge. A commit with `[skip ci]` in its message is neither built nor released.
 
 | path | what |
 |---|---|

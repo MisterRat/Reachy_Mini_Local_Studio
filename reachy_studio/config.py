@@ -236,6 +236,8 @@ class Settings:
     start_minimized: bool = False
     start_with_os: bool = False
     check_updates: bool = False
+    #: Also tell about beta versions of Studio (GitHub's pre-releases).
+    beta_updates: bool = False
     #: Off (default): Studio connects by itself. It tries the robot on this network;
     #: if it doesn't answer, your relay when one is set up, otherwise it searches this
     #: network once (the robot may have a new address). On: Studio connects and
