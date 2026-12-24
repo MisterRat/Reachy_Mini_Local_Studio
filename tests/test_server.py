@@ -130,7 +130,7 @@ def test_probe_identifies_robots(fakes):
 
 def test_daemon_job_stores_the_new_token(local, config, monkeypatch):
     class FakeRobot:
-        def __init__(self, host, user, password, token=None):
+        def __init__(self, host, user, password, token=None, host_key=""):
             assert (user, password) == ("pollen", "secret")
         def check_is_reachy(self):
             pass
@@ -190,7 +190,7 @@ def test_backups_listed_and_deleted(local, config):
 
 def test_check_makes_the_first_backup(local, config, monkeypatch):
     class FakeRobot:
-        def __init__(self, host, user, password, token=None):
+        def __init__(self, host, user, password, token=None, host_key=""):
             pass
         def check_is_reachy(self):
             pass
@@ -277,7 +277,7 @@ def test_backup_folder_setting_and_picker(local, config, tmp_path):
 
 def test_wizard_connect_and_preflight(local, config, monkeypatch):
     class FakeRobot:
-        def __init__(self, host, user, password, token=None):
+        def __init__(self, host, user, password, token=None, host_key=""):
             pass
         def check_is_reachy(self):
             pass

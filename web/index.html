@@ -242,13 +242,31 @@
       <button id="rd-token-edit" class="secondary">Paste a token…</button>
     </div>
 
+    <h3>Sign-in to the robot</h3>
+    <p class="hint">Studio signs in to a Reachy Mini Wireless (over SSH) for backups, Wi-Fi, updates and settings. A new robot has user <code>pollen</code> and password <code>root</code>, the same on every Reachy Mini.</p>
+    <p id="ssh-note" class="hint"></p>
+    <div class="row">
+      <label>User <input id="ssh-user" type="text" value="pollen" size="10" autocomplete="off"></label>
+      <label>Password <input id="ssh-pass" type="password" size="22" autocomplete="off"></label>
+      <button id="ssh-trust" type="button" class="secondary">Trust this robot again</button>
+    </div>
+    <details id="ssh-change">
+      <summary>Change the robot's password</summary>
+      <div class="grid2">
+        <label class="stack">New password (8 characters or more) <input id="ssh-new" type="password" autocomplete="new-password" maxlength="128"></label>
+        <label class="stack">The same again <input id="ssh-new2" type="password" autocomplete="new-password" maxlength="128"></label>
+      </div>
+      <div class="row">
+        <button id="ssh-save" type="button">Change the password</button>
+        <button id="ssh-suggest" type="button" class="secondary">Suggest one</button>
+        <button id="ssh-new-copy" type="button" class="secondary">Copy</button>
+        <span id="ssh-new-note" class="hint"></span>
+      </div>
+      <p class="hint">Write it down somewhere safe: without it, the only way back in is resetting the robot. Studio keeps it with this computer's passwords. On another computer, type it once above.</p>
+    </details>
+
     <h3>Backups on this computer</h3>
     <p class="hint">A complete copy of the robot: both software environments, its settings and files, its Wi-Fi networks and system settings, saved on this computer and checked file by file. Studio changes nothing on the robot until a backup exists, and makes a fresh one before every software change. Backups are never deleted automatically.</p>
-    <div class="row">
-      <label>SSH user <input id="ssh-user" type="text" value="pollen" size="10"></label>
-      <label>Password <input id="ssh-pass" type="password" value="root" size="10"></label>
-      <span class="hint">Wireless robots: user <code>pollen</code>, password <code>root</code> unless you changed it.</span>
-    </div>
     <p id="bk-note" class="hint"></p>
     <div class="row">
       <button data-daemon="backup">Back up now</button>
@@ -314,7 +332,7 @@
     </div>
 
     <h3>Robot software</h3>
-    <p class="hint">These sign in to the robot over SSH with the user and password under <em>Backups on this computer</em>. Every change makes a fresh full backup first and rolls back by itself if the robot doesn't come back.</p>
+    <p class="hint">These sign in to the robot over SSH with the user and password under <em>Sign-in to the robot</em>. Every change makes a fresh full backup first and rolls back by itself if the robot doesn't come back.</p>
     <div class="row">
       <button data-daemon="status" class="secondary">Check what's installed</button>
       <button data-daemon="fork">Install the local-first daemon</button>
@@ -375,12 +393,36 @@
     <div class="grid2">
       <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
     </div>
-    <h3>Local tools (off until given an address)</h3>
+    <h3>Web search (off until given an address)</h3>
     <div class="grid2">
       <label class="stack">Web search (SearXNG address) <input id="cv-searchUrl" type="text" placeholder="http://192.168.1.20:8888"></label>
-      <label class="stack">Weather service (Open-Meteo address) <input id="cv-weatherUrl" type="text" placeholder="https://api.open-meteo.com"></label>
-      <label class="stack">Weather location (latitude,longitude) <input id="cv-weatherLocation" type="text" placeholder="e.g. 48.85,2.35"></label>
     </div>
+    <h3>Weather (off until you choose a place)</h3>
+    <p id="wx-now" class="hint"></p>
+    <div class="row wx-find">
+      <label class="stack">Country <select id="wx-country"></select></label>
+      <label class="stack">Postal code or town <input id="wx-query" type="text" autocomplete="off" maxlength="80"></label>
+      <button id="wx-find" type="button" class="secondary">Find</button>
+      <button id="wx-clear" type="button" class="secondary">Turn weather off</button>
+    </div>
+    <div id="wx-list" class="list"></div>
+    <p id="wx-note" class="hint"></p>
+    <div class="grid2">
+      <label class="stack">Temperatures in
+        <select id="cv-weatherUnits"><option value="celsius">Celsius</option><option value="fahrenheit">Fahrenheit</option></select>
+      </label>
+    </div>
+    <label class="row"><input id="wx-elsewhere" type="checkbox"> Weather in other places too ("What's the weather in Paris?")</label>
+    <p class="hint">From <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, free and without an account; place data from <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a>. It gets what you type here when you press Find, your place's coordinates when Reachy checks the weather and, with the switch above, the names of other places you ask about.</p>
+    <details class="more">
+      <summary>Advanced (coordinates, your own weather server)</summary>
+      <div class="grid2">
+        <label class="stack">Coordinates (latitude,longitude) <input id="cv-weatherLocation" type="text" placeholder="e.g. 48.85,2.35"></label>
+        <label class="stack">What Reachy calls it <input id="cv-weatherPlace" type="text" placeholder="e.g. Paris"></label>
+        <label class="stack">Weather server (Open-Meteo address) <input id="cv-weatherUrl" type="text" placeholder="https://api.open-meteo.com"></label>
+        <label class="stack">Place search server <input id="cv-weatherGeocodingUrl" type="text" placeholder="https://geocoding-api.open-meteo.com"></label>
+      </div>
+    </details>
     <div class="row">
       <button id="cv-save">Save on the robot</button>
       <a id="cv-page" class="secondary button" target="_blank" rel="noopener">Open the app's own page</a>

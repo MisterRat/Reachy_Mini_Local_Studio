@@ -236,7 +236,7 @@ async function install(what: 'software' | 'conversation') {
     const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
     try {
         const { job: jobId } = await api.daemon(id, {
-            action: it.action, sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root',
+            action: it.action, sshUser: user?.value || 'pollen', sshPassword: pass?.value || '',
         });
         let since = 0;
         for (;;) {

@@ -76,6 +76,20 @@ def test_settings_round_trip_keeps_the_rest(robot, tmp_path):
 
 
 @posix_only
+def test_weather_place_units_and_other_places_reach_the_robot(robot, tmp_path):
+    rc.write_settings(robot, {"weatherUrl": "https://api.open-meteo.com", "weatherLocation": "48.85,2.35",
+                              "weatherPlace": "Paris", "weatherUnits": "fahrenheit",
+                              "weatherGeocodingUrl": "https://geocoding-api.open-meteo.com"})
+    env = (tmp_path / rc.INSTANCE / ".env").read_text()
+    assert 'REACHY_MINI_WEATHER_PLACE="Paris"' in env and 'REACHY_MINI_WEATHER_UNITS="fahrenheit"' in env
+    assert 'REACHY_MINI_WEATHER_GEOCODING_URL="https://geocoding-api.open-meteo.com"' in env
+    assert rc.read_settings(robot)["weatherUnits"] == "fahrenheit"
+    for bad in ({"weatherLocation": "90210"}, {"weatherLocation": "95,10"}, {"weatherUnits": "kelvin"}):
+        with pytest.raises(daemon_swap.SwapError):
+            rc.clean_settings(bad)
+
+
+@posix_only
 def test_bad_settings_are_refused(robot):
     with pytest.raises(daemon_swap.SwapError, match="ws://"):
         rc.write_settings(robot, {"voiceUrl": "http://voice-server:8765"})

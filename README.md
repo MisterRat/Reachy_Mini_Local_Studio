@@ -82,7 +82,11 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   speech recognition, the AI model and speech, all OpenAI-compatible. Or *My own
   speech-to-speech server* (`ws://<host>:<port>/v1/realtime`).
 - **Settings** saved on the robot: time zone, answer only when it hears its name (follow-up
-  window), local web search (SearXNG) and weather (Open-Meteo).
+  window), local web search (SearXNG) and weather.
+- **Weather**: choose a country, type a postal code or a town and press *Find*; pick Celsius or
+  Fahrenheit, and whether Reachy may look up other places too. From Open-Meteo (free, no account;
+  place data from GeoNames). It doesn't know the postal codes of every country: type the town then.
+  Coordinates and your own Open-Meteo server are under *Advanced*.
 - **Personalities**: kept in Studio's settings file and shared by all your robots (each robot
   keeps a copy, brought in line whenever Studio connects). Pick the one Reachy uses in Quick
   settings. Each has a voice, a greeting, instructions and **Also answers to**: other ways speech
@@ -121,6 +125,19 @@ The first time Studio opens, a three-step wizard walks you through it:
 The simulator and a Reachy Mini Lite skip the backup (nothing to back up). Run it again
 any time: *Set up a robot* on the Robots tab, or AI & connections → *Run the setup wizard again*.
 Nothing you've set up is lost.
+
+## Sign-in to the robot
+
+Every Reachy Mini Wireless leaves the factory with the same SSH user and password (`pollen` /
+`root`), so anyone on your network can sign in to it. Under **Robots → Sign-in to the robot**:
+
+- **Change the robot's password**: type one or press *Suggest one*, and write it down. Studio sets
+  it over SSH, signs in with it to be sure (or puts the old one back), and keeps it in this
+  computer's credential store, never in the settings file or a log. On another computer, type it
+  once; Studio saves it when it has worked. Needs a verified backup first, like every change.
+- **The robot's identity**: Studio remembers the robot's SSH key the first time it signs in. If
+  another machine answers at the robot's address, Studio stops before sending the password. After
+  resetting, reflashing or replacing a robot, press *Trust this robot again*.
 
 ## Backups on this computer
 
@@ -169,8 +186,7 @@ settings folder), as `<robot>/<date>/`:
 ## Robot software (daemon swap)
 
 On the **Robots** tab, under *Robot software*, Studio signs in to a Reachy Mini Wireless
-over SSH (with the user and password under *Backups on this computer*; Pollen's defaults
-`pollen` / `root` are filled in) and can:
+over SSH (see [Sign-in to the robot](#sign-in-to-the-robot)) and can:
 
 - **Install the local-first daemon**: the fork, with offline mode on and an
   **access token** that other devices need. Apps running on the robot itself don't.

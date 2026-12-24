@@ -34,6 +34,7 @@ from reachy_studio import (
     cloudflare,
     daemon_swap,
     discovery,
+    places,
     privacy,
     robot_backup,
     robot_conversation,
@@ -588,13 +589,49 @@ def create_app(state: App) -> FastAPI:
         return {"id": entry.id, "name": entry.name, "host": entry.host, "apiPort": entry.api_port,
                 "signalingPort": entry.signaling_port, "tokenSet": bool(config.robot_token(entry.id)),
                 "active": entry.id == s().active_robot, "connection": entry.connection,
-                "relayName": entry.relay_name, "viaRelay": state.robots.via_relay(entry)}
+                "relayName": entry.relay_name, "viaRelay": state.robots.via_relay(entry),
+                "sshSaved": bool(config.ssh_password(entry.id)), "sshKnown": bool(entry.ssh_host_key),
+                "sshDefault": entry.ssh_default_password}
 
     def get_entry(robot_id: str) -> Any:
         entry = s().robot(robot_id)
         if entry is None:
             raise HTTPException(status_code=404, detail="no such robot")
         return entry
+
+    def ssh_robot(entry: Any, b: dict[str, Any], host: str | None = None) -> daemon_swap.Robot:
+        """Sign in to the robot over SSH: with the password typed, else the saved one, else Pollen's default.
+
+        Remembers the robot's identity the first time, and a typed password once it has worked.
+        """
+        typed, saved = str(b.get("sshPassword") or ""), config.ssh_password(entry.id)
+        password = typed or saved or "root"
+        robot = daemon_swap.Robot(host or entry.host, str(b.get("sshUser") or "pollen"), password,
+                                  token=config.robot_token(entry.id), host_key=entry.ssh_host_key)
+        key = getattr(robot, "host_key", "") or ""
+        default = password == "root"
+        if key != entry.ssh_host_key or default != entry.ssh_default_password:
+            config.update_robot(entry.id, ssh_host_key=key, ssh_default_password=default)
+        if typed and typed != (saved or "root"):
+            config.set_ssh_password(entry.id, None if default else typed)
+        return robot
+
+    @app.post("/api/robots/{robot_id}/trust-again", dependencies=auth)
+    async def robots_trust_again(robot_id: str) -> dict[str, Any]:
+        """The robot was reset, reflashed or replaced: forget its identity and its saved password."""
+        entry = get_entry(robot_id)
+        entry.ssh_host_key = ""
+        config.set_ssh_password(robot_id, None)
+        config.save()
+        return robot_json(entry)
+
+    @app.get("/api/places", dependencies=auth)
+    async def places_search(country: str = "", q: str = "") -> dict[str, Any]:
+        """Places for the weather, by country and postal code or town (asks Open-Meteo)."""
+        try:
+            return {"places": await asyncio.to_thread(places.search, country, q)}
+        except places.PlaceError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.get("/api/robots", dependencies=auth)
     async def robots_list() -> dict[str, Any]:
@@ -772,8 +809,7 @@ def create_app(state: App) -> FastAPI:
             return {"supported": False, "busy": True, "detail": "Another robot task is running."}
 
         def read() -> dict[str, Any]:
-            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
-                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            robot = ssh_robot(entry, b)
             try:
                 return {"supported": True, "wifi": robot_wifi.status(robot),
                         "networks": robot_wifi.networks(robot, rescan=bool(b.get("rescan")))}
@@ -841,8 +877,7 @@ def create_app(state: App) -> FastAPI:
             startup = entry.personality or None
             if op == "choose":
                 startup = str(params.get("name") or "") or "default"
-            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
-                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            robot = ssh_robot(entry, b)
             try:
                 out = robot_conversation.personalities(robot, "all" if op == "choose" else op, params, put, startup)
             finally:
@@ -872,8 +907,7 @@ def create_app(state: App) -> FastAPI:
         b = await request.json() if (await request.body()) else {}
 
         def work() -> dict[str, Any]:
-            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
-                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            robot = ssh_robot(entry, b)
             try:
                 held = robot_conversation.app_settings(robot)
             finally:
@@ -898,8 +932,7 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(409, "Another robot task is running; try again when it has finished.")
 
         def work() -> dict[str, Any]:
-            robot = daemon_swap.Robot(entry.host, str(b.get("sshUser") or "pollen"),
-                                      str(b.get("sshPassword") or "root"), token=config.robot_token(entry.id))
+            robot = ssh_robot(entry, b)
             try:
                 if action == "log":
                     return {"lines": privacy.robot_log(robot, str(b.get("grep") or ""),
@@ -1185,8 +1218,6 @@ def create_app(state: App) -> FastAPI:
         entry = get_entry(robot_id)
         b = await request.json()
         action = b.get("action")
-        user = str(b.get("sshUser") or "pollen")
-        password = str(b.get("sshPassword") or "root")
         titles = {"fork": "Install the local-first daemon", "pollen": "Go back to Pollen's daemon",
                   "restore": "Roll back to a backup", "new-token": "New access token",
                   "status": "Check the robot's daemon", "backups": "List backups",
@@ -1203,6 +1234,7 @@ def create_app(state: App) -> FastAPI:
                   "conversation-pollen": "Put Pollen's conversation app back on the robot",
                   "conversation-settings": "Save the conversation settings on the robot",
                   "conversation-undo": "Put back the conversation app from before",
+                  "ssh-password": "Change the robot's password",
                   "faces-on": "Turn on face recognition on the robot",
                   "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
@@ -1212,7 +1244,7 @@ def create_app(state: App) -> FastAPI:
         # back, and turning it off is often what lets a backup finish at all.
         changes = {"fork", "pollen", "restore", "new-token", "remote", "delete-backups", "restore-full",
                    "conversation-install", "conversation-pollen", "conversation-settings", "wifi-join",
-                   "faces-on", "faces-off", "conversation-undo"}
+                   "faces-on", "faces-off", "conversation-undo", "ssh-password"}
         if action in changes:
             require_backup(entry)
         if action == "restore-full":
@@ -1235,8 +1267,7 @@ def create_app(state: App) -> FastAPI:
                         "The Robot software buttons work over SSH on your home network. This "
                         "robot is set to connect through your relay; add it by its address on "
                         "your network to use them.")
-                robot = daemon_swap.Robot(entry.host, user, password,
-                                          token=config.robot_token(entry.id))
+                robot = ssh_robot(entry, b)
                 robot.check_is_reachy()
 
                 def http_robot(method: str, path: str) -> Any:
@@ -1301,6 +1332,14 @@ def create_app(state: App) -> FastAPI:
                         made = backup().name
                     return {"installed": now.describe(), "fork": now.is_fork, "tokenSupport": tokens,
                             "tokenSet": bool(token), "backup": made}
+                if action == "ssh-password":
+                    new = str(b.get("newPassword") or "")
+                    daemon_swap.change_password(robot, new)
+                    config.set_ssh_password(entry.id, new)
+                    config.update_robot(entry.id, ssh_default_password=False)
+                    emit(f"Studio keeps it in this computer's {config.secrets.backend}. On another computer, "
+                         "type it once under Robots, Sign-in to the robot.")
+                    return {"passwordChanged": True}
                 if action == "backup":
                     return {"backup": backup().name}
                 def sync_conversation_settings(robot: Any, current: dict[str, Any],
@@ -1457,7 +1496,7 @@ def create_app(state: App) -> FastAPI:
                                 pass
                         for h in dict.fromkeys(hosts):
                             try:
-                                r = daemon_swap.Robot(h, user, password, token=config.robot_token(entry.id))
+                                r = ssh_robot(entry, b, h)
                             except Exception:  # noqa: BLE001, S112 - try the next address
                                 continue
                             _, got = r.run("cat /etc/machine-id", check=False)
