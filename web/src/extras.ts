@@ -263,6 +263,8 @@ function renderVersions() {
     const box = $('versions');
     box.innerHTML = '';
     $<HTMLInputElement>('opt-check-updates').checked = checking;
+    $<HTMLInputElement>('opt-beta-updates').checked = betas;
+    $<HTMLInputElement>('opt-beta-updates').disabled = !checking;
     const rows: Row[] = [];
     const u = studioUpdate;
     const current = u?.current ?? appVersion;
@@ -272,7 +274,7 @@ function renderVersions() {
         rows.push({ name: 'Studio', text: `Studio: ${current}. Couldn't check: ${u.error ?? 'no answer'}.`, update: false });
     } else if (u?.available && u.latest) {
         const url = u.url;
-        rows.push({ name: 'Studio', text: `Studio: ${current}. Update ready: ${u.latest}.`, update: true,
+        rows.push({ name: 'Studio', text: `Studio: ${current}. Update ready: ${u.latest}${u.beta ? ' (beta)' : ''}.`, update: true,
             act: url ? () => window.open(url, '_blank', 'noopener') : undefined, label: 'Update' });
     } else {
         rows.push({ name: 'Studio', text: u ? `Studio: ${current}, up to date.` : `Studio: ${current}. Checking…`, update: false });
@@ -307,11 +309,14 @@ function renderVersions() {
 }
 
 let appVersion = '';
+let betas = false;
 
 async function loadUpdateChecks() {
     try {
         const [settings, app] = await Promise.all([api.settings(), api.app()]);
-        checking = !!(settings as unknown as { check_updates?: boolean }).check_updates;
+        const saved = settings as unknown as { check_updates?: boolean; beta_updates?: boolean };
+        checking = !!saved.check_updates;
+        betas = !!saved.beta_updates;
         appVersion = app.version;
         studioUpdate = checking ? (app.update ?? null) : null;
         if (checking && !studioUpdate) studioUpdate = await api.checkUpdate().catch(() => null);
@@ -330,16 +335,19 @@ async function refreshQuick() {
 
 export function initExtras() {
     $('moves-stop').onclick = () => void stopMove();
-    $<HTMLInputElement>('opt-check-updates').onchange = async () => {
+    const changed = async () => {
         checking = $<HTMLInputElement>('opt-check-updates').checked;
+        betas = $<HTMLInputElement>('opt-beta-updates').checked;
         studioUpdate = null;
         renderVersions();
         try {
-            await api.saveSettings({ check_updates: checking });
+            await api.saveSettings({ check_updates: checking, beta_updates: betas });
             if (checking) studioUpdate = await api.checkUpdate();
         } catch { /* the row says it couldn't check */ }
         renderVersions();
     };
+    $<HTMLInputElement>('opt-check-updates').onchange = changed;
+    $<HTMLInputElement>('opt-beta-updates').onchange = changed;
     void loadUpdateChecks();
     $<HTMLDetailsElement>('moves').addEventListener('toggle', () => {
         if ($<HTMLDetailsElement>('moves').open) void loadMoves();

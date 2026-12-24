@@ -277,7 +277,7 @@ export interface OAuthInfo {
     enabled: boolean; problem: string | null; url: string | null;
     clients: Array<{ client_id: string; name: string }>;
 }
-export interface UpdateInfo { ok?: boolean; current?: string; latest?: string; available?: boolean; url?: string; error?: string; note?: string }
+export interface UpdateInfo { ok?: boolean; current?: string; latest?: string; available?: boolean; beta?: boolean; url?: string; error?: string; note?: string }
 export interface AppInfo {
     version: string; platform: string; secretStore: string; lanAddresses: string[];
     settingsFolder: string; update: UpdateInfo | null;
