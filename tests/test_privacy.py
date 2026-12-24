@@ -87,3 +87,28 @@ def test_the_robot_log_limit_sends_the_password_on_stdin_only():
     assert "MaxRetentionSec=24h" in robot.ran[0] and "--vacuum-time=24h" in robot.ran[0]
     with pytest.raises(ValueError):
         privacy.delete_robot_item(robot, "people")  # people are managed one by one, not here
+
+
+def test_timers_and_lists_are_listed_and_deleted_by_the_robot_software():
+    """They share a file the robot software holds in memory: deleting the file would bring them back."""
+    commands = []
+
+    class Robot:
+        answer = "200"
+
+        def run(self, cmd, **_):
+            commands.append(cmd)
+            if cmd.startswith("cd ~ && for p"):
+                return 0, f"120\t{privacy.AGENDA}\n"
+            if "agenda.json" in cmd:
+                return 0, "0 3\n"
+            return 0, self.answer if "curl" in cmd else ""
+
+    robot = Robot()
+    items = privacy.robot_inventory(robot)["items"]
+    assert [i["id"] for i in items] == ["lists"] and items[0]["deletable"]
+    privacy.delete_robot_item(robot, "lists")
+    assert commands[-1].endswith("-X DELETE http://127.0.0.1:8000/api/agenda/lists")
+    robot.answer = "000"
+    with pytest.raises(RuntimeError):
+        privacy.delete_robot_item(robot, "timers")

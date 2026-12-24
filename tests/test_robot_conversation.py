@@ -90,6 +90,21 @@ def test_weather_place_units_and_other_places_reach_the_robot(robot, tmp_path):
 
 
 @posix_only
+def test_speaking_first_is_on_until_switched_off(robot, tmp_path):
+    assert rc.read_settings(robot)["speakFirst"] is True and rc.clean_settings({})["speakFirst"] == "true"
+    saved = rc.write_settings(robot, {"speakFirst": False, "quietHours": "22:00-07:00"})
+    assert saved["speakFirst"] is False
+    env = (tmp_path / rc.INSTANCE / ".env").read_text()
+    assert 'REACHY_MINI_SPEAK_FIRST="false"' in env and 'REACHY_MINI_QUIET_HOURS="22:00-07:00"' in env
+    # Settings saved by an older Studio, and the robot's, count as the same: no needless restart.
+    same = rc.clean_settings({"speakFirst": "false", "quietHours": "22:00-07:00"})
+    assert rc.clean_settings(rc.read_settings(robot)) == same
+    for bad in ("22:00-", "10pm-7am", "24:00-07:00"):
+        with pytest.raises(daemon_swap.SwapError):
+            rc.clean_settings({"quietHours": bad})
+
+
+@posix_only
 def test_bad_settings_are_refused(robot):
     with pytest.raises(daemon_swap.SwapError, match="ws://"):
         rc.write_settings(robot, {"voiceUrl": "http://voice-server:8765"})

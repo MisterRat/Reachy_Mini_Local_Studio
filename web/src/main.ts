@@ -5,6 +5,7 @@ import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
 import { initConversation, isTalking } from './conversation.js';
 import { initEditMenu } from './editmenu.js';
+import { initAgenda } from './agenda.js';
 import { initExtras } from './extras.js';
 import { initFaceHelper } from './facehelper.js';
 import { initPrivacy } from './privacy.js';
@@ -452,6 +453,7 @@ async function start() {
         ['the dashboard', () => { if (auto) startDashboard(); }],
         ['the 3D view', () => initLive3d(() => !!config?.robot)],
         ['Quick settings', initExtras],
+        ['Timers and lists', initAgenda],
         ['the Edit menu', initEditMenu],
         ['the conversation controls', () => initConversationLive({ addMessage })],
         ['face recognition', initFaceHelper],
@@ -549,6 +551,7 @@ const PANELS: Array<[string, string, string]> = [  // switch, saved as, panel
     ['opt-3d', 'show3d', 'live3d'],
     ['opt-expressions', 'show-expressions', 'moves'],
     ['opt-manual', 'show-manual', 'manual'],
+    ['opt-agenda', 'show-agenda', 'agenda'],
 ];
 function applyLayout() {
     let side = cameraView.checked;
@@ -565,7 +568,7 @@ for (const [sw, key, panel] of PANELS) {
     input.onchange = () => {
         store.set(key, input.checked ? '1' : '0');
         applyLayout();
-        if (input.checked && panel === 'moves') $<HTMLDetailsElement>('moves').dispatchEvent(new Event('toggle'));
+        if (input.checked && (panel === 'moves' || panel === 'agenda')) $(panel).dispatchEvent(new Event('toggle'));
     };
 }
 /** Show the window the way it was left (again once the saved choices have loaded). */

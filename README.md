@@ -83,6 +83,14 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   speech-to-speech server* (`ws://<host>:<port>/v1/realtime`).
 - **Settings** saved on the robot: time zone, answer only when it hears its name (follow-up
   window), local web search (SearXNG) and weather.
+- **Timers, alarms, reminders and lists**: ask Reachy ("Ten minutes for the pasta", "Add milk to the
+  shopping list"), or use the card on the Reachy tab (Quick settings → Look → *Show timers and
+  lists*). The robot keeps them and rings by itself, with Studio closed and the AI server off;
+  touch an antenna to stop it. Needs our robot software. Not for medicine or safety.
+- **Speaking first**: Reachy may greet people it knows; switch it off in Quick settings, or set quiet
+  hours. Timers, alarms and reminders are always said.
+- **Stop listening**: ask Reachy for some privacy, or use the button in Quick settings: microphone and
+  camera off in the conversation app until the time is up or an antenna is touched.
 - **Weather**: choose a country, type a postal code or a town and press *Find*; pick Celsius or
   Fahrenheit, and whether Reachy may look up other places too. From Open-Meteo (free, no account;
   place data from GeoNames). It doesn't know the postal codes of every country: type the town then.

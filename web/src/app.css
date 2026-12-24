@@ -272,5 +272,11 @@ button.flash { animation: flash-ring 0.8s ease-in-out 3; }
 ul.missed { list-style: none; padding: 0; margin: 0 0 8px; }
 ul.missed li { display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--muted, #666); }
 
+.agenda .item .spacer { flex: 1; }
+.agenda-form { align-items: flex-end; }
+.agenda-form .stack { margin: 0; }
+.agenda-form .grow { flex: 1; min-width: 120px; }
 .wx-find { align-items: flex-end; }
 .wx-find .stack { flex: 1; max-width: 300px; margin: 0; }
+.agenda .stack, #ssh-change .stack { align-items: stretch; text-align: left; }
+input[type=time] { font: inherit; color: inherit; background: var(--panel, transparent); border: 1px solid var(--line, #d9d2ee); border-radius: 10px; padding: 7px 10px; }

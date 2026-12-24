@@ -29,6 +29,7 @@ JOURNALD_TEXT = (
     "[Journal]\nMaxRetentionSec=24h\nMaxFileSec=1h\n"
 )
 APP_DIR = ".config/reachy_mini/conversation_app"
+AGENDA = ".config/reachy_mini/agenda.json"
 _STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})")
 
 
@@ -193,6 +194,13 @@ ROBOT_ITEMS: dict[str, dict[str, Any]] = {
     "oldmemory": {"name": "Old general memory", "path": f"{APP_DIR}/memory.v1.json", "kept": "Not used any more",
                   "what": "Facts about \"the user\" from before memories were kept per person.", "personal": True,
                   "deletable": True},
+    "timers": {"name": "Timers, alarms and reminders", "path": AGENDA, "agenda": "items",
+               "kept": "Until they have rung and been heard; repeating ones until you delete them",
+               "what": "What you asked Reachy to remind you of, and when. See them on the Reachy tab.",
+               "personal": True, "deletable": True},
+    "lists": {"name": "Lists and notes", "path": AGENDA, "agenda": "lists", "kept": "Until you delete them",
+              "what": "Your shopping, to-do and other lists. See them on the Reachy tab.",
+              "personal": True, "deletable": True},
     "settings": {"name": "Conversation app settings", "path": APP_DIR, "kept": "Until you change them",
                  "what": "The app's choices, personalities you made and the voice bridge settings (AI, speech and "
                  "voice server addresses and keys).", "personal": False, "deletable": False},
@@ -229,7 +237,7 @@ def robot_log(robot: Any, grep: str = "", limit: int = 2000) -> list[str]:
 
 def robot_inventory(robot: Any) -> dict[str, Any]:
     """What the robot keeps, with sizes, and whether its log is limited to 24 hours."""
-    paths = " ".join(shlex.quote(i["path"]) for i in ROBOT_ITEMS.values())
+    paths = " ".join(dict.fromkeys(shlex.quote(i["path"]) for i in ROBOT_ITEMS.values()))
     _c, du = robot.run(f"cd ~ && for p in {paths}; do [ -e \"$p\" ] && du -sb \"$p\"; done", check=False)
     sizes = {}
     for line in du.splitlines():
@@ -241,8 +249,13 @@ def robot_inventory(robot: Any) -> dict[str, Any]:
     _c, journal = robot.run(f"journalctl --disk-usage 2>/dev/null; test -f {JOURNALD_CONF} && echo LIMITED",
                             check=False)
     _c, oldest = robot.run("journalctl -o short-iso --no-pager -q | head -n 1", check=False)
+    _c, agenda = robot.run(f"python3 -c \"import json;a=json.load(open('{AGENDA}'));"
+                           "print(len(a['items']),sum(map(len,a['lists'].values())))\" 2>/dev/null", check=False)
+    counts = dict(zip(("items", "lists"), agenda.split(), strict=False))
     items = []
     for item_id, it in ROBOT_ITEMS.items():
+        if "agenda" in it and counts.get(it["agenda"], "0") == "0":
+            continue  # the robot's timers and lists share a file: show the ones that hold something
         if it["path"] in sizes:
             entry = {"id": item_id, **it, "bytes": sizes[it["path"]]}
             if item_id == "people" and people.strip().isdigit():
@@ -275,6 +288,14 @@ def delete_robot_item(robot: Any, item_id: str) -> None:
     it = ROBOT_ITEMS.get(item_id)
     if it is None or not it["deletable"]:
         raise ValueError(f"{item_id!r} can't be deleted here.")
+    if "agenda" in it:
+        # The robot software holds these too, and would write them back: it deletes them itself.
+        # (On the robot no access token is needed.)
+        _c, out = robot.run("curl -s -m 10 -o /dev/null -w '%{http_code}' -X DELETE "
+                            f"http://127.0.0.1:8000/api/agenda/{it['agenda']}", check=False)
+        if out.strip()[-3:] != "200":
+            raise RuntimeError("The robot software didn't answer; try again when it runs.")
+        return
     robot.run(f"cd ~ && rm -rf -- {shlex.quote(it['path'])}", timeout=120)
 
 
