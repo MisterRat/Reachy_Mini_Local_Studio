@@ -55,9 +55,14 @@ ENV_KEYS: dict[str, str] = {
     "weatherGeocodingUrl": "REACHY_MINI_WEATHER_GEOCODING_URL",
     "speakFirst": "REACHY_MINI_SPEAK_FIRST",
     "quietHours": "REACHY_MINI_QUIET_HOURS",
+    "briefing": "REACHY_MINI_BRIEFING",
+    "followUps": "REACHY_MINI_FOLLOW_UPS",
+    "householdOnly": "REACHY_MINI_HOUSEHOLD_ONLY",
+    "newsFeeds": "REACHY_MINI_NEWS_FEEDS",
     "timezone": "TZ",
 }
-BOOL_FIELDS = {"nameMode", "speakFirst"}
+BOOL_FIELDS = {"nameMode", "speakFirst", "briefing", "followUps"}
+HOUSEHOLD_AREAS = ("calendar", "lists", "timers")  # what can be for the household only; the default: calendar
 ON_UNLESS_SAID = {"speakFirst"}  # switches that are on when nothing was ever chosen
 _QUIET = re.compile(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d")
 
@@ -216,6 +221,14 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
             out[field] = str(v or "").strip()
     if out["quietHours"] and not _QUIET.fullmatch(out["quietHours"]):
         raise daemon_swap.SwapError("Quiet hours: choose both a start and an end, or neither.")
+    only = [a.strip() for a in (out["householdOnly"] or "calendar").split(",") if a.strip()]
+    if not set(only) <= {*HOUSEHOLD_AREAS, "none"}:
+        raise daemon_swap.SwapError("Only for the household: calendar, lists or timers.")
+    out["householdOnly"] = ",".join(a for a in HOUSEHOLD_AREAS if a in only) or "none"
+    feeds = out["newsFeeds"].split()
+    if len(feeds) > 10 or not all(f.startswith(("https://", "http://")) and '"' not in f for f in feeds):
+        raise daemon_swap.SwapError("News sources: up to 10 addresses that start with https://, one on each line.")
+    out["newsFeeds"] = " ".join(feeds)
     if out["weatherUnits"] not in ("", "celsius", "fahrenheit"):
         raise daemon_swap.SwapError("Weather units: celsius or fahrenheit.")
     if out["weatherLocation"]:
@@ -245,6 +258,56 @@ def write_settings(robot: Any, values: dict[str, Any], servers: dict[str, Any] |
     else:
         bridge = {"enabled": False}
     return _settings_call(robot, clean, bridge)
+
+
+# ------------------------------------------------------------------ calendars
+
+MAX_CALENDARS = 10
+CALENDAR_FILE = f"{INSTANCE}/calendar.json"  # the links: secrets, readable by the app only
+
+# Reads {"home", "file", "links"} on stdin; writes the links if they differ. Prints whether it changed them.
+_CALENDARS = r"""
+import json, os, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+path = Path(req["home"]) / req["file"]
+want = {"links": req["links"]}
+try:
+    have = json.loads(path.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    have = {"links": []}
+if have != want:
+    if want["links"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(want, f)
+        tmp.replace(path)
+    else:
+        path.unlink(missing_ok=True)
+print("CHANGED" if have != want else "SAME")
+"""
+
+
+def clean_calendar(name: str, url: str) -> dict[str, str]:
+    """Check a calendar link: {"name", "url"}."""
+    name, url = " ".join(name.split())[:60], url.strip()
+    if url.lower().startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    if not re.fullmatch(r"https?://[^\s/]+/\S+", url) or len(url) > 1000:
+        raise daemon_swap.SwapError("Paste the calendar's whole link; it starts with https:// or webcal://.")
+    return {"name": name, "url": url}
+
+
+def put_calendars(robot: Any, links: list[dict[str, str]]) -> bool:
+    """Make the robot's calendar links these; True if they were different. (Sent on stdin, never logged.)"""
+    req = {"home": robot.home(), "file": CALENDAR_FILE, "links": links}
+    buf = io.BytesIO()
+    code, _err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_CALENDARS)}", buf,
+                                   stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't save the calendar links on the robot (exit {code}).")
+    return "CHANGED" in buf.getvalue().decode()
 
 
 # ------------------------------------------------------------------ personalities

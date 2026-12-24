@@ -139,12 +139,14 @@ def local_inventory(folder: Path) -> list[dict[str, Any]]:
             for b in sorted(p for p in robot.iterdir() if p.is_dir() and p.name != "conversation-app"):
                 add(f"backup:{robot.name}/{b.name}", f"Robot software backup, {_when(b.name)}",
                     "A copy of the robot's software (and its saved Wi-Fi networks) from before an update, "
-                    "to undo it.", b, "Until you delete it")
+                    "to undo it. Can still hold what you deleted on the robot since: people, "
+                    "timers, lists.", b, "Until you delete it")
             conv = robot / "conversation-app"
             for t in sorted(conv.glob("*.tar.gz")) if conv.is_dir() else []:
                 add(f"convbackup:{robot.name}/{t.name}", f"Conversation app backup, {_when(t.name)}",
                     "The conversation app and its settings from before an update, including People Reachy "
-                    "knows (their faceprints and what Reachy remembers about them).", t, "The last 5",
+                    "knows (their faceprints and what Reachy remembers about them) and "
+                    "the calendar links. Can still hold what you deleted on the robot since.", t, "The last 5",
                     personal=True)
     add("downloads", "Downloads", "Robot software and conversation app installers, and the two face models "
         "(no personal data).", folder / "downloads", "Until you delete them")
@@ -186,8 +188,14 @@ def delete_local(folder: Path, item_id: str) -> None:
 ROBOT_ITEMS: dict[str, dict[str, Any]] = {
     "people": {"name": "People Reachy knows", "path": f"{APP_DIR}/faces/people.json", "kept": "Until you delete them",
                "what": "Each person's name, faceprints (numbers worked out from a face, never pictures) and what "
-               "Reachy remembers about them. Manage them person by person in Conversation app, People Reachy knows.",
+               "Reachy remembers about them; messages waiting for them and what Reachy will ask them about (both "
+               "deleted once said, or after 30 days). Manage them person by person in "
+               "Conversation app, People Reachy knows.",
                "personal": True, "deletable": False},
+    "calendar": {"name": "Calendar links", "path": f"{APP_DIR}/calendar.json", "kept": "Until you remove them",
+                 "what": "The secret links Reachy reads your calendars with. The events themselves are read when "
+                 "needed and never kept. Deleting removes the links from Studio too.",
+                 "personal": True, "deletable": True},
     "heard": {"name": "Recordings of what Reachy heard", "path": f"{APP_DIR}/heard", "kept": "24 hours, last 10",
               "what": "Only while sound recording is switched on: the last few things Reachy heard, to check its mic.",
               "personal": True, "deletable": True},

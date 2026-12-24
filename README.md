@@ -89,6 +89,11 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   touch an antenna to stop it. Needs our robot software. Not for medicine or safety.
 - **Speaking first**: Reachy may greet people it knows; switch it off in Quick settings, or set quiet
   hours. Timers, alarms and reminders are always said.
+- **Messages for people**: "When you see Sam, tell him the parcel came." Reachy says it the next time it
+  recognises Sam. Needs *Recognise people*.
+- **Good-morning briefing, calendar, news, follow-ups**: each off until you turn it on in Settings →
+  Conversation app. The calendar is read-only, from its secret iCal link, and only for people you mark as
+  household; Reachy keeps no events.
 - **Stop listening**: ask Reachy for some privacy, or use the button in Quick settings: microphone and
   camera off in the conversation app until the time is up or an antenna is touched.
 - **Weather**: choose a country, type a postal code or a town and press *Find*; pick Celsius or

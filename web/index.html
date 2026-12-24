@@ -466,10 +466,40 @@
         <label class="stack">Place search server <input id="cv-weatherGeocodingUrl" type="text" placeholder="https://geocoding-api.open-meteo.com"></label>
       </div>
     </details>
+    <h3>News (off until you add a source)</h3>
+    <label class="stack">News sources: addresses of RSS or Atom feeds, one on each line <textarea id="cv-newsFeeds" rows="2" placeholder="https://example.org/news.xml"></textarea></label>
+    <div class="row"><button id="news-check" type="button" class="secondary small">Check</button> <span id="news-note" class="hint">Most news sites have one: look for "RSS" on their page. Save first, then check.</span></div>
+    <h3>For the household</h3>
+    <label><input id="cv-briefing" type="checkbox"> Good-morning briefing: weather, calendar and reminders, the first time Reachy sees someone of the household between 5:00 and 12:00</label>
+    <label><input id="cv-followUps" type="checkbox"> Follow-ups: Reachy may note something you tell it about, like a trip, and ask later how it went</label>
+    <p>Only the household may use:</p>
+    <div class="row">
+      <label><input id="cv-only-calendar" type="checkbox" checked> Calendar</label>
+      <label><input id="cv-only-lists" type="checkbox"> Lists</label>
+      <label><input id="cv-only-timers" type="checkbox"> Timers and alarms</label>
+    </div>
+    <p class="hint">Needs <em>Recognise people</em>. Mark who belongs to the household under People Reachy knows. This is a convenience, not a lock: a face can be mistaken, and with <em>Recognise people</em> off, everyone may ask. Nothing from the calendar is said while Reachy sees someone it doesn't know.</p>
     <div class="row">
       <button id="cv-save">Save on the robot</button>
       <a id="cv-page" class="secondary button" target="_blank" rel="noopener">Open the app's own page</a>
     </div>
+  </section>
+
+  <section>
+    <h2>Calendar</h2>
+    <p class="hint">Reachy can tell you what's on ("What's on tomorrow?"). It only reads, and keeps no events. The link is a secret: Studio keeps it in this computer's credential store, and a copy goes on the robot.</p>
+    <div id="cal-list" class="list"></div>
+    <div class="row">
+      <label class="stack">Name <input id="cal-name" type="text" maxlength="60" placeholder="e.g. Family"></label>
+      <label class="stack grow">Calendar link (iCal, ends in .ics) <input id="cal-url" type="password" autocomplete="off" placeholder="https://… or webcal://…"></label>
+      <button id="cal-add" type="button" class="secondary">Add</button>
+      <button id="cal-check" type="button" class="secondary">Check</button>
+    </div>
+    <p id="cal-note" class="hint"></p>
+    <details class="more">
+      <summary>Where to find the link</summary>
+      <p class="hint">Look in your calendar's settings on the web for an iCal or ICS link. In Google Calendar it is the calendar's <em>Secret address in iCal format</em>. Outlook.com gives one when you publish a calendar, and iCloud when you make one public; anyone who gets that link can read the calendar.</p>
+    </details>
   </section>
 
   <section>
