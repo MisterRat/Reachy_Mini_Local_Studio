@@ -158,6 +158,11 @@ class RobotEntry:
     #: Studio's copy of the conversation app's own settings file (language, gestures,
     #: camera, face recognition, …): the app keeps a copy on the robot.
     app_settings: dict[str, Any] = field(default_factory=dict)
+    #: The robot's SSH key ("type base64"), remembered the first time Studio signed in:
+    #: another key at its address is another machine, and gets no password.
+    ssh_host_key: str = ""
+    #: It still has Pollen's default SSH password, last time Studio signed in.
+    ssh_default_password: bool = False
 
     @classmethod
     def create(cls, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443) -> RobotEntry:
@@ -345,6 +350,13 @@ class Config:
     def set_robot_token(self, robot_id: str, token: str | None) -> None:
         self.secrets.set(f"robot:{robot_id}", token)
 
+    def ssh_password(self, robot_id: str) -> str | None:
+        """The robot's SSH password, once it isn't Pollen's default any more."""
+        return self.secrets.get(f"robot-ssh:{robot_id}")
+
+    def set_ssh_password(self, robot_id: str, password: str | None) -> None:
+        self.secrets.set(f"robot-ssh:{robot_id}", password)
+
     def add_robot(self, name: str, host: str, api_port: int = 8000, signaling_port: int = 8443,
                   token: str | None = None) -> RobotEntry:
         with self._lock:
@@ -362,11 +374,14 @@ class Config:
             entry = self.settings.robot(robot_id)
             if entry is None:
                 raise KeyError(robot_id)
-            for k in ("name", "host", "relay_name", "software_ref", "conversation_release", "conversation_voice"):
+            for k in ("name", "host", "relay_name", "software_ref", "conversation_release", "conversation_voice",
+                      "ssh_host_key"):
                 if k in changes and changes[k] is not None:
                     setattr(entry, k, str(changes[k]).strip())
             if changes.get("personality") is not None:
                 entry.personality = str(changes["personality"]).strip()
+            if changes.get("ssh_default_password") is not None:
+                entry.ssh_default_password = bool(changes["ssh_default_password"])
             if isinstance(changes.get("robot_settings"), dict):
                 entry.robot_settings = dict(changes["robot_settings"])
             if isinstance(changes.get("app_settings"), dict):
@@ -389,6 +404,7 @@ class Config:
             if self.settings.active_robot == robot_id:
                 self.settings.active_robot = self.settings.robots[0].id if self.settings.robots else None
         self.secrets.delete(f"robot:{robot_id}")
+        self.secrets.delete(f"robot-ssh:{robot_id}")
         self.save()
 
     # ---------------------------------------------------------- remote access

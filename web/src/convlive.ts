@@ -75,7 +75,7 @@ function setAvailable(up: boolean) {
 function ssh() {
     const user = document.getElementById('ssh-user') as HTMLInputElement | null;
     const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
-    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
+    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || '' };
 }
 
 /** Keep a change just made through the app (language, gestures, camera) in Studio's master copy. */

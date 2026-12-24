@@ -49,6 +49,9 @@ ENV_KEYS: dict[str, str] = {
     "searchUrl": "REACHY_MINI_SEARCH_URL",
     "weatherUrl": "REACHY_MINI_WEATHER_URL",
     "weatherLocation": "REACHY_MINI_WEATHER_LOCATION",
+    "weatherPlace": "REACHY_MINI_WEATHER_PLACE",
+    "weatherUnits": "REACHY_MINI_WEATHER_UNITS",
+    "weatherGeocodingUrl": "REACHY_MINI_WEATHER_GEOCODING_URL",
     "timezone": "TZ",
 }
 BOOL_FIELDS = {"nameMode"}
@@ -204,6 +207,16 @@ def clean_settings(values: dict[str, Any]) -> dict[str, Any]:
                 raise daemon_swap.SwapError("Follow-up window: a number of seconds, please.") from None
         else:
             out[field] = str(v or "").strip()
+    if out["weatherUnits"] not in ("", "celsius", "fahrenheit"):
+        raise daemon_swap.SwapError("Weather units: celsius or fahrenheit.")
+    if out["weatherLocation"]:
+        try:
+            lat, lon = (float(x) for x in out["weatherLocation"].split(","))
+        except ValueError:
+            lat = lon = 999.0
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise daemon_swap.SwapError("Weather coordinates: latitude,longitude, e.g. 48.85,2.35. "
+                                        "Or find your place by country and postal code.")
     out["voiceSource"] = "builtin" if values.get("voiceSource") == "builtin" else "server"
     if out["voiceSource"] == "builtin":
         out["voiceUrl"] = BRIDGE_URL

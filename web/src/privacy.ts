@@ -8,7 +8,7 @@ let cfg: StudioConfig | null = null;
 function ssh() {
     const user = document.getElementById('ssh-user') as HTMLInputElement | null;
     const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
-    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
+    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || '' };
 }
 
 function size(bytes: number): string {

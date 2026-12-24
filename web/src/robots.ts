@@ -9,7 +9,7 @@ let selected: string | null = null; // robot shown in the detail panel
 let jobRunning = false;
 // Backups of the robot shown in the detail panel; changes stay blocked until one is verified.
 let backupInfo: BackupList | null = null;
-const CHANGES = new Set(['fork', 'pollen', 'restore', 'new-token', 'remote', 'delete-backups', 'restore-full']);
+const CHANGES = new Set(['fork', 'pollen', 'restore', 'new-token', 'remote', 'delete-backups', 'restore-full', 'ssh-password']);
 
 export async function refreshRobots(): Promise<Robot[]> {
     const data = await api.robots();
@@ -46,10 +46,30 @@ function renderList() {
     }
 }
 
+let sshFor: string | null = null; // whose password the sign-in boxes are for
+
+function renderSignIn(r: Robot) {
+    if (sshFor !== r.id) {
+        sshFor = r.id;
+        for (const id of ['ssh-pass', 'ssh-new', 'ssh-new2']) $<HTMLInputElement>(id).value = '';
+        $('ssh-new-note').textContent = '';
+    }
+    $<HTMLInputElement>('ssh-pass').placeholder = r.sshSaved ? 'saved on this computer' : "Pollen's default (root)";
+    $('ssh-note').textContent = r.sshDefault
+        ? "This robot still has Pollen's default password, so anyone on your network can sign in to it. Change it below."
+        : r.sshSaved ? "This robot has its own password, saved with this computer's passwords." : '';
+    $('ssh-note').className = r.sshDefault ? 'hint warn' : 'hint';
+    $<HTMLButtonElement>('ssh-trust').disabled = !r.sshKnown;
+    $('ssh-trust').title = r.sshKnown
+        ? 'After resetting, reflashing or replacing the robot: forget its identity and its saved password'
+        : 'Studio remembers the robot the next time it signs in';
+}
+
 function renderDetail() {
     const r = robots.find((x) => x.id === selected);
     show($('robot-detail'), !!r);
     if (!r) return;
+    renderSignIn(r);
     $('rd-title').textContent = r.name;
     if (wifiLoaded.id !== r.id || Date.now() - wifiLoaded.at > 60_000) void loadWifi(r);
     $<HTMLInputElement>('rd-name').value = r.name;
@@ -120,6 +140,12 @@ async function loadWifi(r: Robot, rescan = false) {
     }
     wifiLoaded = { id: r.id, at: Date.now() };
     renderWifi(now.wifi);
+    // Signing in just told Studio about its password: say so now, not at the next refresh.
+    void api.robots().then((d) => {
+        robots = d.robots;
+        const now = robots.find((x) => x.id === r.id);
+        if (now && selected === r.id) renderSignIn(now);
+    }).catch(() => {});
     const list = $('wifi-list');
     list.innerHTML = '';
     for (const n of now.networks ?? []) {
@@ -282,9 +308,35 @@ const CONFIRM: Record<string, string> = {
     remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
 };
 
-async function runDaemon(action: string) {
-    if (!selected || jobRunning) return;
-    if (CONFIRM[action] && !(await confirmBox(CONFIRM[action], 'Go ahead'))) return;
+/** A password that is easy to type on another computer: 20 characters without look-alikes, about 98 random bits. */
+function suggestPassword(): string {
+    const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const out: string[] = [];
+    while (out.length < 20) {
+        const byte = crypto.getRandomValues(new Uint8Array(1))[0]!;
+        if (byte < 248) out.push(letters[byte % letters.length]!); // 248 = 8 x 31: every letter as likely
+    }
+    return out.join('').replace(/(.{5})(?=.)/g, '$1-');
+}
+
+async function changePassword() {
+    const note = $('ssh-new-note');
+    const [one, two] = [$<HTMLInputElement>('ssh-new').value, $<HTMLInputElement>('ssh-new2').value];
+    if (one.length < 8) { note.textContent = 'At least 8 characters, please.'; return; }
+    if (one !== two) { note.textContent = "The two don't match."; return; }
+    note.textContent = '';
+    if (!(await confirmBox('Change the password of this robot?\n\nWrite the new one down first. Other computers and programs that '
+        + 'sign in to the robot with the old password will need the new one.', 'Change it'))) return;
+    const result = await runDaemon('ssh-password');
+    if (result?.passwordChanged) {
+        for (const id of ['ssh-pass', 'ssh-new', 'ssh-new2']) $<HTMLInputElement>(id).value = '';
+        note.textContent = 'Changed.';
+    } else note.textContent = 'Not changed: see the task below.';
+}
+
+async function runDaemon(action: string): Promise<Record<string, unknown> | null> {
+    if (!selected || jobRunning) return null;
+    if (CONFIRM[action] && !(await confirmBox(CONFIRM[action], 'Go ahead'))) return null;
     const body: Record<string, unknown> = {
         action, sshUser: $<HTMLInputElement>('ssh-user').value, sshPassword: $<HTMLInputElement>('ssh-pass').value,
     };
@@ -294,20 +346,21 @@ async function runDaemon(action: string) {
         body.ssid = $<HTMLInputElement>('wifi-ssid').value.trim();
         body.wifiPassword = $<HTMLInputElement>('wifi-pass').value;
     }
+    if (action === 'ssh-password') body.newPassword = $<HTMLInputElement>('ssh-new').value;
     let jobId: string;
     try {
         jobId = (await api.daemon(selected, body)).job;
     } catch (e) {
         void alertBox(e instanceof ApiError && e.status === 409 && !/backup/i.test(errText(e))
             ? 'Another robot task is still running.' : errText(e));
-        return;
+        return null;
     }
-    await followJob(jobId, action);
+    return followJob(jobId, action);
 }
 
 /** Show a robot task's progress in the job panel until it ends. Also used for a task
  *  started somewhere else (the setup wizard, or before this window was opened). */
-async function followJob(jobId: string, action: string) {
+async function followJob(jobId: string, action: string): Promise<Record<string, unknown> | null> {
     jobRunning = true;
     const done = working();
     setDaemonButtons(false);
@@ -315,7 +368,7 @@ async function followJob(jobId: string, action: string) {
     $('job').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     $('job-log').textContent = '';
     let since = 0;
-    let job: Job;
+    let job: Job | null = null;
     try {
         for (;;) {
             job = await api.job(jobId, since);
@@ -344,6 +397,7 @@ async function followJob(jobId: string, action: string) {
         if (selected) await loadBackups(selected);
         await afterChange();
     }
+    return job?.result ?? null;
 }
 
 /** Pick up a task that is running without this tab following it. */
@@ -444,6 +498,25 @@ export function showRelayButton(mode: string) {
 export function initRobots() {
     $('relay-robots').onclick = () => void relayRobots();
     $('setup-robot').onclick = () => openWizard();
+    $('ssh-save').onclick = () => void changePassword();
+    $('ssh-suggest').onclick = () => {
+        const made = suggestPassword();
+        for (const id of ['ssh-new', 'ssh-new2']) $<HTMLInputElement>(id).value = made;
+        $<HTMLInputElement>('ssh-new').type = 'text'; // to write it down
+        $('ssh-new-note').textContent = 'Write it down, then press "Change the password".';
+    };
+    $('ssh-new-copy').onclick = () => {
+        const v = $<HTMLInputElement>('ssh-new').value;
+        if (v) void copy(v, $('ssh-new-copy'));
+    };
+    $('ssh-trust').onclick = async () => {
+        const r = robots.find((x) => x.id === selected);
+        if (!r || !(await confirmBox(`Trust ${r.name} again?\n\nDo this after resetting, reflashing or replacing the robot. Studio forgets `
+            + "its identity and its saved password, and signs in with Pollen's default password next time, unless you type another.",
+            'Trust it again'))) return;
+        await api.trustAgain(r.id);
+        await afterChange();
+    };
     $('idle-save').onclick = () => void saveIdle();
     $('bk-delete').onclick = () => void deleteBackup();
     $('rd-save').onclick = async () => {

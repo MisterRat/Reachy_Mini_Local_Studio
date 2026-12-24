@@ -24,6 +24,7 @@ import argparse
 import getpass
 import json
 import os
+import re
 import secrets
 import shlex
 import sys
@@ -73,6 +74,17 @@ LOG_HOOK = None
 
 class SwapError(Exception):
     """A step failed; the message is meant for the user."""
+
+
+class IdentityChanged(SwapError):
+    """The robot at this address isn't the one Studio knows (its SSH key is another one)."""
+
+
+IDENTITY_MESSAGE = (
+    "This doesn't look like the same robot: its identity (SSH key) is not the one Studio saw before, so "
+    "Studio did not sign in. If you reset, reflashed or replaced the robot, that is expected: press "
+    "\"Trust this robot again\" (Robots, Sign-in to the robot). If not, something else on your network may "
+    "be using the robot's address.")
 
 
 def log(msg: str, *, quiet: bool = False) -> None:
@@ -151,9 +163,25 @@ def not_ssh_robot_reason(host: str, port: int = API_PORT, token: str | None = No
     return None
 
 
+class _KnownRobot(paramiko.MissingHostKeyPolicy):
+    """First connection: accept the robot's key (Studio then remembers it). Later: only that key."""
+
+    def __init__(self, known: bool) -> None:
+        self.known = known
+
+    def missing_host_key(self, client: paramiko.SSHClient, hostname: str, key: paramiko.PKey) -> None:
+        if self.known:
+            raise IdentityChanged(IDENTITY_MESSAGE)
+
+
+def _key_text(key: paramiko.PKey) -> str:
+    return f"{key.get_name()} {key.get_base64()}"
+
+
 class Robot:
     def __init__(self, host: str, user: str, password: str, port: int = 22,
-                 token: str | None = None) -> None:
+                 token: str | None = None, host_key: str = "") -> None:
+        """*host_key*: the key Studio saw the first time ("type base64"); "" = never seen."""
         self.host = host
         self.user = user
         # Kept for `sudo -S` (backups read root-only files such as saved Wi-Fi networks).
@@ -162,23 +190,35 @@ class Robot:
         if reason:
             raise SwapError(reason)
         self.port = port
+        self.host_key = host_key
         self._ssh = self._connect()
 
     def _connect(self) -> paramiko.SSHClient:
         host, port, user, password = self.host, self.port, self.user, self.password
         ssh = paramiko.SSHClient()
-        # Robots are reached by local name/IP and reflashing changes their key,
-        # so a fixed known_hosts would only get in the way.
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        # The key is checked before the password is sent. Studio remembers it per robot, not
+        # per address: a robot may get a new address, and reflashing it changes its key.
+        if self.host_key:
+            line = f"{host if port == 22 else f'[{host}]:{port}'} {self.host_key}"
+            entry = paramiko.hostkeys.HostKeyEntry.from_line(line)
+            if entry is not None and entry.key is not None:
+                ssh.get_host_keys().add(entry.hostnames[0], entry.key.get_name(), entry.key)
+        ssh.set_missing_host_key_policy(_KnownRobot(bool(self.host_key)))
         try:
             ssh.connect(host, port=port, username=user, password=password, timeout=15,
                         allow_agent=False, look_for_keys=False, banner_timeout=30, auth_timeout=30)
             # A quiet connection (the robot packing a backup) must not be dropped by a
             # router or the robot; keepalives also reveal a dead link within a minute.
-            ssh.get_transport().set_keepalive(15)
+            transport = ssh.get_transport()
+            transport.set_keepalive(15)
+            self.host_key = _key_text(transport.get_remote_server_key())
             return ssh
+        except (IdentityChanged, paramiko.BadHostKeyException) as e:
+            ssh.close()
+            raise IdentityChanged(IDENTITY_MESSAGE) from e
         except paramiko.AuthenticationException as e:
-            raise SwapError(f"SSH login to {user}@{host} was refused (wrong password?)") from e
+            raise SwapError(f"SSH login to {user}@{host} was refused (wrong password?). If the password was "
+                            "changed on another computer, type it under Robots, Sign-in to the robot.") from e
         except (OSError, paramiko.SSHException) as e:
             if host.lower() in _LOCAL_HOSTS:
                 raise SwapError(f"Nothing answers SSH on {host} (this computer). If this is the "
@@ -642,6 +682,58 @@ def change_token(robot: Robot) -> str:
         raise SwapError(f"{e}\n\nNothing changed: the previous token is still in use.") from e
     log("New access token is active. Update it in every app that connects to the robot.")
     return new
+
+
+MIN_PASSWORD = 8
+
+
+def check_new_password(new: str) -> None:
+    """Refuse a password the robot couldn't use, or that is no better than the default."""
+    if len(new) < MIN_PASSWORD:
+        raise SwapError(f"The new password needs at least {MIN_PASSWORD} characters.")
+    if len(new) > 128 or not new.isprintable() or not new.isascii():
+        raise SwapError("Use letters, digits, spaces and ordinary symbols only, up to 128 characters.")
+    if new != new.strip():
+        raise SwapError("The new password can't start or end with a space.")
+
+
+def _set_password(robot: Robot, sudo_password: str, new: str) -> tuple[int, str]:
+    """Set the robot user's password (as root). Both passwords go on stdin, never on a command line."""
+    import io
+
+    # sudo takes the first line, unless it needs no password: only the "user:password" line goes on.
+    script = (f'set -o pipefail; while IFS= read -r l; do case "$l" in {robot.user}:*) '
+              "printf '%s\\n' \"$l\";; esac; done | chpasswd")
+    out = io.BytesIO()
+    code, err = robot.exec_stream(f"sudo -S -p '' bash -c {shlex.quote(script)}", out,
+                                  stdin_text=f"{sudo_password}\n{robot.user}:{new}\n", timeout=60)
+    return code, (out.getvalue().decode("utf-8", "replace") + err).strip()
+
+
+def change_password(robot: Robot, new: str) -> None:
+    """Give the robot a new SSH password, sign in with it to be sure, or put the old one back."""
+    check_new_password(new)
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]*", robot.user):
+        raise SwapError(f"Unexpected user name {robot.user!r}.")
+    old = robot.password
+    if new == old:
+        raise SwapError("That is already the robot's password.")
+    log("Setting the new password …")
+    code, said = _set_password(robot, old, new)
+    if code != 0:
+        raise SwapError(f"The robot didn't accept the new password (exit {code}): {said[-200:]}\n\n"
+                        "Nothing changed: the old password still works.")
+    log("Signing in with it, to be sure …")
+    try:
+        Robot(robot.host, robot.user, new, robot.port, host_key=robot.host_key).close()
+    except SwapError as e:
+        log("That didn't work. Putting the old password back …")
+        # The connection made with the old password is still open.
+        if any(_set_password(robot, p, old)[0] == 0 for p in (new, old)):
+            raise SwapError(f"{e}\n\nNothing changed: the old password is back.") from e
+        raise SwapError(f"{e}\n\nThe old password could not be put back either: try the new one.") from e
+    robot.password = new
+    log("The robot has its new password.")
 
 
 def set_remote_access(robot: Robot, provider: str, url: str = "", token: str | None = None) -> None:

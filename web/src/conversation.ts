@@ -6,9 +6,11 @@
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
 import { rpc } from './link.js';
+import { completeWeather, initWeather, showWeather } from './weather.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, h, lostTrack, on, show, working } from './ui.js';
 
-const FIELDS = ['voiceUrl', 'timezone', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation'] as const;
+const FIELDS = ['voiceUrl', 'timezone', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation', 'weatherPlace',
+    'weatherUnits', 'weatherGeocodingUrl'] as const;
 const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
 
 let robotId: string | null = null;
@@ -25,7 +27,7 @@ let lastTalking: boolean | null = null;
 function sshBody(): Record<string, string> {
     const user = document.getElementById('ssh-user') as HTMLInputElement | null;
     const pass = document.getElementById('ssh-pass') as HTMLInputElement | null;
-    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || 'root' };
+    return { sshUser: user?.value || 'pollen', sshPassword: pass?.value || '' };
 }
 
 function note(text: string, error = false) {
@@ -146,6 +148,8 @@ function showVoiceSource() {
 
 function fill(s: ConversationSettings) {
     for (const f of FIELDS) $<HTMLInputElement>(`cv-${f}`).value = String(s[f] ?? '');
+    $<HTMLSelectElement>('cv-weatherUnits').value = s.weatherUnits === 'fahrenheit' ? 'fahrenheit' : 'celsius';
+    showWeather();
     $<HTMLInputElement>('cv-faces').checked = !!s.facesEnabled;
     // Not set up yet (no voice server address): the built-in voice is the natural start.
     $<HTMLSelectElement>('cv-voiceSource').value = s.voiceSource === 'builtin' || !s.voiceUrl ? 'builtin' : 'server';
@@ -162,6 +166,7 @@ export function isTalking(): boolean {
 }
 
 function collect(): Record<string, unknown> {
+    completeWeather();
     const out: Record<string, unknown> = {
         nameMode: $<HTMLInputElement>('cv-nameMode').checked,
         name: robotName, // Reachy has one name: the robot's (Settings, Robots)
@@ -280,6 +285,7 @@ async function control(what: 'start' | 'stop' | 'wake' | 'telemetry', body: Reco
 }
 
 export function initConversation() {
+    initWeather();
     $('cv-refresh').onclick = () => void refreshConversation();
     $('cv-install').onclick = async () => {
         const ours = !!installed?.ours;

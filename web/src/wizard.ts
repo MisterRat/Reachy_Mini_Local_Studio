@@ -17,7 +17,7 @@ let body: HTMLElement;
 let stepLabel: HTMLElement;
 let robot: Robot | null = null;
 let sshUser = 'pollen';
-let sshPass = 'root';
+let sshPass = ''; // empty: the saved password, or Pollen's default
 
 export function openWizard() {
     if (dlg) return;
@@ -148,9 +148,16 @@ async function stepConnect() {
     const sign = line(`Signing in to the robot as ${sshUser}…`);
     const job = await runJob(r.id, { action: 'status', autoBackup: false }, () => {});
     if (job.state !== 'done') {
+        if (/not the one Studio saw before/.test(job.error ?? '')) {
+            sign.fail(firstLine(job.error));
+            next.append(btn('It was reset or replaced: trust it again', () => {
+                void api.trustAgain(r.id).then(() => stepConnect());
+            }), btn('Back', () => void stepFind(), true));
+            return;
+        }
         const refused = /refused|password/i.test(job.error ?? '');
         sign.fail(refused
-            ? `The robot didn't accept the password for "${sshUser}". If you changed it, type it here:`
+            ? `The robot didn't accept the password for "${sshUser}". If it was changed (maybe on another computer), type it here:`
             : `Signing in failed: ${firstLine(job.error)}`);
         next.append(credentials(() => void stepConnect()), btn('Back', () => void stepFind(), true));
         return;

@@ -147,6 +147,9 @@ export const api = {
         request<Robot>(`/api/robots/${id}`, json(r, 'PUT')),
     removeRobot: (id: string) => request<{ ok: boolean }>(`/api/robots/${id}`, { method: 'DELETE' }),
     selectRobot: (id: string) => request<{ ok: boolean }>(`/api/robots/${id}/select`, json({})),
+    trustAgain: (id: string) => request<Robot>(`/api/robots/${id}/trust-again`, json({})),
+    places: (country: string, q: string) =>
+        request<{ places: Place[] }>(`/api/places?country=${encodeURIComponent(country)}&q=${encodeURIComponent(q)}`),
     robotStatus: (id: string) => request<RobotStatus>(`/api/robots/${id}/status`),
     robotToken: (id: string) => request<{ token: string | null }>(`/api/robots/${id}/token`),
     discover: () => request<{ found: Found[] }>('/api/discover', json({ scan: true })),
@@ -205,10 +208,14 @@ export interface ConversationState {
 export interface ConversationSettings {
     voiceUrl: string; voiceMode?: string; voiceSource?: 'builtin' | 'server'; facesEnabled?: boolean; nameMode: boolean; name: string; followUpSeconds: string;
     searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
+    weatherPlace: string; weatherUnits: string; weatherGeocodingUrl: string;
 }
+export interface Place { name: string; label: string; location: string }
 export interface Robot {
     id: string; name: string; host: string; apiPort: number; signalingPort: number;
     tokenSet: boolean; active: boolean; connection: 'local' | 'relay'; relayName: string; viaRelay?: boolean;
+    /** SSH: a password of its own is saved here; its identity is remembered; it still has Pollen's default password. */
+    sshSaved: boolean; sshKnown: boolean; sshDefault: boolean;
 }
 export interface RobotStatus {
     reachable: boolean; authorized?: boolean; error?: string;
