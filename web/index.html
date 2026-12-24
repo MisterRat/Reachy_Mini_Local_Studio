@@ -99,7 +99,7 @@
           <button type="submit" class="secondary">Add</button>
         </form>
         <p id="agenda-note" class="hint"></p>
-        <p class="hint">The robot keeps these and rings by itself, with Studio closed too. Touch an antenna to stop it. Not for medicine or safety: a robot can be off or out of earshot.</p>
+        <p class="hint">The robot keeps these and rings by itself, with Studio closed too. Push an antenna to the side and hold it for a moment to stop it. Not for medicine or safety: a robot can be off or out of earshot.</p>
       </div>
     </details>
     <details id="manual" class="hidden">
@@ -176,10 +176,10 @@
   <section data-save>
     <h2>Talking on its own</h2>
     <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Turn it on and off with the talking-head button next to the microphone on the Reachy tab.</p>
-    <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is touched</label>
+    <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is pushed</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
-    <p class="hint">Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
+    <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it's working on an answer. Still: say its name first. Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
     <label class="stack">Personality <select id="q-personality"></select></label>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
@@ -408,7 +408,7 @@
       <button id="cv-start" class="secondary">Start talking</button>
       <button id="cv-stop" class="secondary">Stop</button>
     </div>
-    <label class="row"><input id="cv-wake" type="checkbox"> Start the conversation when an antenna is touched (wakes Reachy if it is asleep)</label>
+    <label class="row"><input id="cv-wake" type="checkbox"> Start the conversation when an antenna is pushed about 10 degrees (wakes Reachy if it is asleep)</label>
   </section>
 
   <section>
@@ -599,7 +599,7 @@
 <main id="tab-books" class="tab page hidden">
   <section>
     <h2>Books on Reachy</h2>
-    <p class="hint">Reachy reads them aloud, word for word: "Read me my book", "Go back a page", "Read for 20 minutes". It keeps your place. Touch an antenna to stop. Needs the built-in voice (Conversation app, Voice) and your voice server; Studio may be closed.</p>
+    <p class="hint">Reachy reads them aloud, word for word: "Read me my book", "Go back a page", "Read for 20 minutes". It keeps your place. Push an antenna to the side and hold it for a moment to stop. Needs the built-in voice (Conversation app, Voice) and your voice server; Studio may be closed.</p>
     <div id="bk-robot" class="list"></div>
     <div class="row"><button id="bk-refresh" type="button" class="secondary small">Refresh</button> <span id="bk-note" class="hint"></span></div>
   </section>
