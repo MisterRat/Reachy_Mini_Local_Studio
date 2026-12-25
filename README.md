@@ -1,7 +1,7 @@
 # Reachy Mini Local Studio
 
 One desktop app for your Reachy Mini, with **no cloud, no accounts and no telemetry**.
-Windows and Linux, built from one code base by GitHub Actions (macOS builds are paused for now).
+Windows, macOS and Linux, built from one code base by GitHub Actions.
 
 - **Setup wizard**: finds your robot on the network, connects to it and makes its first
   backup. Keeps a list if you have several
@@ -40,7 +40,7 @@ Download the file for your computer from the latest
 | | file | first start |
 |---|---|---|
 | Windows 10/11 | `ReachyMiniLocalStudio-windows-x64.exe` | SmartScreen may warn about an unknown app: *More info → Run anyway* |
-| macOS (Apple silicon) | paused: the last Mac app is in v0.2.4 (`ReachyMiniLocalStudio-macos-arm64.zip`) | unzip, then right-click the app → *Open* (it isn't signed by Apple) |
+| macOS (Apple silicon) | `ReachyMiniLocalStudio-macos-arm64.zip` | unzip and open it; macOS stops it because it isn't signed by Apple: *System Settings → Privacy & Security → Open Anyway* |
 | Linux x64 | `ReachyMiniLocalStudio-linux-x64.tar.gz` | `tar xzf …` then `./reachy-mini-local-studio`; opens in your browser |
 
 Nothing is installed system-wide. Settings live in `%APPDATA%\ReachyMiniLocalStudio`
@@ -326,10 +326,9 @@ Build a package for the current OS:
 `--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).
 
 **Releases are automatic.** Every merge to `main` is built and tested on Windows and Linux;
-when both pass, GitHub publishes the next release with the apps attached. macOS builds are
-paused (GitHub's Mac machines kept delaying releases); the code still supports the Mac, so
-adding the macOS line back to the build matrix in `.github/workflows/build.yml` brings them
-back. A merge
+when both pass, GitHub publishes the next release with the apps attached. The Mac app is built
+after that and added to the same release (`.github/workflows/mac.yml`), so nothing waits for
+GitHub's Mac machines; if that build fails, the release has no Mac app. A merge
 is released as a **beta** of the next version (`1.1.0-beta.1`, `1.1.0-beta.2`, …), which GitHub
 marks as a pre-release. To publish a finished version, which becomes *Latest*, raise the version in
 `reachy_studio/__init__.py` to it (e.g. `1.1.0`, or `1.0.4` for an urgent fix) and merge. A commit with `[skip ci]` in its message is neither built nor released.
