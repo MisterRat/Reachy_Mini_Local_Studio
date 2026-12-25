@@ -179,7 +179,7 @@
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is pushed</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
-    <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it's working on an answer. Still: say its name first. Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
+    <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it heard its name, or is working on an answer. Still: say its name first. Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
     <label class="stack">Personality <select id="q-personality"></select></label>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
@@ -427,7 +427,10 @@
     </div>
     <h3>Answer only when it hears its name</h3>
     <label><input id="cv-nameMode" type="checkbox"> On: Reachy listens to everything but only answers when you say its name, or right after it answered</label>
-    <p class="hint">It answers to the robot's name (Settings, Robots).</p>
+    <p class="hint">It answers to the robot's name (Settings, Robots) and to the other spellings of the personality in use (Personalities).</p>
+    <label><input id="cv-nameListener" type="checkbox" checked> Move both antennas as soon as it hears its name, while you are still talking</label>
+    <p class="hint">Reachy listens for its name by itself, on the robot: nothing extra is sent anywhere. You can use any name, though very short ones are harder to hear. Now and then it may move its antennas for a word that sounds alike; it only answers when your sentence really has its name in it.</p>
+    <p id="cv-name-hearing" class="hint warn hidden" role="status"></p>
     <div class="grid2">
       <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
     </div>
@@ -524,6 +527,7 @@
       <label class="stack">Greeting (what it says first) <input id="cv-p-greeting" type="text"></label>
       <label class="stack">Also answers to <input id="cv-p-answers" type="text" placeholder="other spellings, separated by commas"></label>
       <p class="hint">When Reachy only answers to its name: other ways speech recognition writes it, for example "Zoe, Zoee" for Zoey. Spellings that already sound the same are caught by themselves.</p>
+      <p id="cv-p-hearing" class="hint warn hidden" role="status"></p>
       <div id="cv-p-missed" class="hidden">
         <p class="hint">Didn't answer, because it didn't hear its name:</p>
         <ul id="cv-p-missed-list" class="missed"></ul>

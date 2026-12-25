@@ -217,7 +217,7 @@ export interface ConversationState {
     telemetry?: { enabled: boolean; blocked: boolean } | null;
 }
 export interface ConversationSettings {
-    voiceUrl: string; voiceMode?: string; voiceSource?: 'builtin' | 'server'; facesEnabled?: boolean; nameMode: boolean; name: string; followUpSeconds: string;
+    voiceUrl: string; voiceMode?: string; voiceSource?: 'builtin' | 'server'; facesEnabled?: boolean; nameMode: boolean; nameListener: boolean; name: string; followUpSeconds: string;
     searchUrl: string; weatherUrl: string; weatherLocation: string; timezone: string;
     speakFirst: boolean; quietHours: string;
     weatherPlace: string; weatherUnits: string; weatherGeocodingUrl: string;

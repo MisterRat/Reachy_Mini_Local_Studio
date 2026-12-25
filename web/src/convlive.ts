@@ -222,6 +222,7 @@ function showPersonality(name: string) {
     $<HTMLInputElement>('cv-p-name').value = p ? personalityLabel(p.name) : '';
     $<HTMLInputElement>('cv-p-greeting').value = p?.greeting ?? '';
     $<HTMLInputElement>('cv-p-answers').value = (p?.answers_to ?? []).join(', ');
+    if (live()) void showHearing('cv-p-hearing', p?.answers_to ?? []);
     $<HTMLInputElement>('cv-p-answers').disabled = !editable || !name.startsWith('user_personalities/');
     $<HTMLTextAreaElement>('cv-p-instructions').value = p?.instructions ?? '';
     $<HTMLInputElement>('cv-p-voice').value = p && !p.uses_default_voice ? p.voice : '';
@@ -295,8 +296,30 @@ function fillPeople(p: People) {
     note('cv-people-note', state, !!p.error);
 }
 
+/** Say which names Reachy can't pick out of the sound well (too short, or too much like ordinary words). */
+export function hearingWarning(names: { name: string; quality: string }[]): string {
+    const list = (q: string) => names.filter((n) => n.quality === q).map((n) => `"${n.name}"`).join(' and ');
+    const poor = list('poor');
+    const fair = list('fair');
+    return [
+        poor && `${poor}: too short, or too much like ordinary words, to hear while you are talking, so the antennas will `
+            + 'mostly react late. Reachy still answers to it. Names of two syllables or more work best.',
+        fair && `${fair}: may be missed in a noisy room; the antennas then react a little later.`,
+    ].filter(Boolean).join(' ');
+}
+
+async function showHearing(id: string, names?: string[]) {
+    let text = '';
+    try {
+        if (!names || names.length) text = hearingWarning((await rpc<{ names: { name: string; quality: string }[] }>('name.hearing', names ? { names } : {})).names);
+    } catch { /* an older conversation app can't tell */ }
+    $(id).textContent = text;
+    show($(id), !!text);
+}
+
 /** The sentences Reachy didn't answer for want of its name, each with a one-click "add this spelling". */
 async function refreshMissed() {
+    void showHearing('cv-name-hearing');
     const box = $('cv-p-missed');
     let got: Ignored;
     try {
@@ -530,6 +553,10 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         if (live()) void refreshMissed();
     };
     $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
+    $('cv-p-answers').onchange = () => {
+        const typed = $<HTMLInputElement>('cv-p-answers').value.split(',').map((n) => n.trim()).filter(Boolean);
+        if (live()) void showHearing('cv-p-hearing', typed);
+    };
     $('cv-p-save').onclick = () => busy('cv-p-save', savePersonality(null));
     $('cv-p-copy').onclick = () => {
         const name = $<HTMLInputElement>('cv-p-newname').value.trim();

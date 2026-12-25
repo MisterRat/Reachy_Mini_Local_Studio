@@ -45,6 +45,7 @@ BRIDGE_FIELDS = ("llm_url", "llm_key", "llm_model", "stt_url", "stt_key", "stt_m
 ENV_KEYS: dict[str, str] = {
     "voiceUrl": "HF_REALTIME_WS_URL",
     "nameMode": "REACHY_MINI_NAME_MODE",
+    "nameListener": "REACHY_MINI_NAME_LISTENER",
     "name": "REACHY_MINI_NAME",
     "followUpSeconds": "REACHY_MINI_NAME_FOLLOW_UP_SECONDS",
     "searchUrl": "REACHY_MINI_SEARCH_URL",
@@ -62,9 +63,9 @@ ENV_KEYS: dict[str, str] = {
     "newsFeeds": "REACHY_MINI_NEWS_FEEDS",
     "timezone": "TZ",
 }
-BOOL_FIELDS = {"nameMode", "speakFirst", "briefing", "followUps", "activities"}
+BOOL_FIELDS = {"nameMode", "nameListener", "speakFirst", "briefing", "followUps", "activities"}
 HOUSEHOLD_AREAS = ("calendar", "lists", "timers")  # what can be for the household only; the default: calendar
-ON_UNLESS_SAID = {"speakFirst"}  # switches that are on when nothing was ever chosen
+ON_UNLESS_SAID = {"speakFirst", "nameListener"}  # switches that are on when nothing was ever chosen
 _QUIET = re.compile(r"([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d")
 
 # Run on the robot with the apps environment's Python.
