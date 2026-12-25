@@ -94,7 +94,6 @@ def robot(tmp_path, monkeypatch):
     monkeypatch.setattr(rb, "ROOT", str(root))
     monkeypatch.setattr(rb, "SUDO", "")
     monkeypatch.setattr(rb, "TAR_FLAGS", "--numeric-owner")
-    monkeypatch.setattr(daemon_swap, "LOG_HOOK", lambda line: None)
     return LocalRobot(), root
 
 

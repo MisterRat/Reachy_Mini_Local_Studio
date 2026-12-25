@@ -226,8 +226,12 @@ def create_app(state: App) -> FastAPI:
         entry = s().robot()
         robot = None
         if entry:
+            # The page connects with this token by itself: only once it is sure where that goes.
+            sure = state.robots.via_relay(entry) or await state.robots.is_robot(entry)
+            entry = s().robot(entry.id) or entry
             robot = {"id": entry.id, "name": entry.name, "host": entry.host,
-                     "signalingPort": entry.signaling_port, "token": config.robot_token(entry.id),
+                     "signalingPort": entry.signaling_port,
+                     "token": config.robot_token(entry.id) if sure else None,
                      "connection": "relay" if state.robots.via_relay(entry) else "local", "relay": None,
                      "away": entry.id in state.robots.away and entry.connection != "relay",
                      "softwareRef": entry.software_ref, "conversationRelease": entry.conversation_release,
@@ -316,11 +320,12 @@ def create_app(state: App) -> FastAPI:
     @app.post("/api/models/lookup", dependencies=auth)
     async def models_lookup(request: Request) -> dict[str, Any]:
         """Model names on a server, for Settings → AI model: the URL and key typed on the
-        page (not saved yet), else the saved ones. Never raises: the page shows the reason."""
+        page (not saved yet), else the saved ones. Never raises: the page shows the reason.
+        The saved key only ever goes to the server it was saved for."""
         body = await request.json() if await request.body() else {}
         saved = state.speech.llm()
         base = str(body.get("base_url") or "").strip().rstrip("/") or saved.base_url
-        key = str(body.get("api_key") or "").strip() or saved.api_key
+        key = str(body.get("api_key") or "").strip() or (saved.api_key if base == saved.base_url else "")
         if not base:
             return {"models": [], "error": "Enter the server URL first."}
         if not base.startswith(("http://", "https://")):
@@ -331,7 +336,8 @@ def create_app(state: App) -> FastAPI:
         except httpx.HTTPError as e:
             return {"models": [], "error": f"Can't reach {base}: {e or type(e).__name__}"}
         if r.status_code >= 400:
-            hint = " (check the API key)" if r.status_code in (401, 403) else ""
+            hint = " (type this server's API key)" if r.status_code in (401, 403) and not key else \
+                " (check the API key)" if r.status_code in (401, 403) else ""
             return {"models": [], "error": f"{base} answered HTTP {r.status_code}{hint}"}
         try:
             data = r.json()
@@ -717,7 +723,7 @@ def create_app(state: App) -> FastAPI:
         out["reachable"] = r.status_code == 200
         if r.status_code == 200:
             out["error"] = robot_health.software_error(r.json())
-        if not state.robots.via_relay(entry):
+        if not state.robots.via_relay(entry) and await state.robots.is_robot(entry):
             url = f"ws://{entry.host}:{entry.api_port}/logs/ws/daemon"
             try:
                 lines = await robot_health.read_log(url, state.robots.headers(entry))
@@ -854,6 +860,8 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         return {"ok": True}
 
+    personalities_lock = threading.Lock()
+
     @app.post("/api/robots/{robot_id}/personalities", dependencies=auth)
     async def robot_personalities(robot_id: str, request: Request) -> dict[str, Any]:
         """The personalities: Studio's settings file has the master copy, the robot a copy.
@@ -877,8 +885,17 @@ def create_app(state: App) -> FastAPI:
                 raise HTTPException(400, "Only your own personalities can have another picture.")
             if picture and not robot_conversation.icon_ok(picture):
                 raise HTTPException(400, "That picture can't be used.")
+        if op != "all":
+            require_backup(entry)
+            if state.jobs.busy:
+                raise HTTPException(409, "Another robot task is running; try again when it has finished.")
 
         def work() -> dict[str, Any]:
+            # One at a time: each call starts from what the one before it left, so none undoes another.
+            with personalities_lock:
+                return change_personalities()
+
+        def change_personalities() -> dict[str, Any]:
             st = config.settings
             put = dict(st.personalities) if st.personalities_taken else None
             if put is not None and not all(robot_conversation.profile_ok(t) for rel, t in put.items()
@@ -886,6 +903,17 @@ def create_app(state: App) -> FastAPI:
                 # A damaged copy (Studio 0.2.48-0.2.55 cut files at 500 characters): never push
                 # it over the robot's; take the robot's in instead.
                 put = None
+            if op == "all" and (state.jobs.busy or not robot_backup.has_verified(backups_root(), entry.id)):
+                # Only look: nothing on the robot may change now.
+                robot = ssh_robot(entry, b)
+                try:
+                    out = robot_conversation.personalities(robot, "all", {}, None, None)
+                finally:
+                    robot.close()
+                if put is None:  # Studio has no good copy: it takes the robot's in
+                    config.update(personalities=out["files"], personalities_taken=True)
+                    config.update_robot(entry.id, personality=out["startup"])
+                return {**(out.get("result") or {}), "startup": out["startup"]}
             startup = entry.personality or None
             if op == "choose":
                 startup = str(params.get("name") or "") or "default"
@@ -1157,7 +1185,7 @@ def create_app(state: App) -> FastAPI:
         except HTTPException:
             out["telemetry"] = None
         token = config.robot_token(robot_id)
-        if token:
+        if token and await state.robots.is_robot(entry):
             out["settingsPage"] += f"?token={token}"
         return {**out, "reachable": True}
 
@@ -1421,7 +1449,7 @@ def create_app(state: App) -> FastAPI:
             config.update_robot(entry.id, software_ref=ref)
 
         def run(emit) -> Any:  # type: ignore[no-untyped-def]
-            daemon_swap.LOG_HOOK = emit
+            daemon_swap.set_log_hook(emit)
             robot = None
             try:
                 if state.robots.via_relay(entry):
@@ -1557,7 +1585,7 @@ def create_app(state: App) -> FastAPI:
                         "none" if not found.get("installed") else
                         str(found.get("release") or "") if found.get("ours") else "pollen"))
                     current = robot_conversation.read_settings(robot)
-                    if found.get("installed"):
+                    if found.get("installed") and robot_backup.has_verified(backups_root(), entry.id):
                         app_changed = sync_app_settings(robot)
                         links = config.calendars()
                         if links is not None and found.get("ours"):
@@ -1767,7 +1795,7 @@ def create_app(state: App) -> FastAPI:
                 return {"installed": result.installed.describe(), "token": result.token,
                         "new": result.new_token}
             finally:
-                daemon_swap.LOG_HOOK = None
+                daemon_swap.set_log_hook(None)
                 if robot is not None:
                     robot.close()
 

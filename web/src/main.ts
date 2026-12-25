@@ -635,8 +635,14 @@ const talk = $('talk');
 talk.addEventListener('pointerdown', () => void startTalking());
 talk.addEventListener('pointerup', () => void stopTalking());
 talk.addEventListener('pointerleave', () => void stopTalking());
+/** Whether the space bar means "talk" here: on the Reachy tab, and not on something it already works on (a button, a list). */
+function spaceTalks(target: EventTarget | null): boolean {
+    if ($('tab-control').classList.contains('hidden') || document.querySelector('dialog[open]')) return false;
+    if (!(target instanceof Element) || target.closest('#talk')) return true;
+    return !target.closest('button, a, input, textarea, select, summary, video, [contenteditable], [role]:not(main)');
+}
 document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !e.repeat && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) {
+    if (e.code === 'Space' && !e.repeat && spaceTalks(e.target)) {
         e.preventDefault();
         void startTalking();
     }

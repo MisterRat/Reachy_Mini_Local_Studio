@@ -418,7 +418,7 @@ def test_model_list_for_settings(local, config, fakes):
     r = local.post("/api/models/lookup", json={}).json()
     assert r == {"models": ["fake-small", "fake-vision"], "error": None}
     assert fakes.LLM_REQUESTS[-1]["auth"] == "Bearer llm-key"
-    # A URL typed on the page but not saved yet; the saved key still goes with it.
+    # A URL typed on the page but not saved yet; at the saved server, the saved key goes with it.
     r = local.post("/api/models/lookup", json={"base_url": f"http://127.0.0.1:{LLM_PORT}/v1/"}).json()
     assert r["models"] == ["fake-small", "fake-vision"]
     # Problems come back as a reason, not an error page.
@@ -539,6 +539,7 @@ def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypat
     assert config.settings.personalities == {"user_personalities/Kiva/profile.md": KIVA}
     assert config.settings.robot(robot_id).personality == "default"
 
+    _verified_backup(config, robot_id)
     on_robot["files"] = {"user_personalities/Other/profile.md": "changed on the robot"}
     local.post(url, json={"op": "save", "params": {"name": "Gemma", "instructions": "be kind"}})
     assert calls[-1][1] == {"user_personalities/Kiva/profile.md": KIVA}  # Studio's copy went first
@@ -553,6 +554,7 @@ def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypat
 
 def test_personality_pictures(local, config, robot_id, monkeypatch):
     """Your own picture is kept with the personality; the app's own ones are read once and kept."""
+    _verified_backup(config, robot_id)
     from reachy_studio import daemon_swap, robot_conversation
 
     class Robot:
@@ -644,6 +646,7 @@ def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch
 
     monkeypatch.setattr(robot_conversation, "app_settings", app_settings)
     rid = config.settings.robots[0].id
+    _verified_backup(config, rid)
     def look():
         return _wait(local, local.post(f"/api/robots/{rid}/daemon", json={"action": "conversation"}).json()["job"])
     look()
@@ -786,3 +789,97 @@ def test_calendar_links_stay_secret(local, config):
     assert "secret-token" not in local.get("/api/config").text
     local.post("/api/calendars", json={"remove": got.json()["calendars"][0]["id"]})
     assert config.calendars() == [] and "secret-token" not in (config.folder / "secrets.json").read_text()
+
+
+def test_saved_ai_key_only_goes_to_its_own_server(local, fakes):
+    """A mistyped or strange address gets no key; the one typed with it does go there."""
+    from conftest import LLM_PORT
+
+    other = f"http://localhost:{LLM_PORT}/v1"  # another address than the saved one
+    local.post("/api/models/lookup", json={"base_url": other})
+    assert not fakes.LLM_REQUESTS[-1]["auth"]
+    local.post("/api/models/lookup", json={"base_url": other, "api_key": "typed"})
+    assert fakes.LLM_REQUESTS[-1]["auth"] == "Bearer typed"
+
+
+def _fake_personalities(monkeypatch, files, slow=None):
+    import threading
+    import time
+
+    from reachy_studio import daemon_swap, robot_conversation
+
+    class Robot:
+        def __init__(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    lock, puts = threading.Lock(), []
+
+    def personalities(robot, op="all", params=None, put=None, startup=None):
+        time.sleep((slow or {}).get(op, 0))
+        with lock:
+            puts.append(put)
+            if put is not None:
+                files.clear()
+                files.update(put)
+            if op == "save":
+                files[f"user_personalities/{params['name']}/profile.md"] = params["instructions"]
+            if op == "delete":
+                files.pop(f"{params['name']}/profile.md", None)
+            return {"result": {"personalities": []}, "error": None, "files": dict(files), "startup": "default"}
+
+    monkeypatch.setattr(daemon_swap, "Robot", Robot)
+    monkeypatch.setattr(robot_conversation, "personalities", personalities)
+    return puts
+
+
+WHOLE = "+++\nschema_version = 1\n+++\nBe kind.\n"
+
+
+def test_overlapping_personality_calls_undo_nothing(local, config, robot_id, monkeypatch):
+    """A slow look at the personalities, still going on while one is saved and one deleted."""
+    import threading
+    import time
+
+    _verified_backup(config, robot_id)
+    old = {"user_personalities/Old/profile.md": WHOLE}
+    config.update(personalities=dict(old), personalities_taken=True)
+    files = dict(old)
+    _fake_personalities(monkeypatch, files, {"all": 0.4})
+    url = f"/api/robots/{robot_id}/personalities"
+    looks = [threading.Thread(target=lambda: local.post(url, json={"op": "all"})) for _ in range(2)]
+    looks[0].start()
+    time.sleep(0.1)
+    local.post(url, json={"op": "save", "params": {"name": "New", "instructions": WHOLE}})
+    looks[1].start()
+    time.sleep(0.1)
+    local.post(url, json={"op": "delete", "params": {"name": "user_personalities/Old"}})
+    for t in looks:
+        t.join()
+    assert list(files) == list(config.settings.personalities) == ["user_personalities/New/profile.md"]
+
+
+def test_personalities_need_a_backup_to_change(local, config, robot_id, monkeypatch):
+    """Without one Studio only looks, and keeps its own copy as it is."""
+    mine = {"user_personalities/Mine/profile.md": WHOLE}
+    config.update(personalities=dict(mine), personalities_taken=True)
+    files = {"user_personalities/Other/profile.md": WHOLE}
+    puts = _fake_personalities(monkeypatch, files)
+    url = f"/api/robots/{robot_id}/personalities"
+    for op in ("save", "delete", "choose", "picture"):
+        r = local.post(url, json={"op": op, "params": {"name": "user_personalities/Mine", "instructions": WHOLE}})
+        assert r.status_code == 409 and "backup" in r.json()["detail"], op
+    assert local.post(url, json={"op": "all"}).status_code == 200
+    assert puts == [None] and list(files) == ["user_personalities/Other/profile.md"]
+    assert config.settings.personalities == mine
+
+
+def test_settings_file_with_pictures_reads_back(config):
+    from reachy_studio.config import Config
+
+    config.update(personalities={"user_personalities/A/avatar.svg": 'x"\n\u00e9'}, view={"theme": "dark"})
+    config.update(view={"theme": "light"})
+    again = Config(folder=config.folder, use_keyring=False).settings
+    assert again.personalities == {"user_personalities/A/avatar.svg": 'x"\n\u00e9'} and again.view == {"theme": "light"}

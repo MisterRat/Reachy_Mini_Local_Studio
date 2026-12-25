@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from mcp.server.auth.provider import (
     AccessToken,
@@ -42,11 +42,14 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
+from reachy_studio.config import write_private
+
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 24 * 3600
 CODE_TTL = 300
 PENDING_TTL = 600
 SCOPE = "robot"
+MAX_UNAPPROVED = 100  # apps that registered or asked, but were never allowed
 
 
 def _h(token: str) -> str:
@@ -76,11 +79,7 @@ class StudioOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Re
 
     def _save(self) -> None:
         tmp = self._file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._data), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
+        write_private(tmp, json.dumps(self._data))
         os.replace(tmp, self._file)
 
     def revoke_all(self) -> None:
@@ -106,6 +105,13 @@ class StudioOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Re
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         with self._lock:
+            # Anyone who reaches this address may register; only those the owner approved are kept for good.
+            approved = {v["client_id"] for k in ("access", "refresh") for v in self._data[k].values()}
+            approved |= {c.client_id for _, c, _ in self._pending.values()}
+            approved |= {c.client_id for c in self._codes.values()}
+            others = [cid for cid in self._data["clients"] if cid not in approved]
+            for cid in others[:max(0, len(others) - MAX_UNAPPROVED + 1)]:  # the oldest first
+                del self._data["clients"][cid]
             self._data["clients"][client_info.client_id] = client_info.model_dump(mode="json")
             self._save()
 
@@ -116,6 +122,8 @@ class StudioOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Re
         now = time.time()
         with self._lock:
             self._pending = {k: v for k, v in self._pending.items() if v[0] > now}
+            for old in list(self._pending)[:max(0, len(self._pending) - MAX_UNAPPROVED + 1)]:
+                del self._pending[old]
             self._pending[req_id] = (now + PENDING_TTL, client, params)
         return f"{self.consent_path}?{urlencode({'req': req_id})}"
 
@@ -128,18 +136,20 @@ class StudioOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Re
             return HTMLResponse(_page("This approval link expired. Start the connection again "
                                       "from your AI app."), status_code=400)
         _, client, params = pending
-        name = html.escape(client.client_name or client.client_id)
+        name = html.escape((client.client_name or client.client_id or "")[:80])
+        where = urlsplit(str(params.redirect_uri))  # the part before an "@" is no address: only the host counts
+        to = html.escape(where.hostname or str(params.redirect_uri)[:200])
         if request.method == "POST":
             if form.get("deny"):
-                del self._pending[req_id]
+                self._pending.pop(req_id, None)
                 return RedirectResponse(construct_redirect_uri(
                     str(params.redirect_uri), error="access_denied", state=params.state), 302)
             token = str(form.get("token") or "").strip()
             expected = self._static_token() or ""
             if not (expected and hmac.compare_digest(token.encode(), expected.encode())):
-                return HTMLResponse(_consent_form(req_id, name, error="That is not the MCP access token."),
+                return HTMLResponse(_consent_form(req_id, name, to, error="That is not the MCP access token."),
                                     status_code=401)
-            del self._pending[req_id]
+            self._pending.pop(req_id, None)
             code = secrets.token_urlsafe(32)
             self._codes[code] = AuthorizationCode(
                 code=code, scopes=params.scopes or [SCOPE], expires_at=time.time() + CODE_TTL,
@@ -149,7 +159,7 @@ class StudioOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Re
                 resource=params.resource, subject="owner")
             return RedirectResponse(construct_redirect_uri(str(params.redirect_uri), code=code,
                                                            state=params.state), 302)
-        return HTMLResponse(_consent_form(req_id, name))
+        return HTMLResponse(_consent_form(req_id, name, to))
 
     # ---------------------------------------------------------------- tokens
 
@@ -222,11 +232,13 @@ def _page(body: str) -> str:
             ".err{color:#b91c1c}</style>" + body)
 
 
-def _consent_form(req_id: str, client_name: str, error: str = "") -> str:
+def _consent_form(req_id: str, client_name: str, to: str, error: str = "") -> str:
     return _page(
         f"<h2>Allow {client_name} to control your robot?</h2>"
         "<p>It will be able to move the robot, change its volume, make it speak and, "
         "if you allow it in Studio, take pictures with its camera.</p>"
+        f"<p>The access goes to <b>{to}</b>. The app chose its own name above, so check this "
+        "address, and allow it only if you just started this from your AI app.</p>"
         "<form method=post><input type=hidden name=req value='" + html.escape(req_id) + "'>"
         "<label>Paste the <b>MCP access token</b> from Reachy Mini Local Studio (Settings → MCP):"
         "<input name=token type=password autocomplete=off autofocus required></label>"

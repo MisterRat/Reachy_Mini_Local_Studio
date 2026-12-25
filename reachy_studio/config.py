@@ -43,6 +43,13 @@ def data_dir() -> Path:
     return path
 
 
+def write_private(path: Path, text: str) -> None:
+    """Write a file only this user can read, from its first moment on."""
+    path.unlink(missing_ok=True)  # a leftover would keep its old permissions
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def new_token() -> str:
     """256 random bits, URL-safe (43 characters)."""
     return _secrets.token_urlsafe(32)
@@ -81,11 +88,7 @@ class SecretStore:
 
     def _write_file(self, data: dict[str, str]) -> None:
         tmp = self._file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
+        write_private(tmp, json.dumps(data, indent=1))
         os.replace(tmp, self._file)
 
     def get(self, key: str) -> str | None:
@@ -300,6 +303,7 @@ class Config:
         self.secrets = SecretStore(self.folder, use_keyring)
         self.settings = self._load()
         self._listeners: list[Any] = []
+        self._personalities_text: tuple[dict[str, str], str] | None = None
 
     def _load(self) -> Settings:
         try:
@@ -315,10 +319,19 @@ class Config:
                 pass
             return Settings()
 
+    def _as_text(self) -> str:
+        """The settings file. The personalities (megabytes, with pictures) are only written out anew when changed."""
+        mine = self.settings.personalities
+        if self._personalities_text is None or self._personalities_text[0] is not mine:
+            self._personalities_text = (mine, json.dumps(mine))
+        here = uuid.uuid4().hex
+        text = json.dumps({**self.settings.to_json(), "personalities": here}, indent=2)
+        return text.replace(f'"{here}"', self._personalities_text[1], 1)
+
     def save(self) -> None:
         with self._lock:
             tmp = self._file.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.settings.to_json(), indent=2), encoding="utf-8")
+            tmp.write_text(self._as_text(), encoding="utf-8")
             os.replace(tmp, self._file)
         for fn in list(self._listeners):
             try:

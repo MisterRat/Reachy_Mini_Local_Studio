@@ -112,3 +112,16 @@ def test_timers_and_lists_are_listed_and_deleted_by_the_robot_software():
     robot.answer = "000"
     with pytest.raises(RuntimeError):
         privacy.delete_robot_item(robot, "timers")
+
+
+def test_only_what_is_listed_can_be_deleted(tmp_path):
+    keep = tmp_path / "settings.json"
+    keep.write_text("{}")
+    (tmp_path / "backups" / "r1" / "b1").mkdir(parents=True)
+    for bad in ("backup:../settings.json", "backup:r1", "backup:r1/..", "backup:r1/conversation-app", "backup:/r1",
+                "convbackup:../settings.json", "convbackup:r1/x.json", "backup:..\\settings.json", "backup:r1/b1/x"):
+        with pytest.raises(ValueError):
+            privacy.delete_local(tmp_path, bad)
+    assert keep.exists() and (tmp_path / "backups" / "r1" / "b1").is_dir()
+    privacy.delete_local(tmp_path, "backup:r1/b1")
+    assert not (tmp_path / "backups" / "r1" / "b1").exists()
