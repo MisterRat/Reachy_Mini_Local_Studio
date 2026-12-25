@@ -673,6 +673,9 @@ def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, m
     # A change made through Studio is kept in its master copy.
     assert local.post("/api/robot/media/tracking/rate", json={"rate": "smooth"}).status_code == 200
     assert config.settings.robot(robot_id).robot_settings["tracking_rate"] == "smooth"
+    assert config.settings.robot(robot_id).robot_settings["wobbling"] is False  # a still head unless chosen
+    assert local.post("/api/robot/media/wobbling", json={"enabled": True}).json() == {"enabled": True}
+    assert config.settings.robot(robot_id).robot_settings["wobbling"] is True
 
     # Changed on the robot some other way: without a verified backup Studio only says so...
     fakes.KEPT["startup_volume"] = 30

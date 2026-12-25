@@ -169,13 +169,16 @@ async def robot_echo(path: str, request: Request):
                  "dance1", "waiting", "toc-toc-toc", "wake-mini-up", "yes1", "no1"])
     if path.startswith("move/play/recorded-move-dataset/"):
         return {"uuid": "move-1"}
-    if path in ("media/tracking/rate", "volume/startup", "volume/microphone/current", "volume/microphone/set",
-                "apps/startup-app", "telemetry"):
+    if path in ("media/tracking/rate", "media/wobbling", "volume/startup", "volume/microphone/current",
+                "volume/microphone/set", "apps/startup-app", "telemetry"):
         import json as _json
         body = _json.loads(await request.body() or b"{}") if request.method != "GET" else {}
         if path == "media/tracking/rate":
             KEPT["rate"] = body.get("rate", KEPT["rate"])
             return {"rate": KEPT["rate"]}
+        if path == "media/wobbling":
+            KEPT["wobbling"] = body.get("enabled", KEPT.get("wobbling", False))
+            return {"enabled": KEPT["wobbling"]}
         if path == "volume/startup":
             KEPT["startup_volume"] = body.get("volume", KEPT["startup_volume"])
             return {"volume": KEPT["startup_volume"]}
