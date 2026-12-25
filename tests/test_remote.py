@@ -365,7 +365,7 @@ def test_set_remote_access_rolls_back(monkeypatch):
 
 
 def test_set_remote_access_needs_a_new_enough_fork():
-    with pytest.raises(daemon_swap.SwapError, match="local-first daemon"):
+    with pytest.raises(daemon_swap.SwapError, match="private robot software"):
         daemon_swap.set_remote_access(FakeRobot(relay=False), "custom", "https://x", "t")
     with pytest.raises(daemon_swap.SwapError, match="address and key"):
         daemon_swap.set_remote_access(FakeRobot(), "custom", "", None)

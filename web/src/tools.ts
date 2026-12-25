@@ -197,9 +197,12 @@ export async function runTool(ctx: ToolContext, name: string, rawArgs: string): 
             return { text: JSON.stringify(currentPose(robot)) };
         case 'wake_up':
             await robot.wakeUp();
+            window.dispatchEvent(new CustomEvent('studio:awake'));
             return { text: 'ok, awake' };
         case 'go_to_sleep':
-            await robot.gotoSleep();
+            await robot.gotoSleep(); // (the typed chat only answers while the conversation app is off)
+            window.dispatchEvent(new CustomEvent('studio:privacy'));
+            window.dispatchEvent(new CustomEvent('studio:private'));
             return { text: 'ok, asleep' };
         case 'play_emotion': {
             const want = String(args.name ?? '');

@@ -1,25 +1,25 @@
 import { loadPrefs, prefs } from './prefs.js';
 import { ReachyMini, degToRad, localSignalingUrl, rpyToMatrix } from '@pollen-robotics/reachy-mini-sdk';
 
-import { Agent, DEFAULT_SYSTEM_PROMPT } from './agent.js';
+import { Agent, DEFAULT_SYSTEM_PROMPT, personaPrompt } from './agent.js';
 import { ApiError, api, type StudioConfig } from './api.js';
-import { initConversation, isTalking } from './conversation.js';
+import { goPrivate, initConversation, isTalking } from './conversation.js';
 import { initEditMenu } from './editmenu.js';
 import { initAgenda } from './agenda.js';
 import { initBooks } from './books.js';
 import { initExtras } from './extras.js';
 import { initFaceHelper } from './facehelper.js';
 import { initPrivacy } from './privacy.js';
-import { initQuickSave } from './quicksave.js';
+import { initQuickSave, isHeld, saving } from './quicksave.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
-import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed } from './convlive.js';
+import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed, type Persona } from './convlive.js';
 import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
 import { openWizard } from './wizard.js';
 import { initSettings, loadSettings } from './settings.js';
 import { EMOTIONS_DATASET, type ToolContext } from './tools.js';
-import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, errText, on, show, showTab } from './ui.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, errText, goto, h, initTabs, on, show, showTab } from './ui.js';
 import { Voice } from './voice.js';
 
 const store = prefs;
@@ -47,6 +47,62 @@ function setStatus(text: string, kind: '' | 'ok' | 'busy' | 'err' = '') {
     el.textContent = text;
     el.className = `pill ${kind}`;
 }
+
+// ------------------------------------------------------------------ who Reachy is, and the welcome
+
+/** The chosen personality (Quick settings), as last read from the robot: also there while the robot is off. */
+let persona: Persona | null = null;
+
+function rememberedPersona(): Persona | null {
+    try { return JSON.parse(store.get('persona') ?? 'null') as Persona | null; } catch { return null; }
+}
+
+/** The typed chat's instructions: the global ones (Settings), then the chosen personality's. */
+function chatPrompt(): string {
+    const own = persona && persona.name !== 'default' && persona.instructions
+        ? personaPrompt(persona.label, persona.instructions) : DEFAULT_SYSTEM_PROMPT;
+    const everyone = config.systemPrompt.trim();
+    return everyone ? `${everyone}\n\n${own}` : own;
+}
+
+/** An empty chat says hello, and what is still needed before Reachy can answer. */
+function welcome() {
+    if (!config) return;
+    const empty = !$('transcript').childElementCount;
+    show($('welcome'), empty);
+    show($('transcript'), !empty);
+    if (!empty) return;
+    const named = persona && persona.name !== 'default' ? persona.label : config.robot?.name || 'Reachy';
+    $('welcome-pic').replaceChildren(...(persona?.picture ? [h('img', { src: persona.picture, alt: '' })] : []));
+    $('welcome-title').textContent = `Hi, I'm ${named}!`;
+    const act = $('welcome-do');
+    const offer = (text: string, label: string, go: () => void) => {
+        $('welcome-text').textContent = text;
+        act.textContent = label;
+        act.onclick = go;
+        show(act, true);
+    };
+    if (!config.robot) {
+        $('welcome-title').textContent = "Let's find your Reachy";
+        offer('Studio looks for it on your network, connects to it and makes a safety copy.', 'Set up a robot', () => openWizard());
+    } else if (!config.llm.enabled) {
+        offer('I can already move, but I need an AI model before I can chat.', 'Set up my AI', () => showTab('settings#set-ai'));
+    } else {
+        $('welcome-text').textContent = config.stt.enabled
+            ? 'Type below, or keep Hold to talk pressed while you speak.' : 'Type below to talk with me.';
+        show(act, false);
+    }
+}
+new MutationObserver(welcome).observe($('transcript'), { childList: true });
+
+window.addEventListener('studio:personality', (e) => {
+    const next = (e as CustomEvent<Persona>).detail;
+    const { picture: _picture, ...text } = next; // the picture is read again each time; only the words are kept
+    if (JSON.stringify(text) !== store.get('persona')) void store.set('persona', JSON.stringify(text));
+    persona = next;
+    agent?.setPrompt(chatPrompt());
+    welcome();
+});
 
 // ------------------------------------------------------------------ camera
 
@@ -91,7 +147,7 @@ async function connect(auto = false) {
     const relay = target.connection === 'relay' ? target.relay : null;
     if (target.connection === 'relay' && (!relay?.url || !relay.token)) {
         setStatus('Not connected', 'err');
-        addMessage('error', `${target.name} is set to connect through your relay, but remote access isn't set up yet (Settings, Use your robots from anywhere).`);
+        addMessage('error', `${target.name} is set to connect through your relay, but that isn't set up yet. `).append(goto('Set it up', 'settings#set-relay'));
         return;
     }
     // On your network: straight to the robot. Through a relay: the SDK's relay
@@ -151,7 +207,11 @@ async function connect(auto = false) {
     } catch (e) {
         if (!current()) return;
         setStatus('Not connected', 'err');
-        if (!auto) addMessage('error', `Could not connect to ${target.name} (${url}): ${(e as Error).message}`);
+        if (!auto) {
+            addMessage('error', relay ? `Can't reach ${target.name} through your relay. Is it switched on?`
+                : `Can't reach ${target.name}. Is it switched on, and on the same Wi-Fi as this computer?`)
+                .append(h('details', {}, h('summary', {}, 'Details'), `${url}: ${(e as Error).message}`));
+        }
         recover(); // keep trying quietly, so Studio is back as soon as the robot is
     }
 }
@@ -172,7 +232,7 @@ async function refreshDashboard() {
         const st = await api.robotStatus(target.id);
         const d = st.daemon ?? {};
         $('dash-state').textContent = !st.reachable ? 'offline'
-            : !st.authorized ? 'access token missing or wrong (Robots tab)' : String(d.state ?? 'online');
+            : !st.authorized ? 'access token missing or wrong (Settings, Robots, Advanced)' : String(d.state ?? 'online');
         $('dash-version').textContent = String(d.version ?? '–');
     } catch { /* keep last values */ }
 }
@@ -253,16 +313,19 @@ async function reloadConfig(force = false) {
 
 function applyVoiceAvailability() {
     const speak = $<HTMLInputElement>('opt-speak');
-    if (!config.tts.enabled) speak.checked = false;
+    if (isHeld(speak) && config.tts.enabled) { /* the user's choice waits for Save */ }
+    else if (!config.tts.enabled) speak.checked = false;
     else if (speak.disabled) speak.checked = store.get('speak') !== '0'; // speech was just turned on
     $<HTMLInputElement>('opt-speak').disabled = !config.tts.enabled;
+    show($('opt-speak-why'), !config.tts.enabled);
     // The speed is for the chat's voice and for Reachy talking on its own; only "Hear it" needs speech here.
     $<HTMLButtonElement>('voice-speed-try').disabled = !config.tts.enabled;
     $<HTMLInputElement>('voice-speed').value = String(config.tts.speed ?? 1);
     $<HTMLInputElement>('voice-speed').dispatchEvent(new Event('input'));
     $<HTMLButtonElement>('talk').disabled = !config.stt.enabled;
     $('talk').title = config.stt.enabled ? 'Hold to talk (or hold the space bar outside the text box)'
-        : 'Turn on speech recognition in Settings → Voice';
+        : 'Needs speech recognition: Settings, AI & connections, Voice';
+    welcome();
 }
 
 async function loadEmotions() {
@@ -316,7 +379,7 @@ async function converse(text: string) {
     text = text.trim();
     if (!text || busy) return;
     if (!config.llm.enabled) {
-        addMessage('error', 'No AI model set up yet: Settings → AI model.');
+        addMessage('error', 'I need an AI model before I can chat. ').append(goto('Set up my AI', 'settings#set-ai'));
         return;
     }
     busy = true;
@@ -337,7 +400,7 @@ async function converse(text: string) {
         if (said) {
             addMessage('assistant', said);
             if ($<HTMLInputElement>('opt-speak').checked && config.tts.enabled && robot?.state === 'streaming') {
-                await voice.speak(said).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
+                await voice.speak(said, persona?.voice || undefined).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
             }
         }
     } catch (e) {
@@ -355,13 +418,13 @@ async function startTalking() {
         return;
     }
     if (!config.stt.enabled) {
-        addMessage('error', 'Speech recognition is off: Settings → Voice.');
+        addMessage('error', 'Speech recognition is off. ').append(goto('Turn it on', 'settings#set-voice'));
         return;
     }
     try {
         voice.startListening(robot);
         $('talk').classList.add('recording');
-        $('talk').setAttribute('aria-label', 'Listening… release to send');
+        $('talk').querySelector('.label')!.textContent = 'Listening… let go to send';
     } catch (e) {
         addMessage('error', String((e as Error).message));
     }
@@ -370,7 +433,7 @@ async function startTalking() {
 async function stopTalking() {
     if (!voice.listening) return;
     $('talk').classList.remove('recording');
-    $('talk').setAttribute('aria-label', 'Hold to talk');
+    $('talk').querySelector('.label')!.textContent = 'Hold to talk';
     try {
         const text = await voice.stopListening();
         if (text) await converse(text);
@@ -436,7 +499,9 @@ async function start() {
     await loadPrefs();
     applyView();
     config = await api.config();
-    agent = new Agent(toolCtx, config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
+    persona ??= rememberedPersona();
+    agent = new Agent(toolCtx, chatPrompt());
+    welcome();
     $<HTMLInputElement>('opt-monitor').checked = store.get('monitor') === '1';
     $<HTMLInputElement>('opt-frame').checked = agent.attachFrame = store.get('frame') === '1';
     $<HTMLInputElement>('opt-speak').checked = store.get('speak') !== '0';
@@ -505,11 +570,8 @@ initRobots();
 initSettings();
 initConversation();
 document.getElementById('rerun-wizard')!.onclick = () => openWizard();
-document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => { t.onclick = () => showTab(t.dataset.tab!); });
-document.querySelectorAll<HTMLElement>('[data-goto]').forEach((a) => {
-    a.onclick = (e) => { e.preventDefault(); showTab(a.dataset.goto!); };
-});
-$('update-pill').onclick = () => showTab('settings');
+initTabs();
+$('update-pill').onclick = () => showTab('quick#versions');
 window.addEventListener('studio:notice', (e) => addMessage('error', (e as CustomEvent<string>).detail));
 window.addEventListener('studio:tab', (e) => {
     if ((e as CustomEvent<string>).detail === 'quick') { void refreshDashboard(); void loadVolume(); }
@@ -533,7 +595,9 @@ function applyTheme(theme: string) {
 const themeSelect = $<HTMLSelectElement>('theme');
 themeSelect.value = store.get('theme') ?? 'auto';
 applyTheme(themeSelect.value);
-themeSelect.onchange = () => { store.set('theme', themeSelect.value); applyTheme(themeSelect.value); };
+themeSelect.onchange = () => { applyTheme(themeSelect.value); saving(store.set('theme', themeSelect.value)); };
+// Shown at once, kept with Save.
+window.addEventListener('studio:held', (e) => { if ((e as CustomEvent).detail === themeSelect) applyTheme(themeSelect.value); });
 // The camera view is off unless chosen: video costs the robot a good share of its processor.
 // The robot gets no video to send while nothing here needs it (the view, or the chat's camera).
 const cameraView = $<HTMLInputElement>('opt-camera-view');
@@ -546,7 +610,7 @@ function applyVideoWanted() {
     if (wanted) void $<HTMLVideoElement>('video').play().catch(() => {});
 }
 cameraView.onchange = () => {
-    store.set('camera-view', cameraView.checked ? '1' : '0');
+    saving(store.set('camera-view', cameraView.checked ? '1' : '0'));
     applyVideoWanted();
 };
 show($('camera-box'), cameraView.checked);
@@ -571,7 +635,7 @@ function applyLayout() {
 for (const [sw, key, panel] of PANELS) {
     const input = $<HTMLInputElement>(sw);
     input.onchange = () => {
-        store.set(key, input.checked ? '1' : '0');
+        saving(store.set(key, input.checked ? '1' : '0'));
         applyLayout();
         if (input.checked && (panel === 'moves' || panel === 'agenda')) $(panel).dispatchEvent(new Event('toggle'));
     };
@@ -595,13 +659,9 @@ on(ROBOTS_CHANGED, () => { void refreshRobotSelect(); void reloadConfig(); });
 // Home or away: Studio picks the route by itself (direct on the home network, else your relay).
 window.setInterval(() => { if (config) void reloadConfig().catch(() => {}); }, 15000);
 on(SETTINGS_CHANGED, async () => {
-    const prompt = config.systemPrompt;
     await reloadConfig();
     await loadModels();
-    if (config.systemPrompt !== prompt) {
-        agent.reset(config.systemPrompt || DEFAULT_SYSTEM_PROMPT);
-        $('transcript').innerHTML = '';
-    }
+    agent.setPrompt(chatPrompt());
 });
 $('connect').onclick = async () => {
     // Look again how to reach it (this network, your relay or a search), then connect.
@@ -610,15 +670,22 @@ $('connect').onclick = async () => {
 };
 $('logout').onclick = async () => { await api.logout(); location.reload(); };
 $('volume').addEventListener('input', setVolume);
-const setPrivacy = (on: boolean) => { privacy = on; applyVideoWanted(); };
-window.addEventListener('studio:privacy', () => setPrivacy(true));
+const setPrivacy = (on: boolean) => {
+    privacy = on;
+    if (!on) show($('private-pill'), false);
+    applyVideoWanted();
+};
+window.addEventListener('studio:privacy', () => setPrivacy(true)); // on its way: the camera goes off first
+window.addEventListener('studio:private', () => show($('private-pill'), true));
+window.addEventListener('studio:awake', () => setPrivacy(false));
 window.addEventListener('studio:talking', (e) => { if ((e as CustomEvent<boolean>).detail) setPrivacy(false); });
-$('wake').addEventListener('click', () => {
-    setPrivacy(false);
-    window.dispatchEvent(new CustomEvent('studio:awake'));
-});
+$('wake').addEventListener('click', () => window.dispatchEvent(new CustomEvent('studio:awake')));
 $('wake').onclick = () => void robot?.wakeUp().catch((e) => addMessage('error', String(e)));
-$('sleep').onclick = () => void robot?.gotoSleep().catch((e) => addMessage('error', String(e)));
+// Asleep means private: the conversation app stops too, or Reachy would go on listening.
+$('sleep').onclick = async () => {
+    const problem = await goPrivate();
+    if (problem) addMessage('error', `Reachy isn't asleep: ${problem}`);
+};
 $('stop').onclick = () => { robot?.stopMove(); voice.stopSpeaking(); };
 $('center').onclick = () => {
     document.querySelectorAll<HTMLInputElement>('[data-axis]').forEach((el) => { el.value = '0'; });
@@ -662,15 +729,15 @@ document.addEventListener('keyup', (e) => {
 });
 $<HTMLInputElement>('opt-monitor').onchange = (e) => {
     voice.monitor = (e.target as HTMLInputElement).checked;
-    store.set('monitor', voice.monitor ? '1' : '0');
+    saving(store.set('monitor', voice.monitor ? '1' : '0'));
 };
 $<HTMLInputElement>('opt-frame').onchange = (e) => {
     agent.attachFrame = (e.target as HTMLInputElement).checked;
-    store.set('frame', agent.attachFrame ? '1' : '0');
+    saving(store.set('frame', agent.attachFrame ? '1' : '0'));
     applyVideoWanted();
 };
 $<HTMLInputElement>('opt-speak').onchange = (e) => {
-    store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0');
+    saving(store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0'));
 };
 $('new-chat').onclick = () => { agent.reset(); $('transcript').innerHTML = ''; };
 

@@ -763,7 +763,7 @@ def create_app(state: App) -> FastAPI:
 
     # ------------------------------------------------------------ remote access
 
-    IDLE_MISSING = ("This robot's software has no idle behaviours. They come with the local-first daemon "
+    IDLE_MISSING = ("This robot's software has no idle behaviours. They come with Studio's private robot software "
                     "(Robot software, below): install it, or update it if it is already installed.")
 
     @app.get("/api/robots/{robot_id}/idle", dependencies=auth)
@@ -1150,7 +1150,8 @@ def create_app(state: App) -> FastAPI:
         except RobotUnavailable as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
         if r.status_code == 401:
-            raise HTTPException(status_code=502, detail="The robot refused the access token (Robots tab).")
+            raise HTTPException(status_code=502,
+                                detail="The robot refused the access token (Settings, Robots, Advanced).")
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail", r.text)
@@ -1306,7 +1307,8 @@ def create_app(state: App) -> FastAPI:
                 config.secrets.set("relay_key", relay_key)
             config.update(remote_mode="cloudflare", relay_url=result.url, relay_turn=result.turn)
             tell_relay_voices(for_s=RELAY_UPDATE_S)
-            emit("Saved in Settings. Next: Robots tab → your robot → Set up remote access on the robot.")
+            emit("Saved in Settings. Next: Settings, Robots → your robot → Advanced → "
+                 "Set up remote access on the robot.")
             return {"url": result.url, "turn": result.turn}
 
         try:
@@ -1328,7 +1330,7 @@ def create_app(state: App) -> FastAPI:
         chosen = s().backup_folder.strip()
         return Path(chosen).expanduser() if chosen else config.folder / "backups"
     NEED_BACKUP = ("Studio changes nothing on a robot until a verified backup of it is on this "
-                   "computer. Press \"Back up now\" (Robots tab, Backups on this computer) first.")
+                   "computer. Press \"Back up now\" (Settings, Robots, Backups on this computer) first.")
 
     def require_backup(entry: Any) -> None:
         # Robots reached through a relay can't be backed up (no SSH); they were
@@ -1399,9 +1401,9 @@ def create_app(state: App) -> FastAPI:
         entry = get_entry(robot_id)
         b = await request.json()
         action = b.get("action")
-        titles = {"fork": "Install the local-first daemon", "pollen": "Go back to Pollen's daemon",
+        titles = {"fork": "Install Studio's private robot software", "pollen": "Go back to Pollen's robot software",
                   "restore": "Roll back to a backup", "new-token": "New access token",
-                  "status": "Check the robot's daemon", "backups": "List backups",
+                  "status": "Check the robot's software", "backups": "List backups",
                   "delete-backups": "Delete old backups", "remote": "Set up remote access on the robot",
                   "backup": "Back up the robot to this computer",
                   "backup-check": "Check the robot is ready for a backup",
@@ -1411,7 +1413,7 @@ def create_app(state: App) -> FastAPI:
                   "wifi-powersave-on": "Turn Wi-Fi power saving on",
                   "wifi-join": "Move the robot to another Wi-Fi network",
                   "conversation": "Check the conversation app on the robot",
-                  "conversation-install": "Install our conversation app on the robot",
+                  "conversation-install": "Install the conversation app on the robot",
                   "conversation-pollen": "Put Pollen's conversation app back on the robot",
                   "conversation-settings": "Save the conversation settings on the robot",
                   "conversation-undo": "Put back the conversation app from before",
@@ -1586,6 +1588,8 @@ def create_app(state: App) -> FastAPI:
                         links = config.calendars()
                         if links is not None and found.get("ours"):
                             app_changed = robot_conversation.put_calendars(robot, links) or app_changed
+                        if found.get("ours"):
+                            app_changed = robot_conversation.put_global_prompt(robot, s().system_prompt) or app_changed
                         current = sync_conversation_settings(robot, current, restart=app_changed)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
                     return {"conversation": found, "settings": current,
@@ -1646,6 +1650,7 @@ def create_app(state: App) -> FastAPI:
                              "from Settings, AI & connections.")
                     wanted["name"] = entry.name  # Reachy has one name: the robot's
                     saved = robot_conversation.write_settings(robot, wanted, servers)
+                    robot_conversation.put_global_prompt(robot, s().system_prompt)
                     config.update_robot(entry.id, conversation_voice=saved.get("voiceSource") or "server",
                                         conversation_settings=robot_conversation.clean_settings(wanted))
                     emit("Saved on the robot.")

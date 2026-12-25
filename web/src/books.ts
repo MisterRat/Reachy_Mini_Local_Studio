@@ -54,7 +54,7 @@ function renderRobot() {
     $('bk-robot').replaceChildren(...(there.length ? there.map((b) => {
         const remove = h('button', { type: 'button', className: 'secondary small', title: `Delete ${b.title} from the robot` }, 'Delete');
         remove.onclick = async () => {
-            if (await confirmBox(`Delete "${b.title}" and your place in it from the robot?`, 'Delete')) await task('book-delete', { book: b.id }, 'bk-note');
+            if (await confirmBox(`Delete "${b.title}" and your place in it from the robot?`, 'Delete')) await task('book-delete', { book: b.id }, 'book-note');
         };
         const place = b.chapter ? `chapter ${b.chapter} of ${b.chapters}` : 'not started';
         return h('div', { className: 'item' }, h('strong', {}, b.title), h('span', { className: 'hint' }, `${by(b.author)} · ${place}`),
@@ -138,7 +138,7 @@ export function initBooks() {
             note('bk-add-note', `${title} is on Reachy. Say: "Read me ${title}."`);
         }
     };
-    $('bk-refresh').onclick = () => void task('books', {}, 'bk-note');
+    $('bk-refresh').onclick = () => void task('books', {}, 'book-note');
     $('cal-form').onsubmit = async (e) => {
         e.preventDefault();
         const password = input('calibre-pass').value;
@@ -158,7 +158,7 @@ export function initBooks() {
             const cfg = await api.config().catch(() => null);
             const id = cfg?.robot?.id ?? null;
             if (id !== robotId) { robotId = id; there = null; }
-            if (!there) await task('books', {}, 'bk-note');
+            if (!there) await task('books', {}, 'book-note');
         })();
         if (!shownCalibre) void calibre();
     });

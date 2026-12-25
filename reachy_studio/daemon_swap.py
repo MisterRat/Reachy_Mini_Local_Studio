@@ -560,7 +560,7 @@ def restore_backup(robot: Robot, backup: Backup) -> None:
 def install_fork(robot: Robot, repo: str, ref: str) -> None:
     pkg = f"reachy-mini[{EXTRAS}] @ git+{repo}@{ref}"
     base = robot.installer(DAEMON_VENV)
-    log(f"Installing the local-first daemon from {repo} @ {ref} …")
+    log(f"Installing Studio's private robot software from {repo} @ {ref} …")
     step1 = shlex.join(base + [pkg, "--force-reinstall", "--no-deps", "--no-cache-dir"] + EXTRA_INSTALL_ARGS)
     # Then bring dependencies up to what the new version needs (no-op if fine).
     step2 = shlex.join(base + [pkg] + EXTRA_INSTALL_ARGS)
@@ -703,7 +703,7 @@ def change_token(robot: Robot) -> str:
     now = robot.installed()
     if not (now.is_fork and robot.supports_token()):
         raise SwapError(f"The robot runs {now.describe()}, which has no access token. "
-                        "Install the local-first daemon first.")
+                        "Install Studio's private robot software first.")
     token_path = f"{robot.home()}/{TOKEN_PATH}"
     old = current_token(robot)
     new = generate_token()
@@ -790,7 +790,7 @@ def set_remote_access(robot: Robot, provider: str, url: str = "", token: str | N
     now = robot.installed()
     if not (now.is_fork and robot.supports_relay()):
         raise SwapError(f"The robot runs {now.describe()}, which can't use your own relay. "
-                        "Install (or update) the local-first daemon first.")
+                        "Install (or update) Studio's private robot software first.")
     if provider not in ("off", "huggingface", "custom"):
         raise SwapError(f"Unknown remote access choice: {provider}")
     if provider == "custom" and not (url and token):

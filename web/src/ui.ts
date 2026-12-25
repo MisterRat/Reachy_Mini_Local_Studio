@@ -47,21 +47,73 @@ export function errText(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
 }
 
+/** An error as a sentence of its own, to follow or be followed by others. */
+export const sentence = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
 /** Tabs behind the Settings button, for people who like to tweak everything. */
 export const SETTINGS_TABS = ['robots', 'conversation', 'media', 'settings', 'privacy'];
 let lastSettingsTab = 'robots';
 
-export function showTab(name: string) {
+/** Show a page. "conversation#cv-g-voice" also opens and scrolls to that part of it. */
+export function showTab(where: string) {
+    let [name = '', part] = where.split('#');
     if (name === 'settings-home') name = lastSettingsTab;
     const inSettings = SETTINGS_TABS.includes(name);
     if (inSettings) lastSettingsTab = name;
-    document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) =>
-        t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+    document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => {
+        const on = t.dataset.tab === name;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+    });
+    // One tab of each bar can always be reached with the Tab key, also when none of that bar is showing.
+    for (const bar of document.querySelectorAll('[role=tablist]')) {
+        if (!bar.querySelector('[tabindex="0"]')) bar.querySelector<HTMLElement>('[role=tab]')!.tabIndex = 0;
+    }
     document.querySelectorAll<HTMLElement>('.tab').forEach((t) => show(t, t.id === `tab-${name}`));
     const bar = document.getElementById('settings-bar');
     if (bar) show(bar, inSettings);
     document.getElementById('open-settings')?.classList.toggle('active', inSettings);
     window.dispatchEvent(new CustomEvent('studio:tab', { detail: name }));
+    const target = part ? document.getElementById(part) : null;
+    if (target) {
+        for (let d = target.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true;
+        target.scrollIntoView({ block: 'start' });
+    }
+}
+
+/** Arrow keys, Home and End move between the tabs of a bar, as people using a keyboard expect. */
+export function initTabs() {
+    document.querySelectorAll<HTMLElement>('[role=tab]').forEach((t) => { t.onclick = () => showTab(t.dataset.tab!); });
+    for (const bar of document.querySelectorAll<HTMLElement>('[role=tablist]')) {
+        bar.addEventListener('keydown', (e) => {
+            const tabs = [...bar.querySelectorAll<HTMLElement>('[role=tab]')];
+            const at = tabs.indexOf(document.activeElement as HTMLElement);
+            const to = ({ ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>)[e.key];
+            if (to === undefined || at < 0) return;
+            e.preventDefault();
+            const next = tabs[(to + tabs.length) % tabs.length]!;
+            showTab(next.dataset.tab!);
+            next.focus();
+        });
+    }
+    // Links to another page of Studio, also those made while it runs.
+    document.addEventListener('click', (e) => {
+        const a = (e.target as Element | null)?.closest<HTMLElement>('[data-goto]');
+        if (a) { e.preventDefault(); showTab(a.dataset.goto!); }
+    });
+}
+
+/** A link to a page (or a part of it) inside a sentence. */
+export function goto(text: string, where: string): HTMLElement {
+    const a = h('a', { href: '#' }, text);
+    a.dataset.goto = where;
+    return a;
+}
+
+/** Say why a control is greyed out (or, with nothing, that it isn't). */
+export function why(id: string, ...said: Array<Node | string>) {
+    $(id).replaceChildren(...said);
+    show($(id), said.length > 0);
 }
 
 /**

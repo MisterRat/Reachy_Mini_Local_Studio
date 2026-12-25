@@ -65,6 +65,18 @@ function renderSignIn(r: Robot) {
         : 'Studio remembers the robot the next time it signs in';
 }
 
+let boxesFor: string | null = null;
+
+/** Fill a box, unless someone typed in it since it was last filled in for this robot. */
+function fillBox(id: string, value: string) {
+    const box = $<HTMLInputElement | HTMLSelectElement>(id);
+    if (boxesFor === selected && box.dataset.filled !== undefined && box.value !== box.dataset.filled) return;
+    box.value = value;
+    box.dataset.filled = box.value;
+}
+/** What is in the box was just saved: show from now on what Studio has. */
+const savedBox = (...ids: string[]) => ids.forEach((id) => { $<HTMLInputElement>(id).dataset.filled = $<HTMLInputElement>(id).value; });
+
 function renderDetail() {
     const r = robots.find((x) => x.id === selected);
     show($('robot-detail'), !!r);
@@ -72,11 +84,12 @@ function renderDetail() {
     renderSignIn(r);
     $('rd-title').textContent = r.name;
     if (wifiLoaded.id !== r.id || Date.now() - wifiLoaded.at > 60_000) void loadWifi(r);
-    $<HTMLInputElement>('rd-name').value = r.name;
-    $<HTMLInputElement>('rd-host').value = r.host;
-    $<HTMLInputElement>('rd-api-port').value = String(r.apiPort);
-    $<HTMLInputElement>('rd-sig-port').value = String(r.signalingPort);
-    $<HTMLSelectElement>('rd-connection').value = r.connection ?? 'local';
+    fillBox('rd-name', r.name);
+    fillBox('rd-host', r.host);
+    fillBox('rd-api-port', String(r.apiPort));
+    fillBox('rd-sig-port', String(r.signalingPort));
+    fillBox('rd-connection', r.connection ?? 'local');
+    boxesFor = r.id;
     $<HTMLButtonElement>('rd-select').disabled = r.active;
     $<HTMLButtonElement>('rd-select').textContent = r.active ? 'Controlling this robot' : 'Control this robot';
     const tok = $<HTMLInputElement>('rd-token');
@@ -109,8 +122,7 @@ function renderWifi(w: WifiStatus) {
     const ps = $<HTMLInputElement>('wifi-ps');
     ps.checked = w.powerSave;
     ps.disabled = jobRunning;
-    $('wifi-ps-note').textContent = w.powerSave ? 'on' + (w.driver === null ? '' : ' (as the Wi-Fi driver reports)')
-        : 'off' + (w.driver === null ? '' : ' (as the Wi-Fi driver reports)');
+    $('wifi-ps-note').textContent = `Now ${w.powerSave ? 'on' : 'off'}${w.driver === null ? '' : ', as the Wi-Fi driver reports'}.`;
 }
 
 async function loadWifi(r: Robot, rescan = false) {
@@ -211,15 +223,18 @@ function idleStateText(info: IdleInfo): string {
 }
 
 let idleSeen: IdleSettings | null = null;
+let idleTyped = false; // changed on the page, not saved yet
 
 async function loadIdle(id: string) {
+    if (idleFor !== id) idleTyped = false;
+    if (idleTyped) return; // keep what is being chosen
     idleFor = id;
     $('idle-note').textContent = 'Asking the robot…';
     $('idle-status').textContent = '';
     show($('idle-form'), false);
     let info: IdleInfo;
     try { info = await api.idle(id); } catch (e) { info = { supported: false, reachable: false, detail: errText(e) }; }
-    if (idleFor !== id) return; // another robot was picked meanwhile
+    if (idleFor !== id || idleTyped) return; // another robot was picked meanwhile
     if (!info.supported || !info.settings) {
         $('idle-note').textContent = info.detail ?? 'Not available on this robot.';
         return;
@@ -265,6 +280,7 @@ async function saveIdle() {
             start_after_s: after,
             time_limit_min: limit,
         });
+        idleTyped = false;
         $('idle-status').textContent = 'Saved.';
         // The robot applies new settings on its next step (about a second), so ask again then.
         const id = selected;
@@ -296,16 +312,16 @@ async function afterChange() {
 // ------------------------------------------------------------ daemon jobs
 
 const CONFIRM: Record<string, string> = {
-    fork: 'Install the local-first daemon on this robot?\n\nA backup of the current one is made first, and it rolls back by itself if the robot does not come back. The robot restarts (about a minute).',
-    pollen: "Go back to Pollen's official daemon? (A backup of the current one is made first.)",
+    fork: 'Install Studio\'s private robot software on this robot?\n\nA backup of the current one is made first, and it rolls back by itself if the robot does not come back. The robot restarts (about a minute).',
+    pollen: "Go back to Pollen's own robot software? (A backup of the current one is made first.)",
     restore: 'Roll back to the selected backup? The robot restarts.',
     'new-token': 'Make a new access token? Other apps using the old token will need the new one.',
-    'delete-backups': 'Delete all daemon copies on the robot except the newest one? (Backups on this computer are kept.)',
-    'restore-full': 'Restore the robot exactly as it was in the selected backup?\n\nA fresh backup of the robot as it is now is made first. Its software, settings, files and Wi-Fi networks are replaced, and its daemon restarts (a few minutes).',
+    'delete-backups': 'Delete all older versions kept on the robot except the newest one? (Backups on this computer are kept.)',
+    'restore-full': 'Restore the robot exactly as it was in the selected backup?\n\nA fresh backup of the robot as it is now is made first. Its software, settings, files and Wi-Fi networks are replaced, and it restarts (a few minutes).',
     'wifi-join': 'Move this robot to the Wi-Fi network you chose?\n\nIt drops off for up to a minute while it switches. If the new network doesn\'t work, it goes back to its current one by itself.',
     'wifi-powersave-off': "Turn Wi-Fi power saving off on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
     'wifi-powersave-on': "Turn Wi-Fi power saving back on on this robot?\n\nThe robot reconnects to its Wi-Fi to apply it: a few seconds without Wi-Fi, and the live view reconnects.",
-    remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot restarts its daemon (about a minute). Do this while you are on the same network as the robot.',
+    remote: 'Set up remote access on this robot, as chosen in Settings (Use your robots from anywhere)?\n\nThe robot software restarts (about a minute). Do this while you are on the same network as the robot.',
 };
 
 /** A password that is easy to type on another computer: 20 characters without look-alikes, about 98 random bits. */
@@ -430,7 +446,7 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
         for (const b of backups) sel.add(new Option(`${b.name} — ${b.installed}`, b.path));
         show(sel, backups.length > 0);
         show($('restore-btn'), backups.length > 0);
-        if (!backups.length) $('job-log').textContent += 'No daemon copies on the robot.\n';
+        if (!backups.length) $('job-log').textContent += 'No older versions kept on the robot.\n';
     }
     const wifi = result.wifi as WifiStatus | undefined;
     if (wifi) renderWifi(wifi);
@@ -440,7 +456,7 @@ function handleResult(action: string, result: Record<string, unknown> | null) {
     }
     if (typeof result.token === 'string') {
         $('job-log').textContent += result.new
-            ? '\nA new access token was made and saved in Studio (Copy it from "Access token" above).\n'
+            ? '\nA new access token was made and saved in Studio (copy it from "Access token", under Advanced).\n'
             : '\nThe access token is saved in Studio.\n';
     }
 }
@@ -518,6 +534,7 @@ export function initRobots() {
         await afterChange();
     };
     $('idle-save').onclick = () => void saveIdle();
+    $('idle-form').addEventListener('input', () => { idleTyped = true; $('idle-status').textContent = 'Unsaved changes'; });
     $('bk-delete').onclick = () => void deleteBackup();
     $('rd-save').onclick = async () => {
         if (!selected) return;
@@ -528,6 +545,7 @@ export function initRobots() {
                 signalingPort: Number($<HTMLInputElement>('rd-sig-port').value),
                 connection: $<HTMLSelectElement>('rd-connection').value as 'local' | 'relay',
             });
+            savedBox('rd-host', 'rd-api-port', 'rd-sig-port', 'rd-connection');
             await afterChange();
             $('rd-status').textContent = 'Saved.';
         } catch (e) { $('rd-status').textContent = errText(e); }
@@ -539,10 +557,12 @@ export function initRobots() {
         note.textContent = 'Renaming…';
         try {
             await api.renameRobot(selected, name);
+            savedBox('rd-name');
             note.textContent = `Renamed to ${name}.`;
         } catch (e) {
             // The robot is off or its software is too old: rename it in Studio at least.
             await api.updateRobot(selected, { name }).catch(() => {});
+            savedBox('rd-name');
             note.textContent = `Renamed in Studio only (${errText(e)}). Rename again when the robot is on to change its own name.`;
         }
         await afterChange();

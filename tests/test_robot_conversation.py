@@ -344,6 +344,17 @@ def test_household_choices_reach_the_robot(robot, tmp_path):
 
 
 @posix_only
+def test_global_prompt_is_kept_whole_on_the_robot(robot, tmp_path):
+    file = tmp_path / rc.GLOBAL_PROMPT_FILE
+    assert rc.put_global_prompt(robot, "") is False and not file.exists()
+    text = 'Always use "short" sentences.\nNo lists: été.'
+    assert rc.put_global_prompt(robot, f"  {text}\n".replace("\n", "\r\n")) is True
+    assert file.read_text(encoding="utf-8") == text + "\n"
+    assert rc.put_global_prompt(robot, text) is False
+    assert rc.put_global_prompt(robot, "") is True and not file.exists()
+
+
+@posix_only
 def test_calendar_links_are_private_on_the_robot(robot, tmp_path):
     link = rc.clean_calendar("  My   family ", "webcal://calendar.example.org/secret/basic.ics")
     assert link == {"name": "My family", "url": "https://calendar.example.org/secret/basic.ics"}

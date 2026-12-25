@@ -10,6 +10,26 @@ const SECRET_INPUTS: Record<string, string> = {
     'mcp-token': 'mcp_token', 'ui-token': 'ui_token', 'relay-key': 'relay_key', 'relay-mcp-token': 'relay_mcp_token',
 };
 
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+/** What was changed on the page and isn't saved yet: never overwritten by what Studio has. */
+const touched = new Set<Field>();
+const valueOf = (el: Field) => (el instanceof HTMLInputElement && el.type === 'checkbox' ? String(el.checked) : el.value);
+
+function showUnsaved() {
+    document.querySelector('[data-tab=settings]')?.classList.toggle('unsaved', touched.size > 0);
+    const el = $('settings-status');
+    if (touched.size) status('Unsaved changes');
+    else if (el.textContent === 'Unsaved changes') status('');
+}
+
+/** Save the page. What is typed while it saves stays, as unsaved. */
+async function savePage(): Promise<void> {
+    const sent = new Map([...touched].map((el) => [el, valueOf(el)]));
+    const saved = await api.saveSettings(collect());
+    for (const [el, value] of sent) if (valueOf(el) === value) touched.delete(el);
+    fill(saved);
+}
+
 const fieldsOf = () => document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-setting]');
 
 // ------------------------------------------------------------ AI model list
@@ -61,12 +81,13 @@ function fill(s: Settings) {
     current = s;
     keepModelOption(String(s.llm_model ?? ''));
     for (const el of fieldsOf()) {
+        if (touched.has(el)) continue;
         const v = s[el.dataset.setting!];
         if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
         else el.value = v == null ? '' : String(v);
     }
     for (const el of document.querySelectorAll<HTMLInputElement>('[data-secret]')) {
-        el.value = '';
+        if (!touched.has(el)) el.value = '';
         el.placeholder = s.secretsSet[el.dataset.secret!] ? 'saved — type to replace' : 'none';
     }
     for (const [id, key] of Object.entries(SECRET_INPUTS)) {
@@ -86,6 +107,7 @@ function fill(s: Settings) {
     showRemoteMode();
     showRelayButton(String(s.remote_mode ?? 'off'));
     status('');
+    showUnsaved();
 }
 
 function showRemoteMode() {
@@ -204,7 +226,7 @@ function showUpdate(u: AppInfo['update']) {
         info.append(`Version ${u.latest} is available. `,
             u.url ? h('a', { href: u.url, target: '_blank', rel: 'noopener' }, 'Download page') : '');
         pill.textContent = `Update ${u.latest}`;
-        pill.title = 'A new version is available (Settings → App)';
+        pill.title = 'A new version is available. Update it in Quick settings, This robot.';
         show(pill, true);
     } else {
         info.textContent = u.note ? `You have the latest version (${u.note}).` : 'You have the latest version.';
@@ -222,10 +244,10 @@ function showPictures(p: Pictures) {
     const why: Partial<Record<Pictures['robots'][number]['result'], string>> = {
         differs: `not switched ${to} yet: connect to it on the Reachy tab.`,
         unreachable: `can't be reached now. Studio makes sure it's ${to} the next time you connect to it on the Reachy tab.`,
-        needs_backup: `not switched ${to}: Studio changes nothing on a robot until it has a backup (Robots, Back up now).`,
+        needs_backup: `not switched ${to}: Studio changes nothing on a robot until it has a backup (Settings, Robots, Back up now).`,
         failed: `couldn't be switched ${to}. Try again.`,
         // Too old to take pictures at all: only worth saying when they're wanted.
-        ...(p.allowed ? { needs_update: 'needs a robot software update before it can take pictures (Robots, Robot software).' } : {}),
+        ...(p.allowed ? { needs_update: 'needs a robot software update before it can take pictures (Settings, Robots, Advanced).' } : {}),
     };
     $('mcp-pictures-note').replaceChildren(...p.robots.flatMap((r) =>
         (why[r.result] ? [h('div', { className: 'error' }, `${r.name}: ${why[r.result]}`)] : [])));
@@ -265,14 +287,22 @@ export async function loadSettings() {
 }
 
 export function initSettings() {
+    for (const what of ['input', 'change']) {
+        $('settings-form').addEventListener(what, (e) => {
+            const el = e.target as Field;
+            if (!el.dataset?.setting && !el.dataset?.secret) return;
+            touched.add(el);
+            showUnsaved();
+        });
+    }
     $('settings-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const before = current;
         $<HTMLButtonElement>('settings-save').disabled = true;
         status('Saving…');
         try {
-            fill(await api.saveSettings(collect()));
-            status('Saved.');
+            await savePage();
+            status(touched.size ? 'Saved. What you changed since is not saved yet.' : 'Saved.');
             emit(SETTINGS_CHANGED);
             // The MCP server / remote access restart in the background.
             setTimeout(() => void refreshInfo(), 800);
@@ -386,7 +416,7 @@ async function testAi(part: 'llm' | 'voice') {
     note.className = 'hint';
     try {
         note.textContent = 'Saving…';
-        fill(await api.saveSettings(collect()));
+        await savePage();
         emit(SETTINGS_CHANGED);
         note.textContent = 'Testing (a model may take a while to load)…';
         const res = await api.testAi(part);

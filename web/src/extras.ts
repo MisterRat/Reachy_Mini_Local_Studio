@@ -5,10 +5,11 @@
 //                    "update ready" for the robot software and the conversation app.
 
 import { prefs } from './prefs.js';
-import { api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
+import { saving, isHeld } from './quicksave.js';
+import { ApiError, api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
 import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
-import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, h, on, show, showTab } from './ui.js';
+import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, goto, h, on, sentence, show, showTab, why } from './ui.js';
 
 export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
 
@@ -119,24 +120,23 @@ const SWITCHES = [
     { id: 'opt-tracking', key: 'tracking', on: 'media/tracking/enable', off: 'media/tracking/disable' },
 ] as const;
 
-async function applySwitch(sw: typeof SWITCHES[number], wanted: boolean, quiet = false) {
+/** Returns what went wrong, or nothing. */
+async function applySwitch(sw: typeof SWITCHES[number], wanted: boolean, quiet = false): Promise<string> {
     try {
         const r = await api.robot<{ status?: string; enabled?: boolean }>(wanted ? sw.on : sw.off, {});
         if (wanted && r.enabled === false) throw new Error("this robot can't do that (no camera or face detector)");
-        if (!quiet) $('moves-switch-note').textContent = '';
     } catch (e) {
-        if (!quiet) $('moves-switch-note').textContent = `Couldn't change it: ${errText(e)}`;
         if (!quiet) $<HTMLInputElement>(sw.id).checked = !wanted;
-        return;
+        return sentence(errText(e));
     }
-    store.set(`${sw.key}.${robotId()}`, wanted ? '1' : '0');
+    return store.set(`${sw.key}.${robotId()}`, wanted ? '1' : '0');
 }
 
 /** The robot forgets these when its software restarts: put back what the user chose. */
 async function restoreSwitches() {
     for (const sw of SWITCHES) {
         const saved = store.get(`${sw.key}.${robotId()}`);
-        $<HTMLInputElement>(sw.id).checked = saved === '1';
+        if (!isHeld($(sw.id))) $<HTMLInputElement>(sw.id).checked = saved === '1';
         if (saved === '1') await applySwitch(sw, true, true);
     }
 }
@@ -144,15 +144,19 @@ async function restoreSwitches() {
 /** Moving its head while it talks or plays sounds (our robot software; saved on the robot, apps follow it). */
 async function loadWobbling() {
     const box = $<HTMLInputElement>('opt-wobble');
+    let now: boolean | null = null;
+    let old = false;
     try {
-        box.checked = (await api.robot<{ enabled: boolean }>('media/wobbling')).enabled;
-        box.disabled = false;
-        box.title = '';
-    } catch {
-        box.checked = false;
-        box.disabled = true;
-        box.title = 'Needs our latest robot software (Settings, Robots)';
+        now = (await api.robot<{ enabled: boolean }>('media/wobbling')).enabled;
+    } catch (e) {
+        old = e instanceof ApiError && e.status === 404;
     }
+    if (isHeld(box)) return; // the user's own choice waits for Save
+    box.checked = !!now;
+    box.disabled = now === null;
+    if (now !== null) why('opt-wobble-why');
+    else if (old) why('opt-wobble-why', 'Needs the latest robot software: ', goto('update it below', 'quick#versions'), '.');
+    else why('opt-wobble-why', "Reachy can't be reached right now.");
 }
 
 /** How closely the head follows faces (our robot software; saved on the robot). */
@@ -164,7 +168,7 @@ async function loadTrackingRate() {
         sel.title = '';
     } catch {
         sel.disabled = true;
-        sel.title = 'Needs our latest robot software (Settings, Robots)';
+        sel.title = "Needs Studio's latest robot software, and the robot switched on";
     }
 }
 
@@ -220,7 +224,7 @@ export function versionStatus(what: 'software' | 'conversation', seen: string, o
     if (!seen) return { kind: 'unknown', text: `${name}: not checked yet.` };
     if (seen === 'none') return { kind: 'other', text: `${name}: not installed.` };
     if (seen.startsWith('pollen')) {
-        return { kind: 'other', text: `${name}: Pollen's${seen.slice(6) ? ` ${seen.slice(7)}` : ''}. Our local-first ${ours} can be installed.` };
+        return { kind: 'other', text: `${name}: Pollen's${seen.slice(6) ? ` ${seen.slice(7)}` : ''}. Studio's private version, ${ours}, can be installed.` };
     }
     if (seen === ours) return { kind: 'ok', text: `${name}: ${seen}, up to date.` };
     return { kind: 'update', text: `${name}: ${seen}. Update ready: ${ours}.` };
@@ -307,7 +311,7 @@ function renderVersions() {
             rows.push({
                 name: what, text: st.text, update: st.kind === 'update',
                 act: st.kind === 'ok' ? undefined : st.kind === 'update' ? () => void install(what)
-                    : () => showTab(what === 'software' ? 'robots' : 'conversation'),
+                    : () => showTab(what === 'software' ? 'robots#rd-advanced' : 'conversation'),
                 label: st.kind === 'update' ? 'Update' : st.kind === 'unknown' ? 'Check' : 'Open',
             });
         }
@@ -374,21 +378,20 @@ export function initExtras() {
     });
 
     for (const sw of SWITCHES) {
-        $<HTMLInputElement>(sw.id).onchange = () => void applySwitch(sw, $<HTMLInputElement>(sw.id).checked);
+        $<HTMLInputElement>(sw.id).onchange = () => saving(applySwitch(sw, $<HTMLInputElement>(sw.id).checked));
     }
-    $<HTMLInputElement>('opt-wobble').onchange = () => void api.robot('media/wobbling',
+    $<HTMLInputElement>('opt-wobble').onchange = () => saving(api.robot('media/wobbling',
         { enabled: $<HTMLInputElement>('opt-wobble').checked })
-        .then(() => { $('moves-switch-note').textContent = ''; })
-        .catch((e) => { $('moves-switch-note').textContent = `Couldn't change it: ${errText(e)}`; void loadWobbling(); });
+        .then(() => '', (e) => { void loadWobbling(); return sentence(errText(e)); }));
     $<HTMLSelectElement>('opt-tracking-rate').onchange = () => void api.robot('media/tracking/rate',
         { rate: $<HTMLSelectElement>('opt-tracking-rate').value })
-        .then(() => { $('moves-switch-note').textContent = ''; })
-        .catch((e) => { $('moves-switch-note').textContent = `Couldn't change it: ${errText(e)}`; void loadTrackingRate(); });
+        .then(() => { $('tracking-rate-note').textContent = 'Saved.'; })
+        .catch((e) => { $('tracking-rate-note').textContent = `Couldn't change it: ${errText(e)}`; void loadTrackingRate(); });
     const mic = $<HTMLInputElement>('mic');
     mic.oninput = () => { $('mic-value').textContent = `${mic.value}%`; };
     mic.onchange = () => void api.robot('volume/microphone/set', { volume: Number(mic.value) })
         .catch((e) => { $('mic-value').textContent = errText(e); });
-    $('test-sound').onclick = () => void api.robot('volume/test-sound', {}).catch((e) => soundNote(errText(e)));
+    $('test-sound').onclick = () => void api.robot('volume/test-sound', {}).catch((e) => { $('voice-speed-note').textContent = errText(e); });
 
     const upload = $<HTMLInputElement>('sound-file');
     $('sound-add').onclick = () => upload.click();

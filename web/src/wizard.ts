@@ -46,6 +46,9 @@ function closeWizard() {
 function setStep(n: number, ...content: Array<Node | string>) {
     stepLabel.textContent = `Step ${n} of ${STEPS.length} · ${STEPS[n - 1]}`;
     body.replaceChildren(...content);
+    // The step's title first, also for a screen reader; not the Close button.
+    const title = body.querySelector<HTMLElement>('h2');
+    if (title) { title.tabIndex = -1; title.focus(); }
 }
 
 const p = (text: string, cls = '') => h('p', { className: cls }, text);
@@ -139,9 +142,9 @@ async function stepConnect() {
     if (!info.required) {
         // Simulator or Lite: nothing to sign in to or back up.
         line('').ok(st.authorized === false
-            ? 'Connected, but it asks for an access token: paste it on the Robots tab.'
+            ? 'Connected, but it asks for an access token: paste it in Settings, Robots, Advanced.'
             : 'Connected. This is the simulator or a Reachy Mini Lite: it has nothing to back up.');
-        next.append(btn('Finish', () => void finish()));
+        next.append(btn('Finish', () => void finish('control')));
         return;
     }
 
@@ -164,7 +167,7 @@ async function stepConnect() {
     }
     sign.ok(`Signed in. The robot runs ${String(job.result?.installed ?? 'its software')}.`);
     st = await api.robotStatus(r.id);
-    if (st.authorized === false) line('').fail('The robot asks for an access token Studio does not have. Paste it on the Robots tab.');
+    if (st.authorized === false) line('').fail('The robot asks for an access token Studio does not have. Paste it in Settings, Robots, Advanced.');
     else line('').ok('Studio can control the robot.');
     next.append(btn('Next: back it up', () => void stepBackup()));
 }
@@ -201,7 +204,7 @@ async function stepBackup() {
         h('label', { className: 'stack' }, 'Save backups in', h('div', { className: 'row' }, folder, pick)),
         p('For example a backup drive or a folder on your NAS. Backups already made stay where they are.', 'hint'),
         existing ? p(`This robot already has a verified backup from ${fmtDate(existing.created)}.`, 'hint') : '',
-        h('div', { className: 'row' }, start, ...(existing ? [btn('Finish', () => void finish(), true)] : [])),
+        h('div', { className: 'row' }, start, ...(existing ? [btn('Finish', () => void finish('control'), true)] : [])),
         area);
 
     async function run() {
@@ -248,7 +251,7 @@ async function stepBackup() {
         const now = p('Starting…', 'hint');
         const log = h('pre', { className: 'job' });
         area.append(bar, now, h('details', {}, h('summary', {}, 'Details'), log),
-            p('You can close this window: the backup keeps going, and the Robots tab shows its progress.', 'hint'));
+            p('You can close this window: the backup keeps going, and Settings, Robots shows its progress.', 'hint'));
         const mark = (i: number) => bar.querySelectorAll('span').forEach((s, k) => {
             s.className = k < i ? 'done' : k === i ? 'busy' : '';
         });
@@ -282,14 +285,22 @@ async function stepDone(name: string) {
             h('li', { className: 'ok' }, `Backup verified: ${b?.files?.toLocaleString() ?? '?'} items, ${b?.bytes ? (b.bytes / 1e6).toFixed(0) : '?'} MB`),
             h('li', { className: 'ok' }, `Saved in ${b?.folder ?? info.folder}`)),
         p('Studio can now make changes to the robot. It makes a fresh backup before every software change, and never deletes backups by itself.'),
-        p('Next you can talk to Reachy on the Robot tab, connect your own AI in Settings, or install the private robot software on the Robots tab.', 'hint'),
-        h('div', { className: 'row' }, btn('Finish', () => void finish())));
+        ...(await nextStep()));
 }
 
-async function finish() {
+/** What is still needed before Reachy can chat. */
+async function nextStep(): Promise<HTMLElement[]> {
+    const ready = await api.config().then((c) => c.llm.enabled, () => false);
+    return ready ? [h('div', { className: 'row' }, btn('Talk to Reachy', () => void finish('control')))]
+        : [p('One more thing before you can chat: Reachy needs an AI model to think with. Any server that works like OpenAI\'s will do, '
+            + 'such as Ollama, LM Studio or Open WebUI on your own computer.'),
+        h('div', { className: 'row' }, btn('Set up my AI', () => void finish('settings#set-ai')), btn('Later', () => void finish('control'), true))];
+}
+
+async function finish(next: string) {
     try { await api.saveSettings({ setup_done: true }); } catch { /* the wizard opens again next time */ }
     closeWizard();
-    showTab('control');
+    showTab(next);
 }
 
 // ------------------------------------------------------------ helpers

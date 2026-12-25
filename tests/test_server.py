@@ -230,7 +230,7 @@ def test_idle_settings_round_trip(local, config):
     fs.IDLE["supported"] = False
     try:
         got = local.get(f"/api/robots/{rid}/idle").json()
-        assert not got["supported"] and "local-first daemon" in got["detail"]
+        assert not got["supported"] and "private robot software" in got["detail"]
         assert local.put(f"/api/robots/{rid}/idle", json={"enabled": True}).status_code == 409
     finally:
         fs.IDLE["supported"] = True
@@ -657,6 +657,9 @@ def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch
         return dict(app_file)
 
     monkeypatch.setattr(robot_conversation, "app_settings", app_settings)
+    prompts = []
+    monkeypatch.setattr(robot_conversation, "put_global_prompt", lambda robot, text: prompts.append(text))
+    config.update(system_prompt="Always use short sentences.")
     rid = config.settings.robots[0].id
     _verified_backup(config, rid)
     def look():
@@ -671,6 +674,7 @@ def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch
     app_file["language"] = "fr"  # the app's own choices too
     look()
     assert app_file["language"] == "en"
+    assert prompts == ["Always use short sentences."] * 3  # what holds for every personality goes along
 
 
 def test_robot_settings_master_copy_is_studios(local, config, robot_id, fakes, monkeypatch):

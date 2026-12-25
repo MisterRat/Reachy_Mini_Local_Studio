@@ -10,6 +10,7 @@ import { onLink, onNote, rpc } from './link.js';
 import { isTalking } from './conversation.js';
 import { parseTags } from './expressions.js';
 import { api } from './api.js';
+import { isHeld, saving } from './quicksave.js';
 import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 type AddMessage = (kind: 'user' | 'assistant' | 'tool' | 'error' | 'pending', text: string) => HTMLElement;
@@ -63,6 +64,18 @@ function fail(id: string) {
     return (e: unknown) => note(id, errText(e), true);
 }
 
+/** The personality in use, for the typed chat and its welcome. */
+export interface Persona { name: string; label: string; instructions: string; voice: string; picture: string }
+
+function tellPersona() {
+    const p = all?.personalities.find((x) => x.name === all!.startup);
+    if (!p) return;
+    window.dispatchEvent(new CustomEvent<Persona>('studio:personality', { detail: {
+        name: p.name, label: personalityLabel(p.name), instructions: p.instructions,
+        voice: p.uses_default_voice ? '' : p.voice, picture: icons.get(p.name) ?? '',
+    } }));
+}
+
 /** Show or hide the live controls: they only work while the app runs. */
 function setAvailable(up: boolean) {
     show($('cv-live'), up);
@@ -109,7 +122,7 @@ function loadPersonalities(): Promise<void> {
         try {
             all = await personalityCall('all');
             fillPersonalities(all, all.startup);
-            note('q-personality-note', 'Make and change personalities in Settings, Conversation app.');
+            note('q-personality-note', '');
             if (!editingVoice()) void loadVoices(); // never while a custom voice is being typed
         } catch (e) {
             note('q-personality-note', `Couldn't read the personalities: ${errText(e)}`, true);
@@ -141,8 +154,12 @@ async function choosePersonality(name: string, noteId: string): Promise<boolean>
         all = await personalityCall('choose', { name });
         let said = `Reachy uses ${personalityLabel(name)} from now on.`;
         if (live()) {
-            const r = await rpc<{ status?: string }>('personalities.apply', { name, persist: false }, 60000);
-            said = r.status ?? said;
+            try {
+                const r = await rpc<{ status?: string }>('personalities.apply', { name, persist: false }, 60000);
+                said = r.status ?? said;
+            } catch (e) { // kept all the same: only the conversation going on now stays as it was
+                said = `${personalityLabel(name)} is saved. Reachy uses it the next time it starts talking on its own (${errText(e).replace(/[.]$/, '')}).`;
+            }
         }
         fillPersonalities(all, all.startup);
         note(noteId, said);
@@ -172,7 +189,8 @@ async function loadAll() {
             sel.value = lang.language || 'auto';
         }
         // Switches.
-        $<HTMLInputElement>('q-camera').checked = $<HTMLInputElement>('cv-camera').checked = !!status.vision_enabled;
+        $<HTMLInputElement>('cv-camera').checked = !!status.vision_enabled;
+        if (!isHeld($('q-camera'))) $<HTMLInputElement>('q-camera').checked = !!status.vision_enabled;
         $<HTMLInputElement>('cv-gestures').checked = !!status.gestures_enabled;
         $<HTMLSelectElement>('cv-gestures-level').value = status.gestures_level;
         void refreshPeople().catch(() => { /* an older app without face recognition */ });
@@ -204,9 +222,12 @@ function fillPersonalities(p: AllPersonalities, current: string) {
     sel.value = keep && names.includes(keep) ? keep : current;
     sel.disabled = p.locked;
     const quick = $<HTMLSelectElement>('q-personality');
+    const picked = isHeld(quick) && names.includes(quick.value) ? quick.value : current; // a choice that waits for Save stays
     quick.replaceChildren(...names.map((n) => h('option', { value: n, textContent: personalityLabel(n) })));
-    quick.value = current;
-    showPicker(names, current, p.locked);
+    quick.value = picked;
+    showPicker(names, picked, p.locked);
+    $('cv-g-personalities-state').textContent = `Reachy is ${personalityLabel(p.startup)}`;
+    tellPersona();
     void loadIcons(p);
     if (!typing || sel.value !== keep) showPersonality(sel.value);
     if (p.locked) note('cv-p-note', `This robot is set to always use ${personalityLabel(p.locked_to ?? '')}.`);
@@ -254,9 +275,13 @@ function pick(name: string) {
 }
 
 /** Save was pressed: use it. If that fails, show again what Reachy really uses. */
-async function usePicked() {
+async function usePicked(): Promise<string> {
     const name = $<HTMLSelectElement>('q-personality').value;
-    if (!(await choosePersonality(name, 'q-personality-note')) && all) fillPersonalities(all, all.startup);
+    if (await choosePersonality(name, 'q-personality-note')) return '';
+    const problem = $('q-personality-note').textContent || "Reachy didn't answer.";
+    note('q-personality-note', '');
+    if (all) fillPersonalities(all, all.startup);
+    return problem;
 }
 
 /** Arrow keys move through the pictures, as in any group of choices; Enter or Space picks. */
@@ -278,6 +303,7 @@ async function loadIcons(p: AllPersonalities) {
     icons.clear();
     for (const [name, svg] of Object.entries(got.icons)) icons.set(name, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
     if (all) showPicker(all.personalities.map((x) => x.name), chosen, pickerLocked);
+    tellPersona();
     showPicture($<HTMLSelectElement>('cv-personality').value);
 }
 
@@ -392,7 +418,7 @@ function fillPeople(p: People) {
                 box.onchange = () => void rpc('faces.update', { id: person.id, household: box.checked })
                     .then(() => note('cv-people-note', `${person.name} ${box.checked ? 'is part of' : 'is no longer part of'} the household.`),
                         (e) => { box.checked = !box.checked; fail('cv-people-note')(e); });
-                extras.push(h('label', {}, box, ' Part of the household'));
+                extras.push(h('label', { className: 'switch' }, box, h('span', {}), ' Part of the household'));
             }
             const kept = [
                 ...(person.messages ?? []).map((m) => ({ id: m.id, text: `Message${m.from ? ` from ${m.from}` : ''}: ${m.text}` })),
@@ -637,10 +663,11 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;
             $<HTMLInputElement>(other).checked = enabled;
-            void rpc(method, { enabled }).then(keep, (e) => {
+            saving(rpc(method, { enabled }).then(() => { keep(); return ''; }, (e) => {
                 $<HTMLInputElement>(from).checked = $<HTMLInputElement>(other).checked = !enabled;
-                fail(from.startsWith('q') ? 'q-live-note' : 'cv-p-note')(e);
-            });
+                if (!from.startsWith('q')) fail('cv-live-note')(e);
+                return errText(e);
+            }));
         };
         $(q).onchange = set(q, cv);
         $(cv).onchange = set(cv, q);
@@ -648,11 +675,11 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     $('cv-language').onchange = () => {
         const language = $<HTMLSelectElement>('cv-language').value;
         void rpc<{ message?: string }>('language.set', { language, scope: 'all' })
-            .then((r) => { note('cv-p-note', r.message ?? ''); keep(); }, fail('cv-p-note'));
+            .then((r) => { note('cv-live-note', r.message ?? ''); keep(); }, fail('cv-live-note'));
     };
     const transcript = $<HTMLInputElement>('opt-transcript');
     transcript.checked = store.get('transcript') !== '0';
-    transcript.onchange = () => store.set('transcript', transcript.checked ? '1' : '0');
+    transcript.onchange = () => saving(store.set('transcript', transcript.checked ? '1' : '0'));
 
     // Settings → Conversation app
     $('cv-personality').onchange = () => showPersonality($<HTMLSelectElement>('cv-personality').value);
@@ -666,7 +693,7 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         if (live()) void refreshMissed();
     };
     $('q-personas').onkeydown = pickerKeys;
-    $('q-personality').onchange = () => void usePicked();
+    $('q-personality').onchange = () => saving(usePicked());
     const file = $<HTMLInputElement>('cv-p-picture-file');
     $('cv-p-picture-choose').onclick = () => file.click();
     file.onchange = () => {
@@ -700,9 +727,9 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         }
     };
     $('cv-gestures').onchange = () => void rpc('gestures.set_enabled', { enabled: $<HTMLInputElement>('cv-gestures').checked })
-        .then(keep, fail('cv-p-note'));
+        .then(keep, fail('cv-live-note'));
     $('cv-gestures-level').onchange = () => void rpc('gestures.set_level', { level: $<HTMLSelectElement>('cv-gestures-level').value })
-        .then(keep, fail('cv-p-note'));
+        .then(keep, fail('cv-live-note'));
 
     onNote('conversation.transcript', onTranscript);
     onNote('conversation.personality', () => { if (loaded) void loadAll(); });

@@ -18,8 +18,8 @@ need your own relay.
 2. **In Studio:** *AI & connections → Use your robots from anywhere → Hugging Face.*
    Create a token at <https://huggingface.co/settings/tokens> (type **Read**,
    the same account as the robot), paste it, **Save**.
-3. **On the robot (once, at home):** *Robots tab → your robot → Set up remote
-   access on the robot.* With the local-first daemon this turns on only the
+3. **On the robot (once, at home):** *Settings → Robots → your robot → Advanced → Set up remote
+   access on the robot.* With Studio's private robot software this turns on only the
    Hugging Face relay and its TURN service; telemetry and the rest of offline
    mode stay off.
 4. **When you're away:** nothing to do. Studio tries the robot on the network you're

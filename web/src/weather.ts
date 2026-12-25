@@ -40,7 +40,7 @@ function pick(p: Place) {
     if (!input('cv-weatherUrl').value.trim()) input('cv-weatherUrl').value = WEATHER;
     $('wx-list').replaceChildren();
     showWeather();
-    $('wx-note').textContent = `Chosen: ${p.label}. Press "Save on the robot" to use it.`;
+    $('wx-note').textContent = `Chosen: ${p.label}. Press "Save on the robot" at the bottom to use it.`;
 }
 
 async function find() {
@@ -78,7 +78,7 @@ export function initWeather() {
         for (const id of ['cv-weatherLocation', 'cv-weatherPlace', 'cv-weatherUrl', 'cv-weatherGeocodingUrl']) input(id).value = '';
         $('wx-list').replaceChildren();
         showWeather();
-        $('wx-note').textContent = 'Press "Save on the robot" to turn it off.';
+        $('wx-note').textContent = 'Press "Save on the robot" at the bottom to turn it off.';
     };
     input('wx-elsewhere').onchange = () => { input('cv-weatherGeocodingUrl').value = input('wx-elsewhere').checked ? PLACES : ''; };
     for (const id of ['cv-weatherLocation', 'cv-weatherPlace', 'cv-weatherGeocodingUrl']) input(id).oninput = showWeather;
