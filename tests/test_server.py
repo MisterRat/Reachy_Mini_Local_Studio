@@ -369,6 +369,18 @@ def test_conversation_controls(local, config):
     assert local.post(f"/api/robots/{rid}/conversation/nope", json={}).status_code == 404
 
 
+def test_privacy_mode_stops_what_listens_then_sleeps(local, config, fakes, monkeypatch):
+    """Asleep alone isn't private: the conversation app goes on listening unless it is stopped."""
+    rid = config.settings.robots[0].id
+    for running in ("running", "done"):
+        monkeypatch.setitem(fakes.KEPT, "running", running)
+        fakes.ROBOT_REQUESTS.clear()
+        assert local.post(f"/api/robots/{rid}/conversation/privacy", json={}).status_code == 200
+        did = [r["path"] for r in fakes.ROBOT_REQUESTS if r["method"] == "POST"]
+        stop = ["apps/stop-current-app"] if running == "running" else []
+        assert did == [*stop, "move/play/goto_sleep"]
+
+
 def test_ai_self_test_parts(local, config):
     config.update(stt_enabled=True, tts_enabled=True)
     llm = {c["name"] for c in local.post("/api/test-ai?part=llm").json()["checks"]}

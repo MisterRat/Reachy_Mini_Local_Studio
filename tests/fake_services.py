@@ -156,6 +156,10 @@ async def robot_echo(path: str, request: Request):
                            "origin": request.headers.get("origin"),
                            "auth": request.headers.get("authorization"),
                            "body": (await request.body()).decode(errors="replace")})
+    if path == "apps/current-app-status" and "running" in KEPT:
+        return {"info": {"name": "reachy_mini_conversation_app"}, "state": KEPT["running"]}
+    if path == "apps/stop-current-app" and "running" in KEPT:
+        KEPT["running"] = "done"
     if path == "idle" and IDLE["supported"]:
         if request.method == "PUT":
             import json as _json

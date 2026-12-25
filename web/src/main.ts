@@ -50,8 +50,11 @@ function setStatus(text: string, kind: '' | 'ok' | 'busy' | 'err' = '') {
 
 // ------------------------------------------------------------------ camera
 
+/** Privacy Mode: no camera here either, until Reachy is woken up. */
+let privacy = false;
+
 function snapshot(): string | null {
-    if (!video.videoWidth) return null;
+    if (privacy || !video.videoWidth) return null;
     const scale = Math.min(1, 768 / video.videoWidth);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(video.videoWidth * scale);
@@ -538,7 +541,7 @@ cameraView.checked = store.get('camera-view') === '1';
 function applyVideoWanted() {
     show($('camera-box'), cameraView.checked);
     applyLayout();
-    const wanted = cameraView.checked || !!agent?.attachFrame;
+    const wanted = !privacy && (cameraView.checked || !!agent?.attachFrame);
     (robot as unknown as { setVideo?: (on: boolean) => boolean } | null)?.setVideo?.(wanted);
     if (wanted) void $<HTMLVideoElement>('video').play().catch(() => {});
 }
@@ -607,6 +610,13 @@ $('connect').onclick = async () => {
 };
 $('logout').onclick = async () => { await api.logout(); location.reload(); };
 $('volume').addEventListener('input', setVolume);
+const setPrivacy = (on: boolean) => { privacy = on; applyVideoWanted(); };
+window.addEventListener('studio:privacy', () => setPrivacy(true));
+window.addEventListener('studio:talking', (e) => { if ((e as CustomEvent<boolean>).detail) setPrivacy(false); });
+$('wake').addEventListener('click', () => {
+    setPrivacy(false);
+    window.dispatchEvent(new CustomEvent('studio:awake'));
+});
 $('wake').onclick = () => void robot?.wakeUp().catch((e) => addMessage('error', String(e)));
 $('sleep').onclick = () => void robot?.gotoSleep().catch((e) => addMessage('error', String(e)));
 $('stop').onclick = () => { robot?.stopMove(); voice.stopSpeaking(); };

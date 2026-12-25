@@ -65,22 +65,12 @@ function fail(id: string) {
 
 /** Show or hide the live controls: they only work while the app runs. */
 function setAvailable(up: boolean) {
-    for (const id of ['q-live', 'cv-live']) show($(id), up);
+    show($('cv-live'), up);
     for (const id of ['q-live-off', 'cv-live-off']) show($(id), !up);
     $<HTMLInputElement>('q-camera').disabled = !up;
     show($('cv-people-live'), up);
     show($('cv-people-off'), !up);
     if (!up) loaded = false;
-}
-
-interface ListeningState { paused: boolean; seconds_left: number }
-
-/** "Stop listening": the microphone and camera are off in the conversation app for a while. */
-function showListening(s: ListeningState) {
-    $('q-listen').dataset.paused = s.paused ? '1' : '';
-    $('q-listen').textContent = s.paused ? 'Listen again' : 'Stop listening for an hour';
-    note('q-listen-note', s.paused
-        ? `Reachy isn't listening or looking for another ${Math.max(1, Math.round(s.seconds_left / 60))} minutes, or until someone touches an antenna.` : '');
 }
 
 // ------------------------------------------------------------------ personalities
@@ -182,7 +172,6 @@ async function loadAll() {
             sel.value = lang.language || 'auto';
         }
         // Switches.
-        void rpc<ListeningState>('listening', {}).then(showListening, () => note('q-listen-note', 'Needs a newer conversation app.'));
         $<HTMLInputElement>('q-camera').checked = $<HTMLInputElement>('cv-camera').checked = !!status.vision_enabled;
         $<HTMLInputElement>('cv-gestures').checked = !!status.gestures_enabled;
         $<HTMLSelectElement>('cv-gestures-level').value = status.gestures_level;
@@ -644,12 +633,6 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
     addMessage = opts.addMessage;
 
     // Quick settings
-    $('q-listen').onclick = async () => {
-        const paused = $('q-listen').dataset.paused === '1';
-        try {
-            showListening(await rpc<ListeningState>('listening', paused ? { resume: true } : { pause_minutes: 60 }));
-        } catch (e) { fail('q-listen-note')(e); }
-    };
     for (const [q, cv, method] of [['q-camera', 'cv-camera', 'vision.set']] as const) {
         const set = (from: string, other: string) => () => {
             const enabled = $<HTMLInputElement>(from).checked;

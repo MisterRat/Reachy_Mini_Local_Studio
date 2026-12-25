@@ -165,6 +165,7 @@
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
     <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
+    <div class="row" data-live><button id="q-privacy" type="button" class="secondary">Enable Privacy Mode</button><span id="q-privacy-note" class="hint" role="status">Reachy goes to sleep and stops listening and looking until you wake it.</span></div>
   </section>
 
   <section data-save>
@@ -182,9 +183,6 @@
     <div id="q-personas" class="personas" role="radiogroup" aria-labelledby="q-personality-label"></div>
     <select id="q-personality" class="hidden" aria-hidden="true" tabindex="-1"></select>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
-    <div id="q-live" class="hidden">
-      <div class="row" data-live><button id="q-listen" type="button" class="secondary">Stop listening for an hour</button><span id="q-listen-note" class="hint"></span></div>
-    </div>
     <datalist id="cv-voices"></datalist>
   </section>
 

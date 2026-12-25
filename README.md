@@ -99,8 +99,9 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
 - **Good-morning briefing, calendar, news, follow-ups**: each off until you turn it on in Settings →
   Conversation app. The calendar is read-only, from its secret iCal link, and only for people you mark as
   household; Reachy keeps no events.
-- **Stop listening**: ask Reachy for some privacy, or use the button in Quick settings: microphone and
-  camera off in the conversation app until the time is up or an antenna is touched.
+- **Privacy Mode**: a button in Quick settings. Reachy goes to sleep and the conversation app stops, so nothing
+  on it listens or looks until you wake it. Or ask Reachy to stop listening for a while: microphone and camera
+  off in the conversation app until the time is up or an antenna is touched.
 - **Weather**: choose a country, type a postal code or a town and press *Find*; pick Celsius or
   Fahrenheit, and whether Reachy may look up other places too. From Open-Meteo (free, no account;
   place data from GeoNames). It doesn't know the postal codes of every country: type the town then.

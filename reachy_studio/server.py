@@ -1186,13 +1186,19 @@ def create_app(state: App) -> FastAPI:
 
     @app.post("/api/robots/{robot_id}/conversation/{what}", dependencies=auth)
     async def conversation_control(robot_id: str, what: str, request: Request) -> dict[str, Any]:
-        """start / stop the conversation app; wake (antenna touch) on/off."""
+        """start / stop the conversation app; wake (antenna touch) on/off; privacy (nothing runs, asleep)."""
         entry = get_entry(robot_id)
         b = await request.json() if (await request.body()) else {}
         if what == "start":
             await _robot_call(robot_id, "POST", f"apps/start-app/{CONV}", timeout=60)
         elif what == "stop":
             await _robot_call(robot_id, "POST", "apps/stop-current-app", timeout=30)
+        elif what == "privacy":
+            # Asleep isn't enough by itself: an app that still runs goes on listening.
+            cur = await _robot_call(robot_id, "GET", "apps/current-app-status", timeout=6)
+            if cur and cur.get("state") in ("starting", "running"):
+                await _robot_call(robot_id, "POST", "apps/stop-current-app", timeout=30)
+            await _robot_call(robot_id, "POST", "move/play/goto_sleep", timeout=10)
         elif what == "wake":
             if not await nothing_to_back_up(entry):
                 require_backup(entry)
