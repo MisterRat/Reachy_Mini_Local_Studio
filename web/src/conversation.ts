@@ -1,7 +1,7 @@
 /**
  * Conversation tab: the conversation app on the robot (decision 25).
  * Install our local-first version, its main settings, start / stop,
- * start by antenna touch, and Pollen's usage data (telemetry).
+ * start by antenna touch.
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
@@ -58,15 +58,6 @@ function render() {
         item(running ? true : null, 'Talking', running ? `yes (${state.running?.state})`
             : state.running?.name ? `no (${state.running.name} is running)` : 'no');
         $<HTMLInputElement>('cv-wake').checked = state.wakeApp === state.app;
-        const t = state.telemetry;
-        // Our robot software blocks it whatever is chosen: no switch then, it would do nothing.
-        show($('cv-telemetry-row'), !!t && !t.blocked);
-        $<HTMLInputElement>('cv-telemetry').checked = !!t?.enabled;
-        $<HTMLInputElement>('cv-telemetry').disabled = busy || !t || !backedUp;
-        $('cv-telemetry-note').textContent = !t ? 'This robot software has no telemetry setting.'
-            : t.blocked ? 'No usage data is sent to Pollen: this robot\'s software blocks it.'
-                : t.enabled ? 'On: the robot reports anonymous usage to Pollen. Turn it off to keep everything at home.'
-                    : 'Off: nothing is reported to Pollen.';
         const page = $<HTMLAnchorElement>('cv-page');
         page.href = state.settingsPage;
     } else if (state) {
@@ -285,21 +276,38 @@ export async function refreshConversation() {
     // (Renamed since? Looking brings the robot in line with Studio's settings, its one name included.)
 }
 
-async function control(what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) {
-    if (!robotId) return;
+/** Returns whether it worked. */
+async function control(what: 'start' | 'stop' | 'wake' | 'privacy', body: Record<string, unknown> = {}): Promise<boolean> {
+    if (!robotId) return false;
     busy = true;
     render();
     try {
         state = await api.conversationDo(robotId, what, body);
         note(what === 'start' ? 'Starting: say hello to Reachy (give it a few seconds).'
-            : what === 'stop' ? 'Stopped.' : 'Saved on the robot.');
+            : what === 'stop' ? 'Stopped.' : what === 'privacy' ? 'Reachy is asleep.' : 'Saved on the robot.');
+        return true;
     } catch (e) {
         note(errText(e), true);
         await loadState();
+        return false;
     } finally {
         busy = false;
         render();
     }
+}
+
+/** Asleep, with nothing on the robot listening or looking: the conversation app is stopped too. */
+async function privacyMode() {
+    const say = (text: string) => { $('q-privacy-note').textContent = text; };
+    if (!robotId) { say('Connect to Reachy first.'); return; }
+    $<HTMLButtonElement>('q-privacy').disabled = true;
+    say('Going to sleep…');
+    window.dispatchEvent(new CustomEvent('studio:privacy'));
+    const asleep = await control('privacy');
+    $<HTMLButtonElement>('q-privacy').disabled = false;
+    say(!asleep ? $('cv-note').textContent || "Couldn't put Reachy to sleep."
+        : `Privacy Mode is on: Reachy is asleep, and it isn't listening or looking. ${state?.wakeApp === state?.app
+            ? 'Push an antenna and hold it for a moment to wake it.' : 'Wake it up on the Reachy tab.'}`);
 }
 
 export function initConversation() {
@@ -363,14 +371,12 @@ export function initConversation() {
     $('cv-start').onclick = () => void control('start');
     $('cv-stop').onclick = () => void control('stop');
     $<HTMLInputElement>('cv-wake').onchange = () => void control('wake', { on: $<HTMLInputElement>('cv-wake').checked });
-    $<HTMLInputElement>('cv-telemetry').onchange = async () => {
-        const on = $<HTMLInputElement>('cv-telemetry').checked;
-        if (on && !(await confirmBox('Send anonymous usage data from the robot to Pollen?', 'Turn on'))) {
-            $<HTMLInputElement>('cv-telemetry').checked = false;
-            return;
-        }
-        await control('telemetry', { on });
+    $('q-privacy').onclick = () => void privacyMode();
+    const awake = () => {
+        $('q-privacy-note').textContent = 'Reachy goes to sleep and stops listening and looking until you wake it.';
     };
+    window.addEventListener('studio:awake', awake);
+    window.addEventListener('studio:talking', (e) => { if ((e as CustomEvent<boolean>).detail) awake(); });
     $('converse').onclick = async () => {
         const stopping = isTalking();
         await control(stopping ? 'stop' : 'start');

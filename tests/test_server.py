@@ -364,9 +364,21 @@ def test_conversation_controls(local, config):
     fake_services.ROBOT_REQUESTS.clear()
     assert local.post(f"/api/robots/{rid}/conversation/start", json={}).status_code == 200
     assert any(r["path"] == "apps/start-app/reachy_mini_conversation_app" for r in fake_services.ROBOT_REQUESTS)
-    # Antenna wake-up and telemetry change the robot: a verified backup first.
+    # Antenna wake-up changes the robot: a verified backup first.
     assert local.post(f"/api/robots/{rid}/conversation/wake", json={"on": True}).status_code == 409
     assert local.post(f"/api/robots/{rid}/conversation/nope", json={}).status_code == 404
+
+
+def test_privacy_mode_stops_what_listens_then_sleeps(local, config, fakes, monkeypatch):
+    """Asleep alone isn't private: the conversation app goes on listening unless it is stopped."""
+    rid = config.settings.robots[0].id
+    for running in ("running", "done"):
+        monkeypatch.setitem(fakes.KEPT, "running", running)
+        fakes.ROBOT_REQUESTS.clear()
+        assert local.post(f"/api/robots/{rid}/conversation/privacy", json={}).status_code == 200
+        did = [r["path"] for r in fakes.ROBOT_REQUESTS if r["method"] == "POST"]
+        stop = ["apps/stop-current-app"] if running == "running" else []
+        assert did == [*stop, "move/play/goto_sleep"]
 
 
 def test_ai_self_test_parts(local, config):

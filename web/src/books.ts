@@ -153,7 +153,7 @@ export function initBooks() {
     $('calibre-more').onclick = () => void calibre(shownCalibre?.books?.length ?? 0);
     on(ROBOTS_CHANGED, () => { there = null; });
     window.addEventListener('studio:tab', (e) => {
-        if ((e as CustomEvent<string>).detail !== 'books') return;
+        if ((e as CustomEvent<string>).detail !== 'media') return;
         void (async () => {
             const cfg = await api.config().catch(() => null);
             const id = cfg?.robot?.id ?? null;

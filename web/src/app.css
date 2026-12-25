@@ -295,3 +295,7 @@ input[type=time] { font: inherit; color: inherit; background: var(--panel, trans
 .persona-name { font-size: 12.5px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 .persona.on .persona-name { font-weight: 600; }
 .persona-edit { align-items: center; }
+
+/* Settings, Media: sound names read like the ones in Quick settings. */
+#sounds-list { margin-bottom: 10px; }
+#sounds-list .item > span { font-family: inherit; font-size: inherit; }

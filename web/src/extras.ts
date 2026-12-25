@@ -180,25 +180,32 @@ async function loadMic() {
     }
 }
 
+/** Your own sound files: Quick settings plays them, Settings, Media adds and deletes them. */
 async function loadSounds() {
-    const list = $('sounds-list');
+    const hint = (text: string) => [h('p', { className: 'hint', textContent: text })];
     let files: string[] = [];
     try {
         files = (await api.robot<{ files: string[] }>('media/sounds')).files;
     } catch (e) {
-        list.replaceChildren(h('p', { className: 'hint', textContent: `Couldn't list the sounds: ${errText(e)}` }));
+        for (const id of ['q-sounds', 'sounds-list']) $(id).replaceChildren(...hint(`Couldn't list the sounds: ${errText(e)}`));
         return;
     }
-    list.replaceChildren(...(files.length ? files.map((f) => h('div', { className: 'item' },
+    const row = (f: string, note: (text: string) => void, ...more: HTMLElement[]) => h('div', { className: 'item' },
         h('span', { textContent: f }), h('div', { className: 'spacer' }),
-        h('button', { type: 'button', className: 'secondary small', textContent: 'Play',
-            onclick: () => void api.robot('media/play_sound', { file: f }).catch((e) => soundNote(errText(e))) }),
-        h('button', { type: 'button', className: 'secondary small danger', textContent: 'Delete',
+        h('button', { type: 'button', className: 'secondary small', textContent: 'Play', ariaLabel: `Play ${f}`,
+            onclick: () => void api.robot('media/play_sound', { file: f }).then(() => note(''), (e) => note(errText(e))) }),
+        h('button', { type: 'button', className: 'secondary small', textContent: 'Stop', ariaLabel: `Stop ${f}`,
+            onclick: () => void api.robot('media/stop_sound', {}).then(() => note(''), (e) => note(errText(e))) }),
+        ...more);
+    const quickNote = (text: string) => { $('q-sounds-note').textContent = text; };
+    $('q-sounds').replaceChildren(...(files.length ? files.map((f) => row(f, quickNote))
+        : hint('No sounds yet. Add them in Settings, Media.')));
+    $('sounds-list').replaceChildren(...(files.length ? files.map((f) => row(f, soundNote,
+        h('button', { type: 'button', className: 'secondary small danger', textContent: 'Delete', ariaLabel: `Delete ${f}`,
             onclick: async () => {
                 try { await api.robotCall('DELETE', `media/sounds/${encodeURIComponent(f)}`); } catch (e) { soundNote(errText(e)); }
                 void loadSounds();
-            } }),
-    )) : [h('p', { className: 'hint', textContent: 'No sounds of your own yet.' })]));
+            } }))) : hint('No sounds of your own yet.')));
 }
 
 const soundNote = (text: string) => { $('sounds-note').textContent = text; };
@@ -398,7 +405,6 @@ export function initExtras() {
         }
         void loadSounds();
     };
-    $('sound-stop').onclick = () => void api.robot('media/stop_sound', {}).catch((e) => soundNote(errText(e)));
 
     $('robot-restart').onclick = async () => {
         if (!(await confirmBox('Restart the robot software? Reachy stops what it is doing and is back in about half a minute.', 'Restart'))) return;
@@ -414,6 +420,7 @@ export function initExtras() {
     window.addEventListener('studio:tab', (e) => {
         const tab = (e as CustomEvent<string>).detail;
         if (tab === 'quick') void refreshQuick();
+        if (tab === 'media') void loadSounds();
         if (tab === 'control') void checkHealth();
     });
     on(ROBOTS_CHANGED, () => {

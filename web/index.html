@@ -41,7 +41,7 @@
   <nav role="tablist" class="sub-nav">
     <button role="tab" data-tab="robots">Robots</button>
     <button role="tab" data-tab="conversation">Conversation app</button>
-    <button role="tab" data-tab="books">Books</button>
+    <button role="tab" data-tab="media">Media</button>
     <button role="tab" data-tab="settings">AI &amp; connections</button>
     <button role="tab" data-tab="privacy">Privacy &amp; logs</button>
   </nav>
@@ -156,21 +156,16 @@
   </section>
 
   <section>
-    <h2>Sounds</h2>
-    <p class="hint">Your own sound files on the robot (WAV, MP3, OGG…), to play here or from apps. The robot keeps them until it restarts.</p>
-    <div id="sounds-list" class="list"></div>
-    <div class="row">
-      <button id="sound-add" type="button" class="secondary">Add a sound…</button>
-      <button id="sound-stop" type="button" class="secondary">Stop playing</button>
-      <input id="sound-file" type="file" accept="audio/*" class="hidden">
-    </div>
-    <p id="sounds-note" class="hint"></p>
+    <h2>Media</h2>
+    <div id="q-sounds" class="list"></div>
+    <p id="q-sounds-note" class="hint"></p>
   </section>
 
   <section data-save>
     <h2>Chat</h2>
     <label class="switch"><input id="opt-frame" type="checkbox"><span></span> Let Reachy see through its camera when you send a message</label>
     <label class="switch"><input id="opt-transcript" type="checkbox" checked><span></span> When Reachy talks on its own, show what it hears and says in the chat</label>
+    <div class="row" data-live><button id="q-privacy" type="button" class="secondary">Enable Privacy Mode</button><span id="q-privacy-note" class="hint" role="status">Reachy goes to sleep and stops listening and looking until you wake it.</span></div>
   </section>
 
   <section data-save>
@@ -179,18 +174,15 @@
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is pushed</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
+    <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
+    <p id="q-live-off" class="hint">The camera switch can be changed while Reachy talks on its own.</p>
+    <p id="q-live-note" class="hint"></p>
     <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it heard its name, or is working on an answer. Still: say its name first. To end a conversation, say "That's all", "We're done", "Never mind" or "End follow-up". Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
     <p id="q-personality-label" class="picker-label">Personality</p>
     <div id="q-personas" class="personas" role="radiogroup" aria-labelledby="q-personality-label"></div>
     <select id="q-personality" class="hidden" aria-hidden="true" tabindex="-1"></select>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
-    <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own.</p>
-    <div id="q-live" class="hidden">
-      <div class="row" data-live><button id="q-listen" type="button" class="secondary">Stop listening for an hour</button><span id="q-listen-note" class="hint"></span></div>
-      <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
-      <p id="q-live-note" class="hint"></p>
-    </div>
     <datalist id="cv-voices"></datalist>
   </section>
 
@@ -596,12 +588,6 @@
     <div class="row"><button id="cv-pollen" type="button" class="secondary">Go back to Pollen's conversation app</button></div>
   </section>
 
-  <section>
-    <h2>Pollen's usage data</h2>
-    <label id="cv-telemetry-row" class="hidden"><input id="cv-telemetry" type="checkbox"> Send anonymous usage data to Pollen (telemetry)</label>
-    <p id="cv-telemetry-note" class="hint"></p>
-  </section>
-
   <section id="cv-job" class="hidden">
     <div class="row"><strong id="cv-job-title"></strong><span id="cv-job-state" class="pill"></span></div>
     <pre id="cv-job-log" class="job"></pre>
@@ -609,7 +595,18 @@
 </main>
 
 <!-- ============================================================ Settings -->
-<main id="tab-books" class="tab page hidden">
+<main id="tab-media" class="tab page hidden">
+  <section>
+    <h2>Sounds</h2>
+    <p class="hint">Your own sound files on the robot (WAV, MP3, OGG…), to play from Quick settings or from apps. The robot keeps them until it restarts.</p>
+    <div id="sounds-list" class="list"></div>
+    <div class="row">
+      <button id="sound-add" type="button">Add a sound…</button>
+      <input id="sound-file" type="file" accept="audio/*" class="hidden">
+    </div>
+    <p id="sounds-note" class="hint"></p>
+  </section>
+
   <section>
     <h2>Books on Reachy</h2>
     <p class="hint">Reachy reads them aloud, word for word: "Read me my book", "Go back a page", "Read for 20 minutes". It keeps your place. Push an antenna to the side and hold it for a moment to stop. Needs the built-in voice (Conversation app, Voice) and your voice server; Studio may be closed.</p>

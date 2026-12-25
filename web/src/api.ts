@@ -174,7 +174,7 @@ export const api = {
     job: (id: string, since: number) => patient<Job>(`/api/jobs/${id}?since=${since}`),
     currentJob: () => request<{ job: Job | null }>('/api/jobs/current'),
     conversation: (id: string) => request<ConversationState>(`/api/robots/${id}/conversation`),
-    conversationDo: (id: string, what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) =>
+    conversationDo: (id: string, what: 'start' | 'stop' | 'wake' | 'privacy', body: Record<string, unknown> = {}) =>
         request<ConversationState>(`/api/robots/${id}/conversation/${what}`, json(body)),
     pickFolder: (start: string) =>
         request<{ supported: boolean; path: string | null }>('/api/pick-folder', json({ start })),
@@ -217,7 +217,6 @@ export interface ConversationState {
     app: string; release: string; settingsPage: string; reachable: boolean; detail?: string;
     running?: { name: string | null; state: string | null } | null;
     wakeApp?: string | null;
-    telemetry?: { enabled: boolean; blocked: boolean } | null;
 }
 export interface ConversationSettings {
     voiceUrl: string; voiceMode?: string; voiceSource?: 'builtin' | 'server'; facesEnabled?: boolean; nameMode: boolean; nameListener: boolean; name: string; followUpSeconds: string;

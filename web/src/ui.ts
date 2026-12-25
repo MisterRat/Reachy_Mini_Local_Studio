@@ -48,7 +48,7 @@ export function errText(e: unknown): string {
 }
 
 /** Tabs behind the Settings button, for people who like to tweak everything. */
-export const SETTINGS_TABS = ['robots', 'conversation', 'books', 'settings', 'privacy'];
+export const SETTINGS_TABS = ['robots', 'conversation', 'media', 'settings', 'privacy'];
 let lastSettingsTab = 'robots';
 
 export function showTab(name: string) {
