@@ -435,6 +435,44 @@ def personalities(robot: Any, op: str = "all", params: dict[str, Any] | None = N
     return out
 
 
+# ------------------------------------------------------------------ personality icons
+
+ICON_FILE = "avatar.svg"  # in a personality's folder: its own picture
+MAX_ICON = 700_000
+# The only kind of picture Studio makes: a PNG inside an SVG. Nothing in it can run.
+_ICON = re.compile(r'<svg xmlns="http://www\.w3\.org/2000/svg" viewBox="0 0 512 512"><image width="512" height="512" '
+                   r'href="data:image/png;base64,[A-Za-z0-9+/]+={0,2}"/></svg>')
+
+# Reads {"home", "instance", "names": [...]}; prints {name: svg}.
+_ICONS = r"""
+import json, logging, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+logging.disable(logging.WARNING)
+from reachy_mini_conversation_app.config import config
+config.INSTANCE_PATH = Path(req["home"]) / req["instance"]
+from reachy_mini_conversation_app.avatars import read_avatar_svg
+print(json.dumps({n: read_avatar_svg(n) or "" for n in req["names"]}))
+"""
+
+
+def icon_ok(svg: str) -> bool:
+    """Whether *svg* is a picture as Studio's own page makes them."""
+    return len(svg) <= MAX_ICON and _ICON.fullmatch(svg) is not None
+
+
+def personality_icons(robot: Any, names: list[str]) -> dict[str, str]:
+    """Return the pictures (SVG) the conversation app has for these personalities."""
+    req = {"home": robot.home(), "instance": INSTANCE, "names": names}
+    buf = io.BytesIO()
+    code, err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_ICONS)}", buf,
+                                  stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't read the personalities' pictures (exit {code}):\n{err[-300:]}")
+    out = json.loads(buf.getvalue().decode().strip().splitlines()[-1])
+    return {str(k): str(v) for k, v in out.items() if v}
+
+
 # ------------------------------------------------------------------ the app's own settings file
 
 APP_SETTINGS_FILE = "settings.json"  # language, gestures, camera, face recognition… (the app's UI choices)

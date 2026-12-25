@@ -179,9 +179,11 @@
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is pushed</label>
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
-    <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it heard its name, or is working on an answer. Still: say its name first. Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
+    <p class="hint">A light tap isn't enough: push an antenna about 10 degrees to the side and hold it for a moment. The antennas show what Reachy is doing. Taking turns: go on, it's listening. Both together: it heard its name, or is working on an answer. Still: say its name first. To end a conversation, say "That's all", "We're done", "Never mind" or "End follow-up". Timers, alarms and reminders are always said. Its name, the follow-up time and quiet hours are in Settings. Changing these restarts the conversation on the robot.</p>
     <p id="q-cv-note" class="hint"></p>
-    <label class="stack">Personality <select id="q-personality"></select></label>
+    <p id="q-personality-label" class="picker-label">Personality</p>
+    <div id="q-personas" class="personas" role="radiogroup" aria-labelledby="q-personality-label"></div>
+    <select id="q-personality" class="hidden" aria-hidden="true" tabindex="-1"></select>
     <p id="q-personality-note" class="hint">Make and change personalities in Settings, Conversation app.</p>
     <p id="q-live-off" class="hint">The camera switch shows here while Reachy talks on its own.</p>
     <div id="q-live" class="hidden">
@@ -432,7 +434,7 @@
     <p class="hint">Reachy listens for its name by itself, on the robot: nothing extra is sent anywhere. You can use any name, though very short ones are harder to hear. Now and then it may move its antennas for a word that sounds alike; it only answers when your sentence really has its name in it.</p>
     <p id="cv-name-hearing" class="hint warn hidden" role="status"></p>
     <div class="grid2">
-      <label class="stack">Follow-up window (seconds, 0 = say the name every time) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
+      <label class="stack">Follow-up window (seconds, 0 = say the name every time; "That's all" ends it early) <input id="cv-followUpSeconds" type="number" min="0" max="120" placeholder="8"></label>
     </div>
     <h3>Speaking first</h3>
     <label><input id="cv-speakFirst" type="checkbox" checked> Reachy may start talking by itself, for example to greet someone it knows</label>
@@ -524,6 +526,13 @@
           <input id="cv-p-voice" type="text" class="hidden" placeholder="a voice name, or a mix like af_bella(.1)+zf_xiaoni(.9)"></label>
       </div>
       <p id="cv-p-voice-note" class="hint"></p>
+      <div class="row persona-edit">
+        <span id="cv-p-picture" class="persona-pic"></span>
+        <button id="cv-p-picture-choose" type="button" class="secondary small">Choose a picture</button>
+        <button id="cv-p-picture-reset" type="button" class="secondary small">Use the standard one</button>
+        <span id="cv-p-picture-note" class="hint"></span>
+        <input id="cv-p-picture-file" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" class="hidden">
+      </div>
       <label class="stack">Greeting (what it says first) <input id="cv-p-greeting" type="text"></label>
       <label class="stack">Also answers to <input id="cv-p-answers" type="text" placeholder="other spellings, separated by commas"></label>
       <p class="hint">When Reachy only answers to its name: other ways speech recognition writes it, for example "Zoe, Zoee" for Zoey. Spellings that already sound the same are caught by themselves.</p>

@@ -138,6 +138,9 @@ export const api = {
     calendars: (change?: { name: string; url: string } | { remove: string }) =>
         request<{ calendars: Calendar[] }>('/api/calendars', change && json(change)),
     privacyDelete: (id: string) => request<{ ok: boolean }>('/api/privacy/local/delete', json({ id })),
+    /** The personalities' pictures, as SVG text, by name. */
+    personalityIcons: (robotId: string, body: Record<string, unknown>) =>
+        request<{ icons: Record<string, string> }>(`/api/robots/${encodeURIComponent(robotId)}/personality-icons`, json(body)),
     /** The personalities (Studio's master copy; the robot's copy brought in line first). */
     personalities: <T>(robotId: string, body: Record<string, unknown>) =>
         request<T>(`/api/robots/${encodeURIComponent(robotId)}/personalities`, json(body)),

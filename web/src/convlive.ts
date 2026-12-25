@@ -18,9 +18,12 @@ interface Choices { choices: string[]; current: string; startup: string; locked:
 interface Personality {
     name: string; instructions: string; greeting: string; voice: string; uses_default_voice: boolean;
     available_tools: string[]; enabled_tools: string[]; answers_to?: string[];
+    /** The app's id for its picture; its own name when it has a picture of its own. */
+    avatar_id?: string;
 }
 interface Ignored { name: string; enabled: boolean; personality: string; answers_to: string[];
     ignored: Array<{ text: string; at: number; suggestion: string | null }> }
+interface Hearing { name: string; quality: string; sounds?: string }
 interface AllPersonalities extends Omit<Choices, 'choices'> { personalities: Personality[]; done?: { value?: string } }
 interface Status {
     personality: string | null; voice: string; language: string; memory_enabled: boolean;
@@ -141,7 +144,7 @@ async function loadVoices() {
 }
 
 /** Make *name* the personality Reachy uses: now if it is talking, and from its next start. */
-async function choosePersonality(name: string, noteId: string) {
+async function choosePersonality(name: string, noteId: string): Promise<boolean> {
     note(noteId, `Switching to ${personalityLabel(name)}…`);
     try {
         all = await personalityCall('choose', { name });
@@ -152,8 +155,10 @@ async function choosePersonality(name: string, noteId: string) {
         }
         fillPersonalities(all, all.startup);
         note(noteId, said);
+        return true;
     } catch (e) {
         note(noteId, errText(e), true);
+        return false;
     }
 }
 
@@ -211,12 +216,132 @@ function fillPersonalities(p: AllPersonalities, current: string) {
     const quick = $<HTMLSelectElement>('q-personality');
     quick.replaceChildren(...names.map((n) => h('option', { value: n, textContent: personalityLabel(n) })));
     quick.value = current;
-    quick.disabled = p.locked;
+    showPicker(names, current, p.locked);
+    void loadIcons(p);
     if (!typing || sel.value !== keep) showPersonality(sel.value);
     if (p.locked) note('cv-p-note', `This robot is set to always use ${personalityLabel(p.locked_to ?? '')}.`);
 }
 
+// ------------------------------------------------------------------ personality pictures
+
+const icons = new Map<string, string>(); // a personality's name -> its picture (an address an <img> can show)
+let chosen = '';
+let pickerLocked = false;
+
+function picture(name: string): HTMLElement {
+    const src = icons.get(name);
+    // Without its picture yet: its first letter.
+    return src ? h('img', { src, alt: '', draggable: false }) : h('span', { className: 'letter', textContent: personalityLabel(name)[0] });
+}
+
+/** Quick settings: a picture and a name for every personality; yours first. */
+function showPicker(names: string[], current: string, locked: boolean) {
+    chosen = current;
+    pickerLocked = locked;
+    const mine = names.filter((n) => n.startsWith('user_personalities/'));
+    const order = [...mine, ...names.filter((n) => !mine.includes(n))];
+    const had = document.activeElement?.closest('#q-personas') ? (document.activeElement as HTMLElement).dataset.name : null;
+    $('q-personas').replaceChildren(...order.map((n) => {
+        const on = n === current;
+        const b = h('button', { type: 'button', className: on ? 'persona on' : 'persona', disabled: locked && !on, title: personalityLabel(n) },
+            picture(n), h('span', { className: 'persona-name', textContent: personalityLabel(n) }));
+        b.dataset.name = n;
+        b.tabIndex = on ? 0 : -1;
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(on));
+        b.onclick = () => { if (n !== chosen) pick(n); };
+        return b;
+    }));
+    if (had) $('q-personas').querySelector<HTMLElement>(`[data-name="${CSS.escape(had)}"]`)?.focus();
+}
+
+/** Show the choice; like the other quick settings it is used once Save is pressed. */
+function pick(name: string) {
+    const sel = $<HTMLSelectElement>('q-personality');
+    sel.value = name;
+    if (all) showPicker(all.personalities.map((x) => x.name), name, pickerLocked);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** Save was pressed: use it. If that fails, show again what Reachy really uses. */
+async function usePicked() {
+    const name = $<HTMLSelectElement>('q-personality').value;
+    if (!(await choosePersonality(name, 'q-personality-note')) && all) fillPersonalities(all, all.startup);
+}
+
+/** Arrow keys move through the pictures, as in any group of choices; Enter or Space picks. */
+function pickerKeys(e: KeyboardEvent) {
+    const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const items = [...$('q-personas').querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(at + step + items.length) % items.length]?.focus();
+}
+
+async function loadIcons(p: AllPersonalities) {
+    const id = await robotId();
+    if (!id) return;
+    const wanted = Object.fromEntries(p.personalities.map((x) => [x.name, x.avatar_id ?? '']));
+    const got = await api.personalityIcons(id, { icons: wanted, ...ssh() }).catch(() => null);
+    if (!got) return;
+    icons.clear();
+    for (const [name, svg] of Object.entries(got.icons)) icons.set(name, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    if (all) showPicker(all.personalities.map((x) => x.name), chosen, pickerLocked);
+    showPicture($<HTMLSelectElement>('cv-personality').value);
+}
+
+/** The picture in the personality form; only your own personalities can have another one. */
+function showPicture(name: string) {
+    $('cv-p-picture').replaceChildren(name ? picture(name) : '');
+    const p = all?.personalities.find((x) => x.name === name);
+    const mine = name.startsWith('user_personalities/') && !all?.locked;
+    show($('cv-p-picture-choose'), mine);
+    show($('cv-p-picture-reset'), mine && !!p && p.avatar_id === name);
+}
+
+/** Any picture file as Studio keeps them: 512 by 512, nothing cut off, as a PNG inside an SVG. */
+async function asIcon(file: File): Promise<string> {
+    const url = URL.createObjectURL(file);
+    try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const w = img.naturalWidth || 512;
+        const height = img.naturalHeight || 512;
+        const scale = 512 / Math.max(w, height);
+        const canvas = h('canvas', { width: 512, height: 512 });
+        const c = canvas.getContext('2d')!;
+        c.imageSmoothingQuality = 'high';
+        c.drawImage(img, (512 - w * scale) / 2, (512 - height * scale) / 2, w * scale, height * scale);
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><image width="512" height="512" href="${canvas.toDataURL('image/png')}"/></svg>`;
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function savePicture(file: File | null) {
+    const name = $<HTMLSelectElement>('cv-personality').value;
+    note('cv-p-picture-note', 'Saving…');
+    let svg = '';
+    try {
+        if (file) svg = await asIcon(file);
+    } catch {
+        note('cv-p-picture-note', "That file isn't a picture Studio can read. Try a PNG, JPG or SVG.", true);
+        return;
+    }
+    try {
+        all = await personalityCall('picture', { name, svg });
+        await loadIcons(all);
+        note('cv-p-picture-note', file ? `${personalityLabel(name)} has a new picture.` : 'Back to the standard picture.');
+    } catch (e) {
+        note('cv-p-picture-note', errText(e), true);
+    }
+}
+
 function showPersonality(name: string) {
+    showPicture(name);
+    note('cv-p-picture-note', '');
     const p = all?.personalities.find((x) => x.name === name);
     const editable = !!p && !all?.locked;
     $<HTMLInputElement>('cv-p-name').value = p ? personalityLabel(p.name) : '';
@@ -297,11 +422,15 @@ function fillPeople(p: People) {
 }
 
 /** Say which names Reachy can't pick out of the sound well (too short, or too much like ordinary words). */
-export function hearingWarning(names: { name: string; quality: string }[]): string {
-    const list = (q: string) => names.filter((n) => n.quality === q).map((n) => `"${n.name}"`).join(' and ');
+export function hearingWarning(names: Hearing[]): string {
+    const named = (some: Hearing[]) => some.map((n) => `"${n.name}"`).join(' and ');
+    const list = (q: string) => named(names.filter((n) => n.quality === q && n.sounds !== ''));
     const poor = list('poor');
     const fair = list('fair');
+    const unread = named(names.filter((n) => n.sounds === ''));
     return [
+        unread && `${unread}: Reachy can only work out how a name sounds from the letters A to Z, so the antennas will react `
+            + 'late. Reachy still answers to it. To help, add how it sounds in English letters under "Also answers to".',
         poor && `${poor}: too short, or too much like ordinary words, to hear while you are talking, so the antennas will `
             + 'mostly react late. Reachy still answers to it. Names of two syllables or more work best.',
         fair && `${fair}: may be missed in a noisy room; the antennas then react a little later.`,
@@ -311,7 +440,7 @@ export function hearingWarning(names: { name: string; quality: string }[]): stri
 async function showHearing(id: string, names?: string[]) {
     let text = '';
     try {
-        if (!names || names.length) text = hearingWarning((await rpc<{ names: { name: string; quality: string }[] }>('name.hearing', names ? { names } : {})).names);
+        if (!names || names.length) text = hearingWarning((await rpc<{ names: Hearing[] }>('name.hearing', names ? { names } : {})).names);
     } catch { /* an older conversation app can't tell */ }
     $(id).textContent = text;
     show($(id), !!text);
@@ -552,7 +681,16 @@ export function initConversationLive(opts: { addMessage: AddMessage }) {
         void loadPersonalities().finally(done);
         if (live()) void refreshMissed();
     };
-    $('q-personality').onchange = () => void choosePersonality($<HTMLSelectElement>('q-personality').value, 'q-personality-note');
+    $('q-personas').onkeydown = pickerKeys;
+    $('q-personality').onchange = () => void usePicked();
+    const file = $<HTMLInputElement>('cv-p-picture-file');
+    $('cv-p-picture-choose').onclick = () => file.click();
+    file.onchange = () => {
+        const chosenFile = file.files?.[0];
+        file.value = '';
+        if (chosenFile) busy('cv-p-picture-choose', savePicture(chosenFile));
+    };
+    $('cv-p-picture-reset').onclick = () => busy('cv-p-picture-reset', savePicture(null));
     $('cv-p-answers').onchange = () => {
         const typed = $<HTMLInputElement>('cv-p-answers').value.split(',').map((n) => n.trim()).filter(Boolean);
         if (live()) void showHearing('cv-p-hearing', typed);

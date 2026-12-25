@@ -15,6 +15,7 @@ import ipaddress
 import json
 import logging
 import platform
+import re
 import socket
 import sys
 import threading
@@ -864,11 +865,18 @@ def create_app(state: App) -> FastAPI:
         entry = get_entry(robot_id)
         b = await request.json() if (await request.body()) else {}
         op = str(b.get("op") or "all")
-        if op not in ("all", "save", "delete", "choose"):
+        if op not in ("all", "save", "delete", "choose", "picture"):
             raise HTTPException(400, f"Unknown operation {op!r}.")
         if state.robots.via_relay(entry):
             raise HTTPException(400, "Personalities need the robot on your network (SSH).")
         params = b.get("params") if isinstance(b.get("params"), dict) else {}
+        picture = str(params.get("svg") or "")
+        whose = str(params.get("name") or "")
+        if op == "picture":
+            if not re.fullmatch(rf"{robot_conversation.PERSONALITY_FOLDER}/[^/\\]+", whose) or whose.endswith("/.."):
+                raise HTTPException(400, "Only your own personalities can have another picture.")
+            if picture and not robot_conversation.icon_ok(picture):
+                raise HTTPException(400, "That picture can't be used.")
 
         def work() -> dict[str, Any]:
             st = config.settings
@@ -883,7 +891,16 @@ def create_app(state: App) -> FastAPI:
                 startup = str(params.get("name") or "") or "default"
             robot = ssh_robot(entry, b)
             try:
-                out = robot_conversation.personalities(robot, "all" if op == "choose" else op, params, put, startup)
+                if op == "picture":
+                    if put is None:  # Studio has no copy yet: take the robot's in first
+                        put = dict(robot_conversation.personalities(robot, "all", {}, None, startup)["files"])
+                    if f"{whose}/profile.md" not in put:
+                        raise HTTPException(404, "That personality isn't there any more.")
+                    put.pop(f"{whose}/{robot_conversation.ICON_FILE}", None)
+                    if picture:
+                        put[f"{whose}/{robot_conversation.ICON_FILE}"] = picture
+                out = robot_conversation.personalities(robot, "all" if op in ("choose", "picture") else op, params,
+                                                       put, startup)
             finally:
                 robot.close()
             # What the robot has now is what Studio had plus this change: keep it as the master copy.
@@ -901,6 +918,50 @@ def create_app(state: App) -> FastAPI:
             raise HTTPException(502, str(e)) from None
         tell_relay_voices()
         return result
+
+    @app.post("/api/robots/{robot_id}/personality-icons", dependencies=auth)
+    async def robot_personality_icons(robot_id: str, request: Request) -> dict[str, Any]:
+        """The personalities' pictures: {"icons": {name: svg}} for {"icons": {name: the app's id for it}}.
+
+        Your own come from Studio's copy of the personality. The ones that come with the app are
+        read from the robot once and kept, so they show with the robot off too.
+        """
+        entry = get_entry(robot_id)
+        b = await request.json()
+        wanted = {str(n): str(i) for n, i in (b.get("icons") or {}).items() if isinstance(n, str)}
+        folder = config.folder / "icons"
+        mine = config.settings.personalities
+        icons: dict[str, str] = {}
+        missing: dict[str, str] = {}
+        for name, icon in wanted.items():
+            own = mine.get(f"{name}/{robot_conversation.ICON_FILE}")
+            if own:
+                icons[name] = own
+            elif re.fullmatch(r"[a-z0-9_-]{1,60}", icon):  # the app's own ones: "victorian-butler"
+                kept = folder / f"{icon}.svg"
+                if kept.is_file():
+                    icons[name] = kept.read_text(encoding="utf-8")
+                else:
+                    missing[name] = icon
+        if missing and not state.robots.via_relay(entry):
+            def read() -> dict[str, str]:
+                robot = ssh_robot(entry, b)
+                try:
+                    return robot_conversation.personality_icons(robot, sorted(missing))
+                finally:
+                    robot.close()
+
+            try:
+                got = await asyncio.to_thread(read)
+            except Exception as e:  # noqa: BLE001 - only pictures: the names are shown without them
+                log.info("No personality pictures from the robot: %s", e)
+                got = {}
+            for name, svg in got.items():
+                if name in missing and svg.lstrip().startswith("<") and len(svg) <= 2_000_000:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / f"{missing[name]}.svg").write_text(svg, encoding="utf-8")
+                    icons[name] = svg
+        return {"icons": icons}
 
     @app.post("/api/robots/{robot_id}/app-settings/keep", dependencies=auth)
     async def robot_app_settings_keep(robot_id: str, request: Request) -> dict[str, Any]:
