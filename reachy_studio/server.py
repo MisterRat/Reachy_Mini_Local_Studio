@@ -1588,6 +1588,8 @@ def create_app(state: App) -> FastAPI:
                         links = config.calendars()
                         if links is not None and found.get("ours"):
                             app_changed = robot_conversation.put_calendars(robot, links) or app_changed
+                        if found.get("ours"):
+                            app_changed = robot_conversation.put_global_prompt(robot, s().system_prompt) or app_changed
                         current = sync_conversation_settings(robot, current, restart=app_changed)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
                     return {"conversation": found, "settings": current,
@@ -1648,6 +1650,7 @@ def create_app(state: App) -> FastAPI:
                              "from Settings, AI & connections.")
                     wanted["name"] = entry.name  # Reachy has one name: the robot's
                     saved = robot_conversation.write_settings(robot, wanted, servers)
+                    robot_conversation.put_global_prompt(robot, s().system_prompt)
                     config.update_robot(entry.id, conversation_voice=saved.get("voiceSource") or "server",
                                         conversation_settings=robot_conversation.clean_settings(wanted))
                     emit("Saved on the robot.")

@@ -106,7 +106,6 @@ function fill(s: Settings) {
     document.querySelectorAll<HTMLButtonElement>('[data-secret-show]').forEach((b) => { b.textContent = 'Show'; });
     showRemoteMode();
     showRelayButton(String(s.remote_mode ?? 'off'));
-    if (s.system_prompt) $<HTMLDetailsElement>('own-prompt').open = true;
     status('');
     showUnsaved();
 }

@@ -312,6 +312,40 @@ def put_calendars(robot: Any, links: list[dict[str, str]]) -> bool:
     return "CHANGED" in buf.getvalue().decode()
 
 
+# ------------------------------------------------------------------ global system prompt
+
+GLOBAL_PROMPT_FILE = f"{INSTANCE}/global_prompt.txt"  # goes before every personality's own instructions
+
+# Reads {"home", "file", "text"} on stdin; writes the text if it differs. Prints whether it changed it.
+_GLOBAL_PROMPT = r"""
+import json, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+path, want = Path(req["home"]) / req["file"], req["text"]
+have = path.read_text(encoding="utf-8", errors="replace").strip() if path.is_file() else ""
+if have != want:
+    if want:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(want + "\n", encoding="utf-8")
+        tmp.replace(path)
+    else:
+        path.unlink(missing_ok=True)
+print("CHANGED" if have != want else "SAME")
+"""
+
+
+def put_global_prompt(robot: Any, text: str) -> bool:
+    """Make the robot's global system prompt this one; True if it was different."""
+    req = {"home": robot.home(), "file": GLOBAL_PROMPT_FILE, "text": text.replace("\r\n", "\n").strip()}
+    buf = io.BytesIO()
+    code, _err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_GLOBAL_PROMPT)}", buf,
+                                   stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't save the global system prompt on the robot (exit {code}).")
+    return "CHANGED" in buf.getvalue().decode()
+
+
 # ------------------------------------------------------------------ personalities
 
 # The files the conversation app keeps the personalities you made in (inside its

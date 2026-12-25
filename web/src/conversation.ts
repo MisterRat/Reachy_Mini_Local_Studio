@@ -27,6 +27,7 @@ let appBackups: AppBackup[] = [];
 let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
 let state: ConversationState | null = null;
 let settingsLoaded = false;
+let globalPrompt = '';
 let lastTalking: boolean | null = null;
 
 function sshBody(): Record<string, string> {
@@ -453,12 +454,30 @@ export function initConversation() {
             : 'Face recognition is off.');
     };
     // The built-in voice uses Studio's AI and voice settings: when they change, copy them to the robot.
-    on(SETTINGS_CHANGED, () => {
-        if (!baseline || busy || !installed?.ours || !backedUp) return;
-        if (baseline.voiceSource !== 'builtin') return;
+    on(SETTINGS_CHANGED, async () => {
+        const prompt = (await api.config().catch(() => null))?.systemPrompt ?? globalPrompt;
+        const newPrompt = prompt !== globalPrompt;
+        globalPrompt = prompt;
+        const said = (text: string) => { if (newPrompt) $('global-prompt-note').textContent = text; };
+        if (newPrompt && !busy && !installed) { // not looked at the robot yet: looking brings its copy in line
+            said('Putting it on the robot…');
+            await refreshConversation();
+            if ((installed as { ours?: boolean } | null)?.ours && backedUp && $('cv-note').className !== 'error') {
+                said('On the robot too.');
+                return;
+            }
+        }
+        if (!baseline || busy || !installed?.ours || !backedUp) {
+            said('The typed chat uses it now. Reachy gets it the next time Studio connects to it.');
+            return;
+        }
+        if (baseline.voiceSource !== 'builtin' && !newPrompt) return;
+        said('Putting it on the robot…');
         // As saved before: not what is half typed on this page.
         void task('conversation-settings', { settings: { ...baseline, name: robotName } }).then((job) => {
             if (job?.state === 'done') note('Your new AI and voice settings are on the robot too.');
+            said(job?.state === 'done' ? 'On the robot too.'
+                : 'The typed chat uses it now, but it is not on the robot yet. Studio tries again the next time it connects.');
         });
     });
     $('cv-start').onclick = () => void control('start');
@@ -506,6 +525,7 @@ export function initConversation() {
     void (async () => {
         const cfg = await api.config().catch(() => null);
         robotId = cfg?.robot?.id ?? null;
+        globalPrompt = cfg?.systemPrompt ?? '';
         await loadState();
         render();
     })();

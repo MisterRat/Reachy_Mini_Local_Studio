@@ -192,7 +192,7 @@ class Settings:
     tts_voice: str = "alloy"
     tts_format: str = "mp3"
     tts_speed: float = 1.0  # 0.5 (slow) to 2.0 (fast); sent to the speech server only when not 1.0
-    system_prompt: str = ""
+    system_prompt: str = ""  # global: goes before every personality's own instructions
 
     # This app's own web server (the window uses it on localhost).
     ui_port: int = 8765

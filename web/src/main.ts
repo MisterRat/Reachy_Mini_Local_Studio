@@ -57,11 +57,12 @@ function rememberedPersona(): Persona | null {
     try { return JSON.parse(store.get('persona') ?? 'null') as Persona | null; } catch { return null; }
 }
 
-/** The typed chat's instructions: your own (Settings), else the chosen personality. */
+/** The typed chat's instructions: the global ones (Settings), then the chosen personality's. */
 function chatPrompt(): string {
-    if (config.systemPrompt) return config.systemPrompt;
-    return persona && persona.name !== 'default' && persona.instructions
+    const own = persona && persona.name !== 'default' && persona.instructions
         ? personaPrompt(persona.label, persona.instructions) : DEFAULT_SYSTEM_PROMPT;
+    const everyone = config.systemPrompt.trim();
+    return everyone ? `${everyone}\n\n${own}` : own;
 }
 
 /** An empty chat says hello, and what is still needed before Reachy can answer. */
@@ -399,7 +400,7 @@ async function converse(text: string) {
         if (said) {
             addMessage('assistant', said);
             if ($<HTMLInputElement>('opt-speak').checked && config.tts.enabled && robot?.state === 'streaming') {
-                await voice.speak(said, config.systemPrompt ? undefined : persona?.voice || undefined).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
+                await voice.speak(said, persona?.voice || undefined).catch((e) => addMessage('error', `Speech failed: ${(e as Error).message}`));
             }
         }
     } catch (e) {

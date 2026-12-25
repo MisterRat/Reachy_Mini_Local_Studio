@@ -558,6 +558,7 @@
   <details id="cv-g-personalities" class="group">
     <summary><h2>Personalities</h2><span id="cv-g-personalities-state" class="state"></span></summary>
     <p class="hint">Kept in Studio's settings file and shared by all your robots: each robot keeps a copy, brought in line whenever Studio connects.</p>
+    <p class="hint">For something that holds for all of them, use the <a href="#" data-goto="settings#set-prompt">Global System Prompt</a>.</p>
       <div class="row">
         <label class="stack grow">Personality <select id="cv-personality"></select></label>
         <button id="cv-p-refresh" type="button" class="secondary small">Refresh</button>
@@ -794,11 +795,13 @@
     <label class="stack">AI model for the typed chat <select id="model" title="Model"></select></label>
     <p class="hint">Changes at once. When Reachy talks on its own, it uses the model above with the built-in voice, or your own voice server's model.</p>
     <p class="hint">The typed chat uses the personality you chose in <a href="#" data-goto="quick">Quick settings</a>.</p>
-    <details id="own-prompt" class="more">
-      <summary>Use other instructions for the typed chat</summary>
-      <label class="stack">Instructions for the typed chat <textarea data-setting="system_prompt" rows="6" placeholder="Empty: the chosen personality"></textarea></label>
-      <p class="hint">While there is text here, the typed chat uses it instead of the chosen personality.</p>
-    </details>
+    </section>
+
+    <section id="set-prompt">
+      <h2>Global System Prompt</h2>
+      <label class="stack">Instructions for every personality <textarea data-setting="system_prompt" rows="5" maxlength="8000" placeholder="For example: Always use short sentences."></textarea></label>
+      <p class="hint">Goes before the instructions of whichever personality is chosen, in the typed chat and when Reachy talks on its own. Leave it empty if you don't need it.</p>
+      <p id="global-prompt-note" class="hint" role="status"></p>
     </section>
 
     <section>
