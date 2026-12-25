@@ -92,7 +92,7 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   hours. Timers, alarms and reminders are always said.
 - **Messages for people**: "When you see Sam, tell him the parcel came." Reachy says it the next time it
   recognises Sam. Needs *Recognise people*.
-- **Books read aloud**: add an ePub, PDF or text file, or a book from your Calibre library, on the Books tab.
+- **Books read aloud**: add an ePub, PDF or text file, or a book from your Calibre library, on the Media tab.
   "Read me my book" reads it word for word and keeps your place. Needs the built-in voice.
 - **Cooking, games and language practice**: "Help me cook pancakes", "Quiz me about space". Off until you turn
   it on in Settings → Conversation app.

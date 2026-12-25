@@ -67,6 +67,7 @@ function fail(id: string) {
 function setAvailable(up: boolean) {
     for (const id of ['q-live', 'cv-live']) show($(id), up);
     for (const id of ['q-live-off', 'cv-live-off']) show($(id), !up);
+    $<HTMLInputElement>('q-camera').disabled = !up;
     show($('cv-people-live'), up);
     show($('cv-people-off'), !up);
     if (!up) loaded = false;

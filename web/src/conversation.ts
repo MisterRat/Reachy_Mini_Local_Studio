@@ -1,7 +1,7 @@
 /**
  * Conversation tab: the conversation app on the robot (decision 25).
  * Install our local-first version, its main settings, start / stop,
- * start by antenna touch, and Pollen's usage data (telemetry).
+ * start by antenna touch.
  */
 
 import { ApiError, api, type ConversationSettings, type ConversationState, type Job } from './api.js';
@@ -58,15 +58,6 @@ function render() {
         item(running ? true : null, 'Talking', running ? `yes (${state.running?.state})`
             : state.running?.name ? `no (${state.running.name} is running)` : 'no');
         $<HTMLInputElement>('cv-wake').checked = state.wakeApp === state.app;
-        const t = state.telemetry;
-        // Our robot software blocks it whatever is chosen: no switch then, it would do nothing.
-        show($('cv-telemetry-row'), !!t && !t.blocked);
-        $<HTMLInputElement>('cv-telemetry').checked = !!t?.enabled;
-        $<HTMLInputElement>('cv-telemetry').disabled = busy || !t || !backedUp;
-        $('cv-telemetry-note').textContent = !t ? 'This robot software has no telemetry setting.'
-            : t.blocked ? 'No usage data is sent to Pollen: this robot\'s software blocks it.'
-                : t.enabled ? 'On: the robot reports anonymous usage to Pollen. Turn it off to keep everything at home.'
-                    : 'Off: nothing is reported to Pollen.';
         const page = $<HTMLAnchorElement>('cv-page');
         page.href = state.settingsPage;
     } else if (state) {
@@ -285,7 +276,7 @@ export async function refreshConversation() {
     // (Renamed since? Looking brings the robot in line with Studio's settings, its one name included.)
 }
 
-async function control(what: 'start' | 'stop' | 'wake' | 'telemetry', body: Record<string, unknown> = {}) {
+async function control(what: 'start' | 'stop' | 'wake', body: Record<string, unknown> = {}) {
     if (!robotId) return;
     busy = true;
     render();
@@ -363,14 +354,6 @@ export function initConversation() {
     $('cv-start').onclick = () => void control('start');
     $('cv-stop').onclick = () => void control('stop');
     $<HTMLInputElement>('cv-wake').onchange = () => void control('wake', { on: $<HTMLInputElement>('cv-wake').checked });
-    $<HTMLInputElement>('cv-telemetry').onchange = async () => {
-        const on = $<HTMLInputElement>('cv-telemetry').checked;
-        if (on && !(await confirmBox('Send anonymous usage data from the robot to Pollen?', 'Turn on'))) {
-            $<HTMLInputElement>('cv-telemetry').checked = false;
-            return;
-        }
-        await control('telemetry', { on });
-    };
     $('converse').onclick = async () => {
         const stopping = isTalking();
         await control(stopping ? 'stop' : 'start');

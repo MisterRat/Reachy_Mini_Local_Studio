@@ -1165,7 +1165,7 @@ def create_app(state: App) -> FastAPI:
 
     @app.get("/api/robots/{robot_id}/conversation", dependencies=auth)
     async def conversation_state(robot_id: str) -> dict[str, Any]:
-        """What runs now, whether an antenna touch starts the conversation, telemetry."""
+        """What runs now, whether an antenna touch starts the conversation."""
         entry = get_entry(robot_id)
         out: dict[str, Any] = {"app": CONV, "release": robot_conversation.CONVERSATION_REF,
                                "settingsPage": f"http://{entry.host}:{robot_conversation.SETTINGS_PAGE_PORT}/"}
@@ -1179,11 +1179,6 @@ def create_app(state: App) -> FastAPI:
             out["wakeApp"] = (await _robot_call(robot_id, "GET", "apps/startup-app", timeout=6)).get("startup_app")
         except HTTPException:
             out["wakeApp"] = None
-        try:
-            t = await _robot_call(robot_id, "GET", "telemetry", timeout=6)
-            out["telemetry"] = {"enabled": bool(t.get("enabled")), "blocked": bool(t.get("disabled_by_env"))}
-        except HTTPException:
-            out["telemetry"] = None
         token = config.robot_token(robot_id)
         if token and await state.robots.is_robot(entry):
             out["settingsPage"] += f"?token={token}"
@@ -1191,7 +1186,7 @@ def create_app(state: App) -> FastAPI:
 
     @app.post("/api/robots/{robot_id}/conversation/{what}", dependencies=auth)
     async def conversation_control(robot_id: str, what: str, request: Request) -> dict[str, Any]:
-        """start / stop the conversation app; wake (antenna touch) on/off; telemetry on/off."""
+        """start / stop the conversation app; wake (antenna touch) on/off."""
         entry = get_entry(robot_id)
         b = await request.json() if (await request.body()) else {}
         if what == "start":
@@ -1204,11 +1199,6 @@ def create_app(state: App) -> FastAPI:
             await _robot_call(robot_id, "PUT", "apps/startup-app",
                               json={"startup_app": CONV if b.get("on") else None}, timeout=60)
             remember(robot_id, "startup_app", CONV if b.get("on") else None)
-        elif what == "telemetry":
-            if not await nothing_to_back_up(entry):
-                require_backup(entry)
-            await _robot_call(robot_id, "PUT", "telemetry", json={"enabled": bool(b.get("on"))})
-            remember(robot_id, "telemetry", bool(b.get("on")))
         else:
             raise HTTPException(status_code=404, detail="unknown")
         return await conversation_state(robot_id)

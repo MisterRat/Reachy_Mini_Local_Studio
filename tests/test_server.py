@@ -364,7 +364,7 @@ def test_conversation_controls(local, config):
     fake_services.ROBOT_REQUESTS.clear()
     assert local.post(f"/api/robots/{rid}/conversation/start", json={}).status_code == 200
     assert any(r["path"] == "apps/start-app/reachy_mini_conversation_app" for r in fake_services.ROBOT_REQUESTS)
-    # Antenna wake-up and telemetry change the robot: a verified backup first.
+    # Antenna wake-up changes the robot: a verified backup first.
     assert local.post(f"/api/robots/{rid}/conversation/wake", json={"on": True}).status_code == 409
     assert local.post(f"/api/robots/{rid}/conversation/nope", json={}).status_code == 404
 
