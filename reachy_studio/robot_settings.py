@@ -36,6 +36,8 @@ ITEMS: dict[str, Item] = {
     "idle": Item("idle behaviours", "idle", _idle, "PUT", "idle", lambda v: dict(v)),
     "tracking_rate": Item("how closely it follows faces", "media/tracking/rate", lambda j: j.get("rate"),
                           "POST", "media/tracking/rate", lambda v: {"rate": v}),
+    "wobbling": Item("moving its head while it talks", "media/wobbling", lambda j: j.get("enabled"),
+                     "POST", "media/wobbling", lambda v: {"enabled": v}),
     "startup_volume": Item("start-up volume", "volume/startup", lambda j: j.get("volume"),
                            "POST", "volume/startup", lambda v: {"volume": v}),
     "microphone": Item("microphone level", "volume/microphone/current", lambda j: j.get("volume"),

@@ -114,10 +114,9 @@ async function checkHealth() {
 
 // ------------------------------------------------------------------ Quick settings: moves, sound, sounds
 
-/** Face tracking and head movement while talking: the robot has no "is it on?" call, so Studio remembers. */
+/** Face tracking: the robot has no "is it on?" call, so Studio remembers. */
 const SWITCHES = [
     { id: 'opt-tracking', key: 'tracking', on: 'media/tracking/enable', off: 'media/tracking/disable' },
-    { id: 'opt-wobble', key: 'wobble', on: 'media/wobbling/enable', off: 'media/wobbling/disable' },
 ] as const;
 
 async function applySwitch(sw: typeof SWITCHES[number], wanted: boolean, quiet = false) {
@@ -139,6 +138,20 @@ async function restoreSwitches() {
         const saved = store.get(`${sw.key}.${robotId()}`);
         $<HTMLInputElement>(sw.id).checked = saved === '1';
         if (saved === '1') await applySwitch(sw, true, true);
+    }
+}
+
+/** Moving its head while it talks or plays sounds (our robot software; saved on the robot, apps follow it). */
+async function loadWobbling() {
+    const box = $<HTMLInputElement>('opt-wobble');
+    try {
+        box.checked = (await api.robot<{ enabled: boolean }>('media/wobbling')).enabled;
+        box.disabled = false;
+        box.title = '';
+    } catch {
+        box.checked = false;
+        box.disabled = true;
+        box.title = 'Needs our latest robot software (Settings, Robots)';
     }
 }
 
@@ -328,7 +341,7 @@ async function refreshQuick() {
     cfg = await api.config().catch(() => cfg);
     renderVersions();
     if (!robotId()) return;
-    await Promise.all([loadMic(), loadSounds()]);
+    await Promise.all([loadMic(), loadSounds(), loadWobbling()]);
 }
 
 // ------------------------------------------------------------------ wiring
@@ -356,6 +369,10 @@ export function initExtras() {
     for (const sw of SWITCHES) {
         $<HTMLInputElement>(sw.id).onchange = () => void applySwitch(sw, $<HTMLInputElement>(sw.id).checked);
     }
+    $<HTMLInputElement>('opt-wobble').onchange = () => void api.robot('media/wobbling',
+        { enabled: $<HTMLInputElement>('opt-wobble').checked })
+        .then(() => { $('moves-switch-note').textContent = ''; })
+        .catch((e) => { $('moves-switch-note').textContent = `Couldn't change it: ${errText(e)}`; void loadWobbling(); });
     $<HTMLSelectElement>('opt-tracking-rate').onchange = () => void api.robot('media/tracking/rate',
         { rate: $<HTMLSelectElement>('opt-tracking-rate').value })
         .then(() => { $('moves-switch-note').textContent = ''; })
@@ -407,6 +424,7 @@ export function initExtras() {
             void checkHealth();
             void restoreSwitches();
             void loadTrackingRate();
+            void loadWobbling();
             if ($<HTMLDetailsElement>('moves').open) void loadMoves();
         })();
     });
@@ -419,6 +437,7 @@ export function initExtras() {
         void checkHealth();
         void restoreSwitches();
         void loadTrackingRate();
+        void loadWobbling();
         if ($<HTMLDetailsElement>('moves').open) void loadMoves();
     })();
 }
