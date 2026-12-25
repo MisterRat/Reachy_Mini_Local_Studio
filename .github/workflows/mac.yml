@@ -1,0 +1,75 @@
+# The Mac app, added to a release after it is out. On its own because GitHub can take long to
+# find a free Mac: Windows and Linux never wait for it, and neither does the next merge.
+# If it fails, the release simply has no Mac app; run it again from the Actions tab.
+name: mac
+
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  which:
+    name: Which release
+    # Only what was merged to main, never a pull request.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.r.outputs.tag }}
+    steps:
+      - id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq '[.[] | select(.target_commitish == env.SHA)][0].tag_name // empty')
+          echo "Release: ${tag:-none for this merge}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  mac:
+    name: macOS
+    needs: which
+    if: needs.which.outputs.tag != ''
+    runs-on: macos-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # the web UI and relay Worker built for the release
+    env:
+      REACHY_STUDIO_NO_KEYRING: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: The version without its v
+        id: v
+        env:
+          TAG: ${{ needs.which.outputs.tag }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/build-app
+        with:
+          version: ${{ steps.v.outputs.version }}
+          artifact: ReachyMiniLocalStudio-macos-arm64
+          run-id: ${{ github.event.workflow_run.id }}
+          token: ${{ github.token }}
+
+  attach:
+    name: Add it to the release
+    needs: [which, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: ReachyMiniLocalStudio-macos-arm64
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.which.outputs.tag }}
+        run: gh release upload "$TAG" out/ReachyMiniLocalStudio-macos-arm64.zip --clobber --repo "$GITHUB_REPOSITORY"
