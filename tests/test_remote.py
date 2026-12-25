@@ -145,6 +145,9 @@ def test_relay_is_told_the_personalitys_voice(config, local, relay, monkeypatch)
     entry = config.settings.robots[0]
     config.update_robot(entry.id, relay_name="desk_bot")
     config.update(tts_voice="general")
+    from reachy_studio import robot_backup
+
+    monkeypatch.setattr(robot_backup, "has_verified", lambda *a: True)
 
     class Robot:
         def __init__(self, *a, **k):
@@ -372,9 +375,11 @@ def test_automatic_connections(config, robot_id, monkeypatch):
     """This network first; if no answer, the relay when set up, else one search of this network."""
     import asyncio
 
-    from reachy_studio import discovery
+    from reachy_studio import daemon_swap, discovery
     from reachy_studio.robot_api import RobotAPI
 
+    monkeypatch.setattr(daemon_swap, "same_identity", lambda host, key, **k: host == "127.0.0.1" and key == "k robot")
+    config.update_robot(robot_id, ssh_host_key="k robot")
     api = RobotAPI(config)
     home = config.settings.robot(robot_id)
     assert asyncio.run(api.check_routes()) == [] and not api.via_relay(home)  # answers here: direct
@@ -476,3 +481,95 @@ def test_an_updated_relay_is_offered_the_voices_until_it_takes_them(config, loca
         time.sleep(0.05)
     time.sleep(0.3)
     assert len(got) == 3 and got[-1]["robots"][entry.name]["voice"] == "af_bella"  # then it stops
+
+
+def test_the_token_only_goes_to_the_robot_itself(config, robot_id, local, monkeypatch, fakes):
+    """Something else at the robot's address, or the only "robot" on another network, never gets the token."""
+    import asyncio
+
+    from reachy_studio import daemon_swap, discovery
+    from reachy_studio.robot_api import RobotAPI, RobotUnavailable
+
+    api = RobotAPI(config)
+    config.update_robot(robot_id, ssh_host_key="k robot")
+    entry = config.settings.robot(robot_id)
+    stranger = discovery.Found(entry.host, entry.name, entry.api_port)
+    monkeypatch.setattr(discovery, "discover", lambda scan=True: [stranger])
+    sent = []
+
+    monkeypatch.setattr(api, "_client", lambda *a: sent.append(a))
+    for answer, says in ((False, "is not"), (None, "couldn't check")):
+        api.look_again()
+        monkeypatch.setattr(daemon_swap, "same_identity", lambda host, key, answer=answer, **k: answer)
+        with pytest.raises(RobotUnavailable, match=says):
+            asyncio.run(api.request("GET", "daemon/status"))
+        assert sent == [] and local.get("/api/config").json()["robot"]["token"] is None
+
+    # Its identity never seen: the address the user gave is used, but no other one is tried.
+    config.update_robot(robot_id, ssh_host_key="", host="127.0.0.2", api_port=9)
+    assert asyncio.run(api.check_route(config.settings.robot(robot_id))) is False
+    assert config.settings.robot(robot_id).host == "127.0.0.2"
+
+
+def test_same_identity_asks_the_device_for_its_ssh_key():
+    import socket
+    import threading
+
+    import paramiko
+
+    key, other = paramiko.RSAKey.generate(2048), paramiko.RSAKey.generate(2048)
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+
+    def serve():
+        for _ in range(2):
+            t = paramiko.Transport(listener.accept()[0])
+            t.add_server_key(key)
+            try:
+                t.start_server(server=paramiko.ServerInterface(), event=threading.Event())
+            except paramiko.SSHException:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    assert daemon_swap.same_identity("127.0.0.1", daemon_swap._key_text(key), port) is True
+    assert daemon_swap.same_identity("127.0.0.1", daemon_swap._key_text(other), port) is False
+    listener.close()
+    assert daemon_swap.same_identity("127.0.0.1", daemon_swap._key_text(key), port) is None
+
+
+def test_a_silent_robot_command_ends():
+    import io
+
+    class Channel:
+        closed = False
+
+        def settimeout(self, t): ...
+        def exec_command(self, c): ...
+        def shutdown_write(self): ...
+        def recv_ready(self): return False
+        recv_stderr_ready = exit_status_ready = recv_ready
+
+        def close(self): self.closed = True
+
+    channel = Channel()
+    robot = daemon_swap.Robot.__new__(daemon_swap.Robot)
+    transport = type("Transport", (), {"open_session": lambda s, timeout: channel})()
+    robot._ssh = type("Ssh", (), {"get_transport": lambda s: transport})()
+    with pytest.raises(daemon_swap.SwapError, match="Timed out"):
+        robot.exec_stream("sleep", io.BytesIO(), timeout=0.2)
+    assert channel.closed
+
+
+def test_a_robot_job_only_logs_its_own_lines(capsys):
+    import threading
+
+    lines = []
+    daemon_swap.set_log_hook(lines.append)
+    try:
+        t = threading.Thread(target=lambda: daemon_swap.log("another request"))
+        t.start()
+        t.join()
+        daemon_swap.log("the job")
+    finally:
+        daemon_swap.set_log_hook(None)
+    assert len(lines) == 1 and "the job" in lines[0]

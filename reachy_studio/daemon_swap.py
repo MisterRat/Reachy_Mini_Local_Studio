@@ -22,15 +22,19 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hmac
 import json
 import os
 import re
 import secrets
 import shlex
+import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -69,7 +73,13 @@ LOG_PATH = Path(os.environ.get("REACHY_SWAP_LOG") or _default_log())
 TOKEN_PATH = ".config/reachy_mini/access_token"
 RELAY_PATH = ".config/reachy_mini/relay.json"
 # Optional callback receiving every user-visible log line (the GUI uses it).
-LOG_HOOK = None
+# Kept per thread: a robot job's log shows only that job's lines, not those of other requests.
+_log_hook = threading.local()
+
+
+def set_log_hook(hook: Callable[[str], None] | None) -> None:
+    """Send this thread's user-visible log lines to *hook* (None: print them again)."""
+    _log_hook.to = hook
 
 
 class SwapError(Exception):
@@ -91,8 +101,9 @@ def log(msg: str, *, quiet: bool = False) -> None:
     now = datetime.now()
     line = f"{now:%H:%M:%S}  {msg}"
     if not quiet:
-        if LOG_HOOK is not None:
-            LOG_HOOK(line)
+        hook = getattr(_log_hook, "to", None)
+        if hook is not None:
+            hook(line)
         else:
             print(line, flush=True)
     try:
@@ -178,6 +189,30 @@ def _key_text(key: paramiko.PKey) -> str:
     return f"{key.get_name()} {key.get_base64()}"
 
 
+def same_identity(host: str, host_key: str, port: int = 22, timeout: float = 3.0) -> bool | None:
+    """Whether the device at *host* has this SSH identity ("type base64"); None: it couldn't be asked.
+
+    Only the start of an SSH connection: it proves it holds the key, and nothing is sent to sign in.
+    """
+    kind = host_key.split(" ", 1)[0]
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            transport = paramiko.Transport(sock)
+            try:
+                options = transport.get_security_options()
+                wanted = [k for k in options.key_types if k == kind or (kind == "ssh-rsa" and k.startswith("rsa-"))]
+                if wanted:
+                    options.key_types = wanted
+                transport.start_client(timeout=timeout * 2)
+                return hmac.compare_digest(_key_text(transport.get_remote_server_key()), host_key)
+            except paramiko.ssh_exception.IncompatiblePeer:
+                return False  # it has no key of that kind
+            finally:
+                transport.close()
+    except (OSError, EOFError, paramiko.SSHException):
+        return None
+
+
 class Robot:
     def __init__(self, host: str, user: str, password: str, port: int = 22,
                  token: str | None = None, host_key: str = "") -> None:
@@ -186,7 +221,8 @@ class Robot:
         self.user = user
         # Kept for `sudo -S` (backups read root-only files such as saved Wi-Fi networks).
         self.password = password
-        reason = not_ssh_robot_reason(host, token=token)
+        # With a known identity the token waits until that has been checked (it is a real robot anyway).
+        reason = not_ssh_robot_reason(host, token=None if host_key else token)
         if reason:
             raise SwapError(reason)
         self.port = port
@@ -284,7 +320,7 @@ class Robot:
 
         stderr is returned separately (as text), so a binary stream stays clean.
         *stdin_text* (e.g. the sudo password) is written first; *on_bytes(n)* is
-        called with the running total.
+        called with the running total. SwapError after *timeout* seconds without any output.
         """
         log(f"$ {cmd}", quiet=True)
         chan = self._ssh.get_transport().open_session(timeout=30)
@@ -295,6 +331,7 @@ class Robot:
         chan.shutdown_write()
         err = bytearray()
         total = 0
+        last = time.monotonic()
         try:
             while True:
                 got = False
@@ -309,11 +346,16 @@ class Robot:
                 if chan.recv_stderr_ready():
                     err += chan.recv_stderr(1 << 16)
                     got = True
-                if not got:
+                if got:
+                    last = time.monotonic()
+                else:
                     if chan.exit_status_ready() and not chan.recv_ready() and not chan.recv_stderr_ready():
                         break
+                    if time.monotonic() - last > timeout:
+                        raise TimeoutError
                     time.sleep(0.02)
         except TimeoutError as e:
+            chan.close()
             raise SwapError(f"Timed out after {timeout:.0f}s: {cmd}") from e
         code = chan.recv_exit_status()
         chan.close()

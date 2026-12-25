@@ -232,3 +232,40 @@ def test_take_picture(mcp_server, state, fakes, monkeypatch):
     monkeypatch.setitem(fakes.PHOTO, "supported", False)
     (text,) = _take_picture(c)["content"]
     assert "update it in Studio" in json.loads(text["text"])["error"]
+
+
+def test_strangers_registrations_are_limited_and_the_page_says_where_access_goes(tmp_path):
+    import asyncio
+    import stat
+    import sys
+
+    from mcp.server.auth.provider import AuthorizationParams
+    from mcp.shared.auth import OAuthClientInformationFull
+
+    from reachy_studio import mcp_auth
+
+    p = mcp_auth.StudioOAuthProvider(tmp_path, lambda: "secret")
+
+    def app(n):
+        return OAuthClientInformationFull(client_id=f"c{n}", client_name="Claude",
+                                          redirect_uris=["https://claude.ai@evil.example/cb"])
+
+    async def go():
+        await p.register_client(app("good"))
+        p._issue("cgood", ["robot"], None)
+        for n in range(300):
+            await p.register_client(app(n))
+        return await p.authorize(app(299), AuthorizationParams(
+            state="s", scopes=["robot"], code_challenge="x", redirect_uri="https://claude.ai@evil.example/cb",
+            redirect_uri_provided_explicitly=True))
+
+    asked = asyncio.run(go())
+    kept = p._data["clients"]
+    assert len(kept) == mcp_auth.MAX_UNAPPROVED + 1 and "cgood" in kept and "c299" in kept and "c0" not in kept
+    from starlette.requests import Request
+
+    page = asyncio.run(p.consent(Request({"type": "http", "method": "GET", "headers": [], "path": "/",
+                                          "query_string": asked.split("?")[1].encode()}))).body.decode()
+    assert "<b>evil.example</b>" in page
+    if sys.platform != "win32":
+        assert stat.S_IMODE(next(tmp_path.glob("mcp_oauth.json")).stat().st_mode) == 0o600

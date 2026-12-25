@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from typing import Any
 from urllib.parse import quote
@@ -10,6 +11,9 @@ from urllib.parse import quote
 import httpx
 
 from reachy_studio.config import Config, RobotEntry
+
+
+IDENTITY_RETRY_S = 5.0  # a robot whose identity couldn't be checked isn't asked again right away
 
 
 class RobotUnavailable(Exception):
@@ -31,7 +35,10 @@ class RobotAPI:
         #: Robots already looked for since the last start, network change, wake or
         #: Connect: a robot that keeps failing isn't looked for (or searched for) again.
         self._looked: set[str] = set()
-        self._misses: dict[str, int] = {}
+        #: Whether the device at a robot's address was seen to be that robot:
+        #: robot id -> (address, SSH identity, answer, when). Forgotten when the network changes.
+        self._identity: dict[str, tuple[str, str, bool | None, float]] = {}
+        self._identity_lock = threading.Lock()
 
     # ------------------------------------------------------------------ route
     #
@@ -65,7 +72,39 @@ class RobotAPI:
         except (OSError, asyncio.TimeoutError):
             return False
         writer.close()
-        return True
+        return await self.is_robot(entry)
+
+    # The access token gives full control of the robot, so it only goes to the robot itself:
+    # on another network, or after a new address, something else may be answering there.
+
+    async def is_robot(self, entry: RobotEntry) -> bool:
+        """Whether *entry*'s address may be sent its access token: its SSH identity is the one Studio knows.
+
+        Without a token there is nothing to protect; without a known identity there is
+        nothing to compare (the user gave the address and the token).
+        """
+        if not entry.ssh_host_key or not self.config.robot_token(entry.id):
+            return True
+        return await asyncio.to_thread(self._check_identity, entry.id, entry.host, entry.ssh_host_key) is True
+
+    def _check_identity(self, robot_id: str, host: str, key: str) -> bool | None:
+        with self._identity_lock:
+            seen = self._identity.get(robot_id)
+            if seen and seen[:2] == (host, key) and (seen[2] or time.monotonic() - seen[3] < IDENTITY_RETRY_S):
+                return seen[2]
+            from reachy_studio import daemon_swap
+
+            answer = daemon_swap.same_identity(host, key)
+            self._identity[robot_id] = (host, key, answer, time.monotonic())
+            return answer
+
+    def _not_the_robot(self, entry: RobotEntry) -> str:
+        seen = self._identity.get(entry.id)
+        if seen and seen[2] is False:
+            return (f"The device at {entry.host} is not {entry.name}: its identity (SSH key) is another one, so "
+                    "Studio didn't send it the access token. If you reset or replaced the robot, press "
+                    "\"Trust this robot again\" (Robots, Sign-in to the robot).")
+        return f"{entry.name} ({entry.host}) is not reachable: Studio couldn't check that it is your robot."
 
     async def _relay_answers(self, entry: RobotEntry) -> bool:
         try:
@@ -76,12 +115,18 @@ class RobotAPI:
 
     async def _search(self, entry: RobotEntry) -> bool:
         """Search this network once for the robot; if it has a new address, use it. Returns whether found."""
-        from reachy_studio import discovery
+        from reachy_studio import daemon_swap, discovery
 
         found = await asyncio.to_thread(discovery.discover, True)
         # Never take the address of another robot Studio knows (two entries for one robot).
         taken = {(r.host, r.api_port) for r in self.config.settings.robots if r.id != entry.id}
         found = [f for f in found if (f.host, f.api_port) not in taken]
+        if entry.ssh_host_key:  # what a device calls itself proves nothing: its SSH identity does
+            same = await asyncio.gather(*(asyncio.to_thread(daemon_swap.same_identity, f.host, entry.ssh_host_key)
+                                          for f in found))
+            found = [f for f, ok in zip(found, same, strict=True) if ok]
+        elif self.config.robot_token(entry.id):
+            return False  # no way to tell whether it's the robot: its token stays here
         named = [f for f in found if f.name.strip().lower() == entry.name.strip().lower()]
         pick = named[0] if named else (found[0] if len(found) == 1 else None)
         if pick is None:
@@ -93,6 +138,7 @@ class RobotAPI:
     def look_again(self) -> None:
         """Forget what was looked at: the next failure looks again (network change, wake, Connect)."""
         self._looked.clear()
+        self._identity.clear()
 
     async def check_route(self, entry: RobotEntry, *, once: bool = False, asked: bool = False) -> bool:
         """Look how to reach *entry*. Returns whether its route (or address) changed.
@@ -186,6 +232,13 @@ class RobotAPI:
         entry = self.robot(robot_id)
         if self.via_relay(entry):
             return await self._through_relay(entry, method, path, **kw)
+        if not await self.is_robot(entry):
+            moved = await self.check_route(entry, once=True)
+            entry = self.robot(entry.id)
+            if moved and self.via_relay(entry):
+                return await self._through_relay(entry, method, path, **kw)
+            if not moved or not await self.is_robot(entry):
+                raise RobotUnavailable(self._not_the_robot(entry))
         url = f"http://{entry.host}:{entry.api_port}/api/{path.lstrip('/')}"
         headers = {**kw.pop("headers", {}), **self.headers(entry)}
         try:

@@ -162,6 +162,11 @@ def delete_local(folder: Path, item_id: str) -> None:
         delete_local_logs(folder)
         return
     kind, _, rest = item_id.partition(":")
+    if rest:  # "backup:<robot>/<its folder>" or "convbackup:<robot>/<its file>", as local_inventory() names them
+        parts = rest.split("/")
+        if len(parts) != 2 or any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts) or (
+                parts[1] == "conversation-app" if kind == "backup" else not parts[1].endswith(".tar.gz")):
+            raise ValueError(f"Nothing called {item_id!r} can be deleted.")
     base = folder / "backups"
     targets = {
         "backup": base / rest,

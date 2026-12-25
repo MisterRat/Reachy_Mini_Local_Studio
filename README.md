@@ -317,6 +317,9 @@ python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 python tests/fake_services.py                  # fake OpenAI-compatible server on :9100
 ```
 
+The released builds use the exact versions in `requirements.lock`. Its first lines hold the command that
+renews it: run that now and then, and after changing `requirements*.txt`.
+
 Build a package for the current OS:
 `python packaging/make_icons.py && pyinstaller packaging/studio.spec`.
 `--self-test` starts the servers, makes a real MCP call and exits (CI runs it on each OS).

@@ -32,6 +32,7 @@ export class Agent {
 
     /** Send one user turn; resolves with the assistant's final text. */
     async send(text: string, events: AgentEvents = {}): Promise<string> {
+        this.messages = this._trimmed(); // what is no longer sent (old pictures above all) needn't be kept
         const frame = this.attachFrame ? this.ctx.snapshot() : null;
         this.messages.push(frame
             ? {
