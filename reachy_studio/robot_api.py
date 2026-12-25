@@ -220,7 +220,7 @@ class RobotAPI:
     def robot(self, robot_id: str | None = None) -> RobotEntry:
         entry = self.config.settings.robot(robot_id)
         if entry is None:
-            raise RobotUnavailable("No robot selected. Add one in the Robots tab.")
+            raise RobotUnavailable("No robot selected. Add one in Settings, Robots.")
         return entry
 
     def headers(self, entry: RobotEntry) -> dict[str, str]:
@@ -287,7 +287,7 @@ class RobotAPI:
         """The robot's answer to a request; raises RobotUnavailable when it refused."""
         r = await self.request(method, path, **kw)
         if r.status_code == 401:
-            raise RobotUnavailable("The robot refused the access token (set it in the Robots tab).", 401)
+            raise RobotUnavailable("The robot refused the access token (set it in Settings, Robots, Advanced).", 401)
         if r.status_code >= 400:
             try:
                 detail = r.json().get("detail", r.text)

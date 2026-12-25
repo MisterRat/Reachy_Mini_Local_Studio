@@ -230,7 +230,7 @@ def test_idle_settings_round_trip(local, config):
     fs.IDLE["supported"] = False
     try:
         got = local.get(f"/api/robots/{rid}/idle").json()
-        assert not got["supported"] and "local-first daemon" in got["detail"]
+        assert not got["supported"] and "private robot software" in got["detail"]
         assert local.put(f"/api/robots/{rid}/idle", json={"enabled": True}).status_code == 409
     finally:
         fs.IDLE["supported"] = True

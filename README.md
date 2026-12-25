@@ -205,18 +205,18 @@ settings folder), as `<robot>/<date>/`:
 
 ## Robot software (daemon swap)
 
-On the **Robots** tab, under *Robot software*, Studio signs in to a Reachy Mini Wireless
+On the **Robots** tab, under *Advanced*, *Robot software*, Studio signs in to a Reachy Mini Wireless
 over SSH (see [Sign-in to the robot](#sign-in-to-the-robot)) and can:
 
-- **Install the local-first daemon**: the fork, with offline mode on and an
+- **Install Studio's private robot software**: the fork, with offline mode on and an
   **access token** that other devices need. Apps running on the robot itself don't.
   It installs the fork release this Studio was built and tested with
   (`reachy_studio/fork_version.py`, e.g. `v1.16.0-local` = Pollen's v1.16.0 plus the
   fork's changes). The *Follow the fork* workflow opens a pull request when the fork
   publishes a newer one.
 - **New access token** without changing anything else (the old one stops working)
-- **Go back to Pollen's daemon**, **Roll back** to an earlier daemon copy on the robot,
-  **Delete old daemon copies**
+- **Go back to Pollen's robot software**, **Go back to this version** for an older one kept on the robot,
+  **Delete the older versions**
 
 None of these run until a verified full backup of the robot is on this computer
 (see [Backups on this computer](#backups-on-this-computer)). Every change then: makes a

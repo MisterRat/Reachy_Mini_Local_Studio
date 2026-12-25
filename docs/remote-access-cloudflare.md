@@ -27,8 +27,8 @@ current figures.
 
 ## What you need
 
-* A Reachy Mini running the local-first daemon (Robots tab → *Install the
-  local-first daemon*) — a version with remote access support.
+* A Reachy Mini running Studio's private robot software (Settings → Robots → Advanced → *Install
+  Studio's private robot software*) — a version with remote access support.
 * A free Cloudflare account.
 * To be on the same network as the robot for the one-time robot step.
 
@@ -50,7 +50,7 @@ current figures.
    makes a random **relay key** and an **MCP token**, adds a TURN key, and
    fills in the relay's address. The Cloudflare token is used once and not
    kept. Press **Save**.
-4. **On the robot (once, at home):** *Robots tab → your robot → Set up remote
+4. **On the robot (once, at home):** *Settings → Robots → your robot → Advanced → Set up remote
    access on the robot.* Studio writes the relay settings to the robot over
    SSH and restarts its daemon (a fresh full backup first, roll-back included). The robot
    connects out to your relay and stays connected.

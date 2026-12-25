@@ -8,17 +8,20 @@ import { ApiError, api, type ConversationSettings, type ConversationState, type 
 import { rpc } from './link.js';
 import { initCalendars } from './calendars.js';
 import { completeWeather, initWeather, showWeather } from './weather.js';
-import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, h, lostTrack, on, show, working } from './ui.js';
+import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, goto, h, lostTrack, on, show, showTab, why, working } from './ui.js';
+import { isHeld, saving } from './quicksave.js';
 
 const FIELDS = ['voiceUrl', 'timezone', 'followUpSeconds', 'searchUrl', 'weatherUrl', 'weatherLocation', 'weatherPlace',
     'weatherUnits', 'weatherGeocodingUrl', 'newsFeeds'] as const;
 const AREAS = ['calendar', 'lists', 'timers'];
-const NEED_BACKUP = 'Back up the robot first (Robots tab, Backups).';
+const NEED_BACKUP = 'Reachy needs a backup first: press Back up now at the top of this page.';
 
 let robotId: string | null = null;
 let robotName = '';
 let busy = false;
 let backedUp = false;
+let backupKnown = false; // whether there is one has been looked up
+let page = 'control';
 interface AppBackup { name: string; version: string | null; release: string; bytes: number; created: string }
 let appBackups: AppBackup[] = [];
 let installed: { installed: boolean; version?: string; ours?: boolean; release?: string } | null = null;
@@ -38,6 +41,52 @@ function note(text: string, error = false) {
     n.className = error ? 'error' : 'hint';
 }
 
+// ------------------------------------------------------------ unsaved settings
+
+/** The settings as the robot has them (what the form showed when it was last filled in). */
+let baseline: Record<string, unknown> | null = null;
+const key = (s: Record<string, unknown>) => JSON.stringify({ ...s, name: '' });
+const edited = () => baseline !== null && key(collect()) !== key(baseline);
+
+/** Settings from the robot: shown, unless someone is changing them. *sent*: what the form had when it was saved. */
+function receive(s: ConversationSettings, sent: Record<string, unknown> | null = null) {
+    if (!edited() || (sent && key(collect()) === key(sent))) { fill(s); return; }
+    if (sent) baseline = sent; // typed while it was saving: only that is still unsaved
+}
+
+let lastSaid = '';
+/** The bar at the bottom of the page: what happens now, or why nothing can be saved. */
+function saveBar() {
+    const say = $('cv-save-status');
+    const n = $('cv-note');
+    const cant = !robotId ? 'No robot yet.' : !state ? '' : !state.reachable ? "Reachy can't be reached right now."
+        : !installed ? '' : !installed.installed ? 'Install the conversation app first (Set up).'
+            : !installed.ours ? "Install Studio's conversation app first (Set up)." : !backedUp ? 'Reachy needs a backup first.' : '';
+    const bad = !busy && n.className === 'error' && !!n.textContent && n.textContent !== NEED_BACKUP;
+    say.textContent = busy || bad ? n.textContent || 'Working on it…' : cant || (edited() ? 'Unsaved changes' : lastSaid);
+    say.className = bad ? 'hint error-text' : 'hint';
+    document.querySelector('[data-tab=conversation]')?.classList.toggle('unsaved', edited());
+}
+
+/** What each folded part of the page is set to, next to its name. */
+function groupStates() {
+    const on = (id: string) => $<HTMLInputElement>(`cv-${id}`).checked;
+    const has = (id: string) => !!$<HTMLInputElement>(`cv-${id}`).value.trim();
+    $('cv-g-setup-state').textContent = isTalking() ? 'talking on its own' : installed?.ours ? 'ready'
+        : installed ? 'not set up yet' : '';
+    $('cv-g-voice-state').textContent = !settingsLoaded ? '' : on('nameMode') ? 'answers to its name' : 'answers everyone';
+    $('cv-g-does-state').textContent = !settingsLoaded ? '' : [
+        has('weatherLocation') && 'weather', has('searchUrl') && 'web search', has('newsFeeds') && 'news',
+        on('activities') && 'games and cooking', on('briefing') && 'morning briefing',
+    ].filter(Boolean).join(', ') || 'timers and lists';
+    $('cv-g-people-state').textContent = !settingsLoaded ? '' : on('faces') ? 'on' : 'off';
+}
+
+/** "Back up now", on the pages where buttons wait for the first backup. */
+function showBanner() {
+    show($('backup-banner'), !!robotId && backupKnown && !backedUp && ['quick', 'robots', 'conversation'].includes(page));
+}
+
 function render() {
     const list = $('cv-status');
     list.innerHTML = '';
@@ -48,7 +97,7 @@ function render() {
     if (installed) {
         if (!installed.installed) item(false, 'Conversation app', 'not installed');
         else if (installed.ours) {
-            item(true, 'Conversation app', `ours ${installed.release || installed.version}`
+            item(true, 'Conversation app', `Studio's ${installed.release || installed.version}`
                 + (state && installed.release && installed.release !== state.release ? ` (Studio has ${state.release})` : ''));
         } else item(false, 'Conversation app', `Pollen's ${installed.version}: uses Pollen's cloud for the voice`);
     } else if (robotId) item(null, 'Conversation app', busy ? 'checking…' : 'not checked');
@@ -58,8 +107,7 @@ function render() {
         item(running ? true : null, 'Talking', running ? `yes (${state.running?.state})`
             : state.running?.name ? `no (${state.running.name} is running)` : 'no');
         $<HTMLInputElement>('cv-wake').checked = state.wakeApp === state.app;
-        const page = $<HTMLAnchorElement>('cv-page');
-        page.href = state.settingsPage;
+        $<HTMLAnchorElement>('cv-page').href = state.settingsPage;
     } else if (state) {
         item(false, 'Robot', state.detail ?? 'not reachable');
     }
@@ -67,8 +115,8 @@ function render() {
     const ours = !!installed?.ours;
     const ready = !!robotId && !busy && !!state?.reachable;
     $<HTMLButtonElement>('cv-install').textContent = ours
-        ? (installed?.release === state?.release ? 'Reinstall our conversation app' : `Update to ${state?.release ?? 'the latest'}`)
-        : 'Install our conversation app';
+        ? (installed?.release === state?.release ? 'Reinstall the conversation app' : `Update to ${state?.release ?? 'the latest'}`)
+        : 'Install the conversation app';
     $<HTMLButtonElement>('cv-install').disabled = !ready || !backedUp;
     $<HTMLButtonElement>('cv-install').title = backedUp ? '' : NEED_BACKUP;
     // Going back to Pollen's app only makes sense while ours is installed.
@@ -82,7 +130,8 @@ function render() {
     // Start while it isn't talking, Stop while it is.
     const talking = isTalking();
     $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed || talking;
-    $<HTMLButtonElement>('cv-start').title = talking ? 'Reachy is already talking on its own.' : '';
+    if (ready && !installed?.installed && installed) why('cv-start-why', 'Reachy can talk on its own once the conversation app is installed.');
+    else why('cv-start-why');
     $<HTMLButtonElement>('cv-stop').disabled = !ready || !talking;
     $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
@@ -91,14 +140,16 @@ function render() {
     const pageUp = ready && !!installed?.installed && isTalking();
     $('cv-page').setAttribute('aria-disabled', String(!pageUp));
     $('cv-page').title = pageUp ? '' : "The app's page is there only while Reachy talks on its own: press Start talking first.";
-    if (robotId && !backedUp) note(NEED_BACKUP, true);
+    groupStates();
+    saveBar();
+    showBanner();
     syncQuick();
 }
 
 /** The Quick settings tab has the everyday part of this tab: start, stop, antenna wake. */
 function syncQuick() {
     const wake = $<HTMLInputElement>('cv-wake');
-    $<HTMLInputElement>('q-cv-wake').checked = wake.checked;
+    if (!isHeld($('q-cv-wake'))) $<HTMLInputElement>('q-cv-wake').checked = wake.checked;
     $<HTMLInputElement>('q-cv-wake').disabled = wake.disabled;
     // Name mode is saved with the rest of the settings: only once they're loaded from the robot.
     const canSave = !$<HTMLButtonElement>('cv-save').disabled && settingsLoaded;
@@ -117,15 +168,17 @@ function syncQuick() {
     head.setAttribute('aria-pressed', String(running));
     head.title = busy ? 'Working on it…'
         : running ? 'Reachy is talking on its own: click to stop'
-            : !robotId || !state?.reachable ? 'Reachy talks on its own (robot not reachable)'
-                : installed?.installed === false ? 'Reachy talks on its own: set it up in Settings, Conversation app'
+            : !robotId || !state?.reachable ? "Reachy can't be reached right now"
+                : installed?.installed === false ? 'Set it up first: Settings, Conversation app'
                     : 'Let Reachy talk on its own (it listens and answers by itself)';
-    $('q-cv-note').textContent = !robotId ? 'No robot yet.'
-        : busy ? 'Working on it…'
-            : !state?.reachable ? 'Reachy is not reachable right now.'
-                : !installed?.installed ? 'Not set up yet: Settings, Conversation app.'
-                    : !installed.ours ? "Reachy has Pollen's conversation app, which needs Pollen's cloud. Install ours under Settings, Conversation app."
-                        : running ? 'Reachy is talking on its own now.' : 'Ready.';
+    const setUp = goto('Set it up', 'conversation');
+    $('q-cv-note').replaceChildren(...(!robotId ? ['No robot yet.']
+        : busy ? ['Working on it…']
+            : !state?.reachable ? ["Reachy can't be reached right now."]
+                : !installed ? ['Looking…']
+                    : !installed.installed ? ['Not set up yet. ', setUp]
+                        : !installed.ours ? ["Reachy has Pollen's conversation app, which needs Pollen's cloud. ", goto("Install Studio's instead", 'conversation')]
+                            : running ? ['Reachy is talking on its own now.'] : ['Off now.']));
 }
 
 /** Built-in voice or the user's own speech-to-speech server: show what applies. */
@@ -149,7 +202,7 @@ function fill(s: ConversationSettings) {
     showVoiceSource();
     $<HTMLInputElement>('cv-nameMode').checked = !!s.nameMode;
     $<HTMLInputElement>('cv-nameListener').checked = s.nameListener !== false;
-    for (const id of ['cv-speakFirst', 'q-cv-speakFirst']) $<HTMLInputElement>(id).checked = s.speakFirst !== false;
+    $<HTMLInputElement>('cv-speakFirst').checked = s.speakFirst !== false;
     $<HTMLInputElement>('cv-newsFeeds').value = (s.newsFeeds || '').split(' ').join('\n');
     for (const id of ['briefing', 'followUps', 'activities'] as const) $<HTMLInputElement>(`cv-${id}`).checked = !!s[id];
     const only = (s.householdOnly || 'calendar').split(',');
@@ -158,7 +211,15 @@ function fill(s: ConversationSettings) {
     $<HTMLInputElement>('cv-quietFrom').value = from ?? '';
     $<HTMLInputElement>('cv-quietTo').value = to ?? '';
     settingsLoaded = true;
-    $<HTMLInputElement>('q-cv-nameMode').checked = !!s.nameMode;
+    showQuickNames();
+    baseline = collect();
+}
+
+/** The two switches Quick settings has too. */
+function showQuickNames() {
+    for (const f of ['nameMode', 'speakFirst']) {
+        if (!isHeld($(`q-cv-${f}`))) $<HTMLInputElement>(`q-cv-${f}`).checked = $<HTMLInputElement>(`cv-${f}`).checked;
+    }
 }
 
 /** Is the conversation app running on the robot (Reachy talking on its own)? */
@@ -198,14 +259,15 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
     }
     busy = true;
     const quiet = action === 'conversation';
+    lastSaid = '';
     const done = quiet ? () => {} : working();
     render();
     const panel = $('cv-job');
     const log = $('cv-job-log');
     if (!quiet) {
         show(panel, true);
+        $<HTMLDetailsElement>('cv-job').open = false;
         log.textContent = '';
-        panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
     let since = 0;
     let job: Job;
@@ -222,18 +284,21 @@ async function task(action: string, extra: Record<string, unknown> = {}): Promis
                     log.textContent += job.lines.join('\n') + '\n';
                     log.scrollTop = log.scrollHeight;
                     // The latest step, next to the buttons too: the log may be out of sight.
-                    if (job.state === 'running') note(`Working: ${job.lines[job.lines.length - 1]}`);
+                    if (job.state === 'running') { note(`Working: ${job.lines[job.lines.length - 1]}`); saveBar(); }
                 }
             }
             if (job.state !== 'running') break;
             await new Promise((r) => setTimeout(r, 700));
         }
-        if (job.state === 'failed') note(job.error?.split('\n')[0] ?? 'Failed.', true);
+        if (job.state === 'failed') {
+            note(job.error?.split('\n')[0] ?? 'Failed.', true);
+            if (!quiet) $<HTMLDetailsElement>('cv-job').open = true;
+        } else if (/^Working: /.test($('cv-note').textContent ?? '')) note('');
         const res = job.result as { conversation?: typeof installed; settings?: ConversationSettings;
             appBackups?: AppBackup[] } | null;
         if (res?.conversation) installed = res.conversation;
         if (res?.appBackups) appBackups = res.appBackups;
-        if (res?.settings) fill(res.settings);
+        if (res?.settings && job.state === 'done') receive(res.settings, action === 'conversation-settings' ? extra.settings as Record<string, unknown> : null);
         return job;
     } catch (e) {
         note(errText(e), true);
@@ -256,8 +321,10 @@ async function loadState() {
     try {
         const b = await api.backups(robotId);
         backedUp = b.verified || !b.required;
+        backupKnown = true;
     } catch {
         backedUp = false;
+        backupKnown = false;
     }
     render();
 }
@@ -266,9 +333,9 @@ export async function refreshConversation() {
     const cfg = await api.config().catch(() => null);
     robotId = cfg?.robot?.id ?? null;
     robotName = cfg?.robot?.name ?? '';
-    $('cv-robot').textContent = robotId ? robotName : '';
+    $('cv-robot').textContent = robotId ? robotName : 'no robot yet';
     installed = null;
-    note(robotId ? '' : 'Choose the robot to control first (Robots tab).', !robotId);
+    note(robotId ? '' : 'Choose the robot to control first (Settings, Robots).', !robotId);
     render();
     if (!robotId) return;
     await loadState();
@@ -296,18 +363,30 @@ async function control(what: 'start' | 'stop' | 'wake' | 'privacy', body: Record
     }
 }
 
-/** Asleep, with nothing on the robot listening or looking: the conversation app is stopped too. */
-async function privacyMode() {
+const PRIVACY_HINT = 'Reachy goes to sleep and stops listening and looking until you wake it.';
+
+/** Asleep, with nothing on the robot listening or looking: the conversation app is stopped too.
+ *  Both the Sleep button and Privacy Mode. Returns what went wrong, or nothing. */
+export async function goPrivate(): Promise<string> {
     const say = (text: string) => { $('q-privacy-note').textContent = text; };
-    if (!robotId) { say('Connect to Reachy first.'); return; }
-    $<HTMLButtonElement>('q-privacy').disabled = true;
-    say('Going to sleep…');
-    window.dispatchEvent(new CustomEvent('studio:privacy'));
-    const asleep = await control('privacy');
-    $<HTMLButtonElement>('q-privacy').disabled = false;
-    say(!asleep ? $('cv-note').textContent || "Couldn't put Reachy to sleep."
-        : `Privacy Mode is on: Reachy is asleep, and it isn't listening or looking. ${state?.wakeApp === state?.app
-            ? 'Push an antenna and hold it for a moment to wake it.' : 'Wake it up on the Reachy tab.'}`);
+    const buttons = [$<HTMLButtonElement>('q-privacy'), $<HTMLButtonElement>('sleep')];
+    let problem = robotId ? '' : 'Connect to Reachy first.';
+    if (!problem) {
+        buttons.forEach((b) => { b.disabled = true; });
+        say('Going to sleep…');
+        window.dispatchEvent(new CustomEvent('studio:privacy'));
+        if (!(await control('privacy'))) problem = $('cv-note').textContent || "Couldn't put Reachy to sleep.";
+        buttons.forEach((b) => { b.disabled = false; });
+    }
+    if (problem) {
+        window.dispatchEvent(new CustomEvent('studio:awake'));
+        say(problem);
+        return problem;
+    }
+    window.dispatchEvent(new CustomEvent('studio:private'));
+    say(`Privacy Mode is on: Reachy is asleep, and it isn't listening or looking. ${state?.wakeApp === state?.app
+        ? 'Push an antenna and hold it for a moment to wake it.' : 'Wake it up on the Reachy tab.'}`);
+    return '';
 }
 
 export function initConversation() {
@@ -315,19 +394,19 @@ export function initConversation() {
     $('cv-refresh').onclick = () => void refreshConversation();
     $('cv-install').onclick = async () => {
         const ours = !!installed?.ours;
-        const ok = await confirmBox(`${ours ? 'Update' : 'Install'} our conversation app on ${robotName}?\n\n`
+        const ok = await confirmBox(`${ours ? 'Update' : 'Install'} the conversation app on ${robotName}?\n\n`
             + 'Studio downloads it from GitHub on this computer, backs up the conversation app and its settings '
             + "as they are now (a few MB), then installs it in place of the one there. Your personalities, memory and "
             + 'settings are kept. To go back, press Undo the last update (If something goes wrong).', ours ? 'Update' : 'Install');
         if (!ok) return;
         const job = await task('conversation-install');
-        if (job?.state === 'done') { note('Installed. Set the voice server below, then press Start talking.'); await loadState(); }
+        if (job?.state === 'done') { note('Installed. Press Start talking when your AI model and voice are set up (Settings, AI & connections).'); await loadState(); }
     };
     $('cv-pollen').onclick = async () => {
         const ok = await confirmBox(`Put Pollen's own conversation app back on ${robotName}?\n\n`
             + "Studio backs up the conversation app first, then puts Pollen's copy back from the robot's factory copy "
             + "(Pollen's package if it has none, which needs internet). Your personalities, memory and settings stay. "
-            + 'You can install ours again any time.', "Use Pollen's app");
+            + 'You can install Studio\'s again any time.', "Use Pollen's app");
         if (!ok) return;
         const job = await task('conversation-pollen');
         if (job?.state === 'done') { note("Pollen's conversation app is back."); await refreshConversation(); }
@@ -343,7 +422,20 @@ export function initConversation() {
     };
     $('cv-save').onclick = async () => {
         const job = await task('conversation-settings', { settings: collect() });
-        if (job?.state === 'done') note('Saved on the robot.');
+        if (job?.state === 'done') { note('Saved on the robot.'); lastSaid = 'Saved on the robot.'; }
+        saveBar();
+    };
+    // Anything on the page may have changed a setting (typing, choosing a weather place, a tick).
+    for (const what of ['input', 'change', 'click']) {
+        $('tab-conversation').addEventListener(what, () => setTimeout(() => {
+            if (edited()) lastSaid = '';
+            groupStates();
+            saveBar();
+        }));
+    }
+    $('backup-now').onclick = () => {
+        showTab('robots#rd-backups');
+        document.querySelector<HTMLButtonElement>('[data-daemon=backup]')!.click();
     };
     $<HTMLSelectElement>('cv-voiceSource').onchange = showVoiceSource;
     $<HTMLInputElement>('cv-faces').onchange = async () => {
@@ -362,18 +454,19 @@ export function initConversation() {
     };
     // The built-in voice uses Studio's AI and voice settings: when they change, copy them to the robot.
     on(SETTINGS_CHANGED, () => {
-        if (!settingsLoaded || busy || !installed?.ours || !backedUp) return;
-        if ($<HTMLSelectElement>('cv-voiceSource').value !== 'builtin') return;
-        void task('conversation-settings', { settings: collect() }).then((job) => {
+        if (!baseline || busy || !installed?.ours || !backedUp) return;
+        if (baseline.voiceSource !== 'builtin') return;
+        // As saved before: not what is half typed on this page.
+        void task('conversation-settings', { settings: { ...baseline, name: robotName } }).then((job) => {
             if (job?.state === 'done') note('Your new AI and voice settings are on the robot too.');
         });
     });
     $('cv-start').onclick = () => void control('start');
     $('cv-stop').onclick = () => void control('stop');
     $<HTMLInputElement>('cv-wake').onchange = () => void control('wake', { on: $<HTMLInputElement>('cv-wake').checked });
-    $('q-privacy').onclick = () => void privacyMode();
+    $('q-privacy').onclick = () => void goPrivate();
     const awake = () => {
-        $('q-privacy-note').textContent = 'Reachy goes to sleep and stops listening and looking until you wake it.';
+        $('q-privacy-note').textContent = PRIVACY_HINT;
     };
     window.addEventListener('studio:awake', awake);
     window.addEventListener('studio:talking', (e) => { if ((e as CustomEvent<boolean>).detail) awake(); });
@@ -385,17 +478,25 @@ export function initConversation() {
             window.dispatchEvent(new CustomEvent('studio:notice', { detail: `Talking on its own: ${n.textContent}` }));
         }
     };
-    const saveName = async () => {
-        for (const f of ['nameMode', 'speakFirst']) $<HTMLInputElement>(`cv-${f}`).checked = $<HTMLInputElement>(`q-cv-${f}`).checked;
-        $('q-cv-note').textContent = 'Saving on the robot…';
-        const job = await task('conversation-settings', { settings: collect() });
-        $('q-cv-note').textContent = job?.state === 'done' ? 'Saved on the robot.' : $('cv-note').textContent || 'Not saved.';
+    /** Name mode and speaking first, from Quick settings; what is half typed on the big page stays there. */
+    const saveNames = async (): Promise<string> => {
+        const want = { nameMode: $<HTMLInputElement>('q-cv-nameMode').checked, speakFirst: $<HTMLInputElement>('q-cv-speakFirst').checked };
+        const was = baseline ?? collect();
+        const typed = edited();
+        const send = { ...was, ...want, name: robotName };
+        const job = await task('conversation-settings', { settings: send });
+        const ok = job?.state === 'done';
+        if (ok && typed) baseline = send;
+        for (const f of ['nameMode', 'speakFirst'] as const) $<HTMLInputElement>(`cv-${f}`).checked = !!(ok ? want : was)[f];
+        showQuickNames();
+        render();
+        return ok ? '' : $('cv-note').textContent || "Reachy didn't answer. Try again.";
     };
-    $('q-cv-nameMode').onchange = $('q-cv-speakFirst').onchange = () => void saveName();
+    $('q-cv-nameMode').onchange = $('q-cv-speakFirst').onchange = () => saving(saveNames());
     $<HTMLInputElement>('q-cv-wake').onchange = () => {
         const on = $<HTMLInputElement>('q-cv-wake').checked;
         $<HTMLInputElement>('cv-wake').checked = on;
-        void control('wake', { on });
+        saving(control('wake', { on }).then((ok) => (ok ? '' : $('cv-note').textContent || "Reachy didn't answer. Try again.")));
     };
     initCalendars(async () => {
         if (!installed?.ours || !backedUp) return installed?.ours ? NEED_BACKUP : 'Kept in Studio; it goes to the robot once our conversation app is on it.';
@@ -414,6 +515,8 @@ export function initConversation() {
     on(ROBOTS_CHANGED, () => { if (!busy) void refreshConversation(); }); // renamed: it answers to the new name
     window.addEventListener('studio:tab', (e) => {
         const tab = (e as CustomEvent<string>).detail;
+        page = tab;
+        showBanner();
         if (tab === 'conversation') void refreshConversation();
         // Quick settings: a cheap status check; the full check (over SSH) only the first time.
         if (tab === 'quick') void (installed && robotId ? loadState().then(render) : refreshConversation());

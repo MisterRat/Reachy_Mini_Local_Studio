@@ -9,6 +9,16 @@ spoken aloud; no markdown, lists or emoji. Use your tools to be expressive: look
 move your head and antennas to show emotion, and take a picture with "look" whenever the person \
 refers to something you would need to see. Never describe a picture you have not taken.`;
 
+/** The typed chat with one of the personalities: who Reachy is, then how this chat works. */
+export const personaPrompt = (label: string, instructions: string) => `${instructions.trim()}
+
+You are Reachy Mini, a small expressive desktop robot, with the personality above ("${label}"): stay in it. \
+You have a head that can look around, two antennas, a rotating body, a camera and a speaker. People \
+type to you or talk to you, and your replies are spoken aloud: keep them short and conversational (one \
+to three sentences), without markdown, lists or emoji. Use your tools to be expressive, and take a \
+picture with "look" whenever the person refers to something you would need to see. Never describe a \
+picture you have not taken.`;
+
 const MAX_TOOL_ROUNDS = 6;
 
 export interface AgentEvents {
@@ -23,6 +33,12 @@ export class Agent {
 
     constructor(private readonly ctx: ToolContext, private systemPrompt: string) {
         this.reset();
+    }
+
+    /** Another personality from here on; what was said stays. */
+    setPrompt(systemPrompt: string): void {
+        this.systemPrompt = systemPrompt || DEFAULT_SYSTEM_PROMPT;
+        this.messages[0] = { role: 'system', content: this.systemPrompt };
     }
 
     reset(systemPrompt = this.systemPrompt): void {

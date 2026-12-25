@@ -401,7 +401,7 @@ def make_backup(robot: Robot, root: Path, robot_id: str, robot_name: str,
                         raise SwapError(f"The connection to the robot kept dropping while copying the "
                                         f"backup ({done / 1e6:.0f} of {size / 1e6:.0f} MB copied; last "
                                         f"error: {e}). Check the robot's Wi-Fi and try again: turning "
-                                        f"Wi-Fi power saving off (Robots tab, Wi-Fi) usually fixes this.") from e
+                                        f"Wi-Fi power saving off (Settings, Robots, Wi-Fi) usually fixes this.") from e
                     say(f"  The connection dropped at {done / 1e6:.0f} MB ({e}); reconnecting and "
                         f"carrying on ({tries} of {COPY_RETRIES}) …")
                     time.sleep(3)

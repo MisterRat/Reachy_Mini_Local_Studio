@@ -7,6 +7,7 @@
  */
 
 import { api } from './api.js';
+import { errText } from './ui.js';
 
 const local = (k: string) => `studio.${k}`;
 let saved: Record<string, string> | null = null; // from the settings file, once loaded
@@ -16,10 +17,16 @@ export const prefs = {
         if (saved) return saved[k] ?? null;
         try { return localStorage.getItem(local(k)); } catch { return null; }
     },
-    set(k: string, v: string): void {
+    /** Resolves to what went wrong, or to nothing. */
+    async set(k: string, v: string): Promise<string> {
         if (saved) saved[k] = v;
         try { localStorage.setItem(local(k), v); } catch { /* the copy is optional */ }
-        void api.saveView({ [k]: v }).catch(() => { /* kept locally; saved with the next change */ });
+        try {
+            await api.saveView({ [k]: v });
+            return '';
+        } catch (e) { // kept locally; saved with the next change
+            return errText(e);
+        }
     },
 };
 
