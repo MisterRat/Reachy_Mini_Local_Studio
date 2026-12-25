@@ -551,6 +551,58 @@ def test_personalities_master_copy_is_studios(local, config, robot_id, monkeypat
     assert local.post(url, json={"op": "nope"}).status_code == 400
 
 
+def test_personality_pictures(local, config, robot_id, monkeypatch):
+    """Your own picture is kept with the personality; the app's own ones are read once and kept."""
+    from reachy_studio import daemon_swap, robot_conversation
+
+    class Robot:
+        def __init__(self, *a, **k):
+            pass
+
+        def close(self):
+            pass
+
+    on_robot = {"user_personalities/Kiva/profile.md": "+++\n+++\nkiva\n"}
+    asked = []
+
+    def personalities(robot, op="all", params=None, put=None, startup=None):
+        if put is not None:
+            on_robot.clear()
+            on_robot.update(put)
+        return {"result": {"personalities": []}, "error": None, "files": dict(on_robot), "startup": "default"}
+
+    def icons(robot, names):
+        asked.append(names)
+        return {n: f"<svg>{n}</svg>" for n in names}
+
+    monkeypatch.setattr(daemon_swap, "Robot", Robot)
+    monkeypatch.setattr(robot_conversation, "personalities", personalities)
+    monkeypatch.setattr(robot_conversation, "personality_icons", icons)
+    url, kiva = f"/api/robots/{robot_id}/personalities", "user_personalities/Kiva"
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><image width="512" height="512" '
+           'href="data:image/png;base64,iVBORw0KGgo="/></svg>')
+
+    def picture(name, svg):
+        return local.post(url, json={"op": "picture", "params": {"name": name, "svg": svg}}).status_code
+
+    assert picture(kiva, svg) == 200  # also when Studio had no copy of the personalities yet
+    assert on_robot[f"{kiva}/avatar.svg"] == svg and f"{kiva}/profile.md" in on_robot
+    assert config.settings.personalities[f"{kiva}/avatar.svg"] == svg
+    assert picture(kiva, "<svg onload='alert(1)'/>") == 400
+    assert picture("default", svg) == 400 and picture("user_personalities/..", svg) == 400
+    assert picture("user_personalities/Nobody", svg) == 404
+
+    want = {"icons": {kiva: kiva, "victorian_butler": "victorian-butler", "x": "../../secret"}}
+    ask = lambda: local.post(f"/api/robots/{robot_id}/personality-icons", json=want).json()["icons"]  # noqa: E731
+    assert ask() == {kiva: svg, "victorian_butler": "<svg>victorian_butler</svg>"}
+    assert ask()["victorian_butler"] == "<svg>victorian_butler</svg>"
+    assert asked == [["victorian_butler"]]  # read from the robot once
+    assert (config.folder / "icons" / "victorian-butler.svg").is_file()
+
+    assert picture(kiva, "") == 200
+    assert f"{kiva}/avatar.svg" not in on_robot and f"{kiva}/profile.md" in on_robot
+
+
 def test_conversation_settings_master_copy_is_studios(local, config, monkeypatch):
     """Studio keeps the conversation settings; the robot's copy is brought in line when Studio looks."""
     import httpx
