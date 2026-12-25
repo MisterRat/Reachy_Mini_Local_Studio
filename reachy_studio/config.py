@@ -173,6 +173,10 @@ class RobotEntry:
         return cls(uuid.uuid4().hex[:12], name or host, host, api_port, signaling_port)
 
 
+DEFAULT_GLOBAL_PROMPT = ("Avoid long explanations or filler words. If unsure, admit it briefly and offer help. "
+                         "Keep safety in mind when giving guidance.")
+
+
 @dataclass
 class Settings:
     """Everything the user can change. Secrets are NOT stored here."""
@@ -192,7 +196,10 @@ class Settings:
     tts_voice: str = "alloy"
     tts_format: str = "mp3"
     tts_speed: float = 1.0  # 0.5 (slow) to 2.0 (fast); sent to the speech server only when not 1.0
-    system_prompt: str = ""  # global: goes before every personality's own instructions
+    #: The Global System Prompt: goes before every personality's own instructions ("" = none).
+    system_prompt: str = DEFAULT_GLOBAL_PROMPT
+    #: False in from_json's data = saved before the prompt was global: an empty one gets the default.
+    system_prompt_global: bool = True
 
     # This app's own web server (the window uses it on localhost).
     ui_port: int = 8765
@@ -279,6 +286,9 @@ class Settings:
     def from_json(cls, data: dict[str, Any]) -> Settings:
         known = {f.name for f in fields(cls)}
         values = {k: v for k, v in data.items() if k in known}
+        if not data.get("system_prompt_global"):  # from before it was global: empty was never a choice
+            values["system_prompt"] = str(data.get("system_prompt") or "").strip() or DEFAULT_GLOBAL_PROMPT
+            values["system_prompt_global"] = True
         values["robots"] = [RobotEntry(**{k: v for k, v in r.items()
                                           if k in {f.name for f in fields(RobotEntry)}})
                             for r in data.get("robots", []) if isinstance(r, dict)]
