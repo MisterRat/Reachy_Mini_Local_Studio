@@ -293,6 +293,11 @@ class Settings:
         if not data.get("system_prompt_global"):  # from before it was global: empty was never a choice
             values["system_prompt"] = str(data.get("system_prompt") or "").strip() or DEFAULT_GLOBAL_PROMPT
             values["system_prompt_global"] = True
+        view = dict(values.get("view") or {})
+        typed_model = view.pop("model", None)  # the typed chat once had a model of its own
+        if typed_model is not None:
+            values["view"] = view
+            values["llm_model"] = str(values.get("llm_model") or "").strip() or str(typed_model)
         values["robots"] = [RobotEntry(**{k: v for k, v in r.items()
                                           if k in {f.name for f in fields(RobotEntry)}})
                             for r in data.get("robots", []) if isinstance(r, dict)]

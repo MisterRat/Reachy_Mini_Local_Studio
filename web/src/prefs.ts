@@ -1,6 +1,6 @@
 /**
- * The choices made in the Studio window (Quick settings switches, theme, layout,
- * chat model…), kept in Studio's settings file with the other settings.
+ * The choices made in the Studio window (Quick settings switches, theme,
+ * layout…), kept in Studio's settings file with the other settings.
  *
  * The window's browser storage keeps only a copy, so the page can draw itself the
  * way it was before the settings arrive; deleting the browser data loses nothing.

@@ -459,13 +459,14 @@ export function initConversation() {
         const newPrompt = prompt !== globalPrompt;
         globalPrompt = prompt;
         const said = (text: string) => { if (newPrompt) $('global-prompt-note').textContent = text; };
-        if (newPrompt && !busy && !installed) { // not looked at the robot yet: looking brings its copy in line
+        if (!busy && !installed) { // not looked at the robot yet: looking brings its copy in line
             said('Putting it on the robot…');
             await refreshConversation();
             if ((installed as { ours?: boolean } | null)?.ours && backedUp && $('cv-note').className !== 'error') {
                 said('On the robot too.');
                 return;
             }
+            if (!newPrompt) return;
         }
         if (!baseline || busy || !installed?.ours || !backedUp) {
             said('The typed chat uses it now. Reachy gets it the next time Studio connects to it.');

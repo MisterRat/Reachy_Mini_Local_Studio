@@ -38,7 +38,6 @@ export interface AgentEvents {
 
 export class Agent {
     messages: ChatMessage[] = [];
-    model = '';
     attachFrame = false;
 
     constructor(private readonly ctx: ToolContext, private systemPrompt: string) {
@@ -77,7 +76,6 @@ export class Agent {
             this.messages[0] = { role: 'system', content: this.systemPrompt + (this.ctx.promptExtra?.() ?? '') + blind };
             const tools = round < MAX_TOOL_ROUNDS ? toolSpecs(this.ctx) : undefined;
             const res = await api.chat({
-                ...(this.model ? { model: this.model } : {}),
                 messages: this._trimmed(),
                 ...(tools ? { tools } : {}),
             });

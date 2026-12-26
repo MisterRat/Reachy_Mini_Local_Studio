@@ -250,11 +250,18 @@ def test_builtin_voice_writes_the_bridge_settings(robot, tmp_path):
     js = json.loads((folder / "settings.json").read_text())
     assert js["hf_ws_url"] == rc.BRIDGE_URL and js["hf_connection_mode"] == "local"
     assert rc.read_settings(robot)["voiceSource"] == "builtin"
+    # Another AI model picked in Studio while the robot was off: brought over the next time, once.
+    assert rc.put_servers(robot, servers) is False
+    assert rc.put_servers(robot, {**servers, "llm_model": "other-model"}) is True
+    bridge = json.loads(bridge_file.read_text())
+    assert bridge["llm_model"] == "other-model" and bridge["enabled"] is True and bridge["tts_key"] == "tts-secret"
+    assert (bridge_file.stat().st_mode & 0o777) == 0o600
     # Back to an own speech-to-speech server: the bridge is switched off, its servers are kept.
     saved = rc.write_settings(robot, {"voiceSource": "server", "voiceUrl": "ws://voice-server:8765/v1/realtime"})
     assert saved["voiceSource"] == "server" and saved["voiceUrl"] == "ws://voice-server:8765/v1/realtime"
     bridge = json.loads(bridge_file.read_text())
     assert bridge["enabled"] is False and bridge["llm_key"] == "llm-secret"
+    assert rc.put_servers(robot, {**servers, "llm_model": "third"}) is False  # not in use: left alone
 
 
 def _fake_installed_app(site: Path, version: str) -> None:

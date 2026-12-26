@@ -66,7 +66,7 @@ function chatPrompt(): string {
 }
 
 /** The model the typed chat uses can't see pictures (Studio found out, and remembers it). */
-const chatModel = () => agent?.model || config.llm.model;
+const chatModel = () => config.llm.model;
 const cantSee = () => !!config.llm.textOnly?.includes(chatModel());
 const blindText = () => `The AI model ${chatModel()} doesn't work with pictures. Reachy can still talk and move, but it can't see in this chat.`;
 /** The model this conversation has already been told about. */
@@ -108,7 +108,7 @@ function welcome() {
     if (!config.robot) {
         $('welcome-title').textContent = "Let's find your Reachy";
         offer('Studio looks for it on your network, connects to it and makes a safety copy.', 'Set up a robot', () => openWizard());
-    } else if (!config.llm.enabled) {
+    } else if (!config.llm.enabled || !config.llm.model) {
         offer('I can already move, but I need an AI model before I can chat.', 'Set up my AI', () => showTab('settings#set-ai'));
     } else {
         $('welcome-text').textContent = config.stt.enabled
@@ -406,6 +406,10 @@ async function converse(text: string) {
         addMessage('error', 'I need an AI model before I can chat. ').append(goto('Set up my AI', 'settings#set-ai'));
         return;
     }
+    if (!config.llm.model) {
+        addMessage('error', 'I need an AI model before I can chat. ').append(goto('Pick one', 'settings#set-ai'));
+        return;
+    }
     busy = true;
     $<HTMLButtonElement>('send').disabled = true;
     tellBlind();
@@ -481,21 +485,6 @@ async function stopTalking() {
 
 // ------------------------------------------------------------------ boot
 
-async function loadModels() {
-    const select = $<HTMLSelectElement>('model');
-    select.innerHTML = '';
-    const preferred = store.get('model') || config.llm.model;
-    let ids: string[] = [];
-    try {
-        ids = ((await api.models()).data ?? []).map((m) => m.id).sort();
-    } catch { /* list unavailable: fall back to the configured model */ }
-    if (preferred && !ids.includes(preferred)) ids.unshift(preferred);
-    for (const id of ids) select.add(new Option(id, id, false, id === preferred));
-    agent.model = select.value;
-    select.onchange = () => { agent.model = select.value; store.set('model', select.value); showBlind(); };
-    showBlind();
-}
-
 /** Quick settings → Voice speed: saved in Studio's settings, used for Reachy's spoken replies. */
 function initVoiceSpeed() {
     const slider = $<HTMLInputElement>('voice-speed');
@@ -548,7 +537,7 @@ async function start() {
     initVoiceSpeed();
     initQuickSave();
     applyVideoWanted();
-    await Promise.all([loadModels(), refreshRobotSelect(), refreshRobots(), loadSettings()]);
+    await Promise.all([refreshRobotSelect(), refreshRobots(), loadSettings()]);
     // "Disable automatic connections": nothing connects until you press Connect.
     const auto = !config.manualConnections;
     if (auto) {
@@ -698,8 +687,9 @@ on(ROBOTS_CHANGED, () => { void refreshRobotSelect(); void reloadConfig(); });
 window.setInterval(() => { if (config) void reloadConfig().catch(() => {}); }, 15000);
 on(SETTINGS_CHANGED, async () => {
     await reloadConfig();
-    await loadModels();
     agent.setPrompt(chatPrompt());
+    welcome();
+    showBlind();
 });
 $('connect').onclick = async () => {
     // Look again how to reach it (this network, your relay or a search), then connect.

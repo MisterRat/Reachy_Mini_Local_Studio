@@ -1618,6 +1618,11 @@ def create_app(state: App) -> FastAPI:
                             app_changed = robot_conversation.put_calendars(robot, links) or app_changed
                         if found.get("ours"):
                             app_changed = robot_conversation.put_global_prompt(robot, s().system_prompt) or app_changed
+                            own_voice = current.get("voiceSource") == "builtin"
+                            ready = own_voice and state.speech.llm().base_url and s().llm_model
+                            if ready and robot_conversation.put_servers(robot, bridge_servers()):
+                                emit("The robot has your current AI model and voice servers now.")
+                                app_changed = True
                         current = sync_conversation_settings(robot, current, restart=app_changed)
                     config.update_robot(entry.id, conversation_voice=current.get("voiceSource") or "server")
                     return {"conversation": found, "settings": current,

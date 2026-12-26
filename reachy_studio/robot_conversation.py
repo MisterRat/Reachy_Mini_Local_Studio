@@ -262,6 +262,40 @@ def write_settings(robot: Any, values: dict[str, Any], servers: dict[str, Any] |
     return _settings_call(robot, clean, bridge)
 
 
+# Reads {"home", "file", "servers"} on stdin; writes what differs, only while the built-in voice is
+# in use. Prints whether it changed anything, never the keys.
+_SERVERS = r"""
+import json, os, sys
+from pathlib import Path
+req = json.load(sys.stdin)
+path = Path(req["home"]) / req["file"]
+try:
+    have = json.loads(path.read_text(encoding="utf-8")) or {}
+except (OSError, ValueError):
+    have = {}
+want = {**have, **req["servers"]}
+changed = bool(have.get("enabled")) and want != have
+if changed:
+    tmp = path.with_suffix(".tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(json.dumps(want, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)
+print("CHANGED" if changed else "SAME")
+"""
+
+
+def put_servers(robot: Any, servers: dict[str, Any]) -> bool:
+    """Make the built-in voice use these AI and voice servers; True if the robot had others."""
+    req = {"home": robot.home(), "file": f"{INSTANCE}/voice_bridge.json",
+           "servers": {k: servers[k] for k in BRIDGE_FIELDS if servers.get(k) is not None}}
+    buf = io.BytesIO()
+    code, _err = robot.exec_stream(f"{APPS_VENV}/bin/python -c {shlex.quote(_SERVERS)}", buf,
+                                   stdin_text=json.dumps(req), timeout=60)
+    if code != 0:
+        raise daemon_swap.SwapError(f"Couldn't save the AI model and voice servers on the robot (exit {code}).")
+    return "CHANGED" in buf.getvalue().decode()
+
+
 # ------------------------------------------------------------------ calendars
 
 MAX_CALENDARS = 10
