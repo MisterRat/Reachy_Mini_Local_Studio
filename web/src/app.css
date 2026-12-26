@@ -64,7 +64,7 @@ summary { cursor: pointer; color: var(--muted); }
 .msg { padding: 9px 14px; border-radius: 16px; max-width: 88%; white-space: pre-wrap; word-wrap: break-word; }
 .msg.user { background: var(--user); align-self: flex-end; }
 .msg.assistant { background: var(--bot); align-self: flex-start; }
-.msg.tool { background: var(--tool); align-self: flex-start; font: 12px/1.4 ui-monospace, monospace; color: var(--muted); }
+.msg.tool { background: var(--tool); align-self: flex-start; font-size: 13px; color: var(--muted); }
 .msg.error { color: var(--err); background: transparent; border: 1px solid var(--err); align-self: stretch; max-width: none; }
 .msg.pending { color: var(--muted); font-style: italic; }
 #chat-input { width: 100%; resize: vertical; }

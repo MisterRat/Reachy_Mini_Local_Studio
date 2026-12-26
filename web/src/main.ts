@@ -386,17 +386,19 @@ async function converse(text: string) {
     $<HTMLButtonElement>('send').disabled = true;
     addMessage('user', text);
     const pending = addMessage('pending', 'Thinking…');
+    let moved = false;
     try {
         const reply = await agent.send(text, {
-            onToolCall: (name, args) => {
-                pending.before(Object.assign(document.createElement('div'), {
-                    className: 'msg tool',
-                    textContent: `${name}(${args && args !== '{}' ? args : ''})`,
-                }));
+            // Moves and feelings are for seeing on the robot, not for reading. A picture goes to the AI: say so.
+            onToolResult: (name, result) => {
+                if (result.startsWith('error')) return;
+                if (name === 'look') pending.before(h('div', { className: 'msg tool' }, 'Took a picture'));
+                else if (name !== 'get_pose') moved = true;
             },
         });
         pending.remove();
         const said = reply ? actOut(reply) : '';
+        if (!said && (moved || reply)) addMessage('tool', 'Answered with a move, no words');
         if (said) {
             addMessage('assistant', said);
             if ($<HTMLInputElement>('opt-speak').checked && config.tts.enabled && robot?.state === 'streaming') {
