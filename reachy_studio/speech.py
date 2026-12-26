@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +39,43 @@ class Endpoint:
 
     def headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+
+#: What takes a picture's place for a model that can't see.
+NO_PICTURE = ("[A picture was here, but this AI model can't see pictures. If it matters, say that you "
+              "can't see right now; never guess what was in it.]")
+
+_ABOUT_PICTURES = re.compile(r"multi-?modal|image|vision|picture", re.I)
+_REFUSED = re.compile(r"(not|n't|no|un)[ -]?(currently )?(support|accept|allow|a (multimodal|vision))"
+                      r"|only (supports? |accepts? )?text|text[- ]only|no endpoints found"
+                      r"|at most 0 image|mmproj|not a (multimodal|vision)", re.I)
+
+
+def refuses_pictures(text: str) -> bool:
+    """Whether a server's error says that the model takes no pictures (not that one picture was wrong)."""
+    if re.search(r"(expected|must be|should be|valid) (a )?(str|string)\b", text, re.I) and "list" in text.lower():
+        return True  # a message with a picture is a list of parts; this one only knows plain text
+    if re.search(r"format|too large|too big|size|resolution|decode|download|url", text, re.I) and \
+            not re.search(r"multi-?modal|model|mmproj|endpoints", text, re.I):
+        return False
+    return bool(_ABOUT_PICTURES.search(text) and _REFUSED.search(text))
+
+
+def has_pictures(messages: Any) -> bool:
+    return any(isinstance(p, dict) and p.get("type") == "image_url"
+               for m in messages or [] if isinstance(m, dict) and isinstance(m.get("content"), list)
+               for p in m["content"])
+
+
+def without_pictures(messages: list[Any]) -> list[Any]:
+    """The same conversation in words only, for a model that can't see."""
+    out: list[Any] = []
+    for m in messages:
+        if isinstance(m, dict) and has_pictures([m]):
+            words = [str(p.get("text") or "") for p in m["content"] if isinstance(p, dict) and p.get("type") == "text"]
+            m = {**m, "content": "\n".join([w for w in words if w] + [NO_PICTURE])}
+        out.append(m)
+    return out
 
 
 def completion_from(r: httpx.Response) -> dict[str, Any]:
@@ -109,6 +147,17 @@ class Speech:
     def llm(self) -> Endpoint:
         s = self.config.settings
         return Endpoint(s.llm_base_url.rstrip("/"), self.config.secrets.get("llm_api_key"), s.llm_model)
+
+    def text_only(self) -> list[str]:
+        """The models on the AI server in use that turned out not to take pictures."""
+        return list(self.config.settings.text_only_models.get(self.llm().base_url) or [])
+
+    def set_text_only(self, model: str, text_only: bool) -> None:
+        """Remember (or forget) that this model on this server takes no pictures."""
+        base = self.llm().base_url
+        names = {n for n in self.text_only() if n != model} | ({model} if text_only else set())
+        known = {k: v for k, v in self.config.settings.text_only_models.items() if k != base}
+        self.config.update(text_only_models={**known, **({base: sorted(names)} if names else {})})
 
     def _voice_base(self, own: str, llm_base: str) -> str:
         """The voice URL, or the AI model's when empty. Open WebUI serves chat under

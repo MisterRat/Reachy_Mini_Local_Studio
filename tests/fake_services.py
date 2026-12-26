@@ -46,6 +46,15 @@ async def chat(request: Request):
     LLM_REQUESTS.append({"path": "/v1/chat/completions", "body": body,
                          "auth": request.headers.get("authorization")})
     msgs = body["messages"]
+    if any(isinstance(m.get("content"), list) for m in msgs):
+        # Models that take no pictures, in the words of real servers.
+        if body.get("model") == "text-only":
+            return JSONResponse({"detail": "Multimodal data provided, but "
+                                           " model does not support multimodal requests."}, status_code=400)
+        if body.get("model") == "plain-text":
+            return JSONResponse({"detail": "expected string or bytes-like object, got 'list'"}, 400)
+        if body.get("model") == "bad-day":
+            return JSONResponse({"detail": "Internal error"}, status_code=500)
     last = msgs[-1]
     if body.get("stream"):
         chunk = {"choices": [{"delta": {"content": "streamed"}}]}

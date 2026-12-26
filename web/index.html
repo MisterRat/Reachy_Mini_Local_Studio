@@ -134,6 +134,7 @@
       <span id="welcome-pic" class="welcome-pic" aria-hidden="true"></span>
       <h2 id="welcome-title"></h2>
       <p id="welcome-text"></p>
+      <p id="welcome-blind" class="hidden"></p>
       <button id="welcome-do" type="button" class="hidden"></button>
     </div>
     <div id="transcript" aria-live="polite"></div>
@@ -793,6 +794,7 @@
     <section>
       <h2>Chat on the Reachy tab</h2>
     <label class="stack">AI model for the typed chat <select id="model" title="Model"></select></label>
+    <p id="model-blind" class="hint hidden"><span></span> <button id="model-see" type="button" class="secondary">Try pictures again</button></p>
     <p class="hint">Changes at once. When Reachy talks on its own, it uses the model above with the built-in voice, or your own voice server's model.</p>
     <p class="hint">The typed chat uses the personality you chose in <a href="#" data-goto="quick">Quick settings</a>.</p>
     </section>

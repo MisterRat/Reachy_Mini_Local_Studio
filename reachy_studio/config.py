@@ -275,6 +275,10 @@ class Settings:
     #: general voice above). Used by the `speak` tool; the app works it out itself.
     personality_voices: dict[str, str] = field(default_factory=dict)
 
+    #: AI models that turned out not to take pictures: server address -> model names. Studio
+    #: learns this from the server's own answer, so there is no built-in list.
+    text_only_models: dict[str, list[str]] = field(default_factory=dict)
+
     def robot(self, robot_id: str | None = None) -> RobotEntry | None:
         rid = robot_id or self.active_robot
         return next((r for r in self.robots if r.id == rid), None)

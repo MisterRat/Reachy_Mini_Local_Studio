@@ -57,7 +57,7 @@ export interface StudioConfig {
     } | null;
     /** What this Studio installs on robots. */
     versions?: { software: string; conversation: string };
-    llm: { enabled: boolean; model: string };
+    llm: { enabled: boolean; model: string; /** Models that can't see pictures. */ textOnly?: string[] };
     stt: { enabled: boolean };
     tts: { enabled: boolean; voice: string; speed: number };
     systemPrompt: string;
@@ -98,11 +98,15 @@ export const api = {
     logout: () => request<{ ok: boolean }>('/api/logout', { method: 'POST' }),
     config: () => request<StudioConfig>('/api/config'),
     models: () => request<{ data?: Array<{ id: string }> }>('/api/models'),
+    /** Forget that a model couldn't see: pictures are tried again. */
+    picturesAgain: (model: string) => request<{ textOnly: string[] }>('/api/models/pictures', json({ model })),
     voices: () => request<{ voices: string[]; error: string | null }>('/api/voices'),
     modelsLookup: (base_url: string, api_key: string) =>
         request<{ models: string[]; error: string | null }>('/api/models/lookup', json({ base_url, api_key })),
     chat: (body: { model?: string; messages: ChatMessage[]; tools?: ToolSpec[] }) =>
-        request<{ choices: Array<{ message: ChatMessage; finish_reason?: string }> }>(
+        request<{ choices: Array<{ message: ChatMessage; finish_reason?: string }>;
+            /** The model takes no pictures / this answer was made without the picture. */
+            textOnly?: boolean; pictureSkipped?: boolean }>(
             '/api/chat', json(body)),
     stt: (audio: Blob, filename: string) => {
         const form = new FormData();

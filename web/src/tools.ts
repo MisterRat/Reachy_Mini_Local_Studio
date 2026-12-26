@@ -17,6 +17,8 @@ export interface ToolContext {
     snapshot: () => string | null;
     /** Move names available in the emotions library (may be empty). */
     emotions: () => string[];
+    /** Whether the AI model in use takes pictures. */
+    canSee?: () => boolean;
     /** Extra instructions for the AI (how to show feelings with [brackets]). */
     promptExtra?: () => string;
 }
@@ -149,7 +151,7 @@ export function toolSpecs(ctx: ToolContext): ToolSpec[] {
             },
         });
     }
-    return specs;
+    return ctx.canSee?.() === false ? specs.filter((s) => s.function.name !== 'look') : specs;
 }
 
 export async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise<ToolResult> {

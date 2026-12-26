@@ -19,11 +19,21 @@ to three sentences), without markdown, lists or emoji. Use your tools to be expr
 picture with "look" whenever the person refers to something you would need to see. Never describe a \
 picture you have not taken.`;
 
+/** Goes last, so it wins over what is said about taking pictures above. */
+const CANT_SEE = `
+
+Right now you can't see: there is no "look" tool, and no pictures reach you. If someone asks what you \
+see, say that you can't see at the moment. Never guess.`;
+
 const MAX_TOOL_ROUNDS = 6;
 
 export interface AgentEvents {
     onToolCall?: (name: string, args: string) => void;
     onToolResult?: (name: string, result: string) => void;
+    /** The model turned out not to take pictures (it answered without them). */
+    onTextOnly?: () => void;
+    /** The server failed on a picture, for a reason of its own; this answer was made without it. */
+    onPictureSkipped?: () => void;
 }
 
 export class Agent {
@@ -49,7 +59,7 @@ export class Agent {
     /** Send one user turn; resolves with the assistant's final text. */
     async send(text: string, events: AgentEvents = {}): Promise<string> {
         this.messages = this._trimmed(); // what is no longer sent (old pictures above all) needn't be kept
-        const frame = this.attachFrame ? this.ctx.snapshot() : null;
+        const frame = this.attachFrame && this.ctx.canSee?.() !== false ? this.ctx.snapshot() : null;
         this.messages.push(frame
             ? {
                 role: 'user',
@@ -61,14 +71,18 @@ export class Agent {
             : { role: 'user', content: text });
 
         // The robot's feelings change with the robot: tell the AI each turn which it can act out.
-        this.messages[0] = { role: 'system', content: this.systemPrompt + (this.ctx.promptExtra?.() ?? '') };
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+            // Each round, because the model can turn out not to see in the middle of an answer.
+            const blind = this.ctx.canSee?.() === false ? CANT_SEE : '';
+            this.messages[0] = { role: 'system', content: this.systemPrompt + (this.ctx.promptExtra?.() ?? '') + blind };
             const tools = round < MAX_TOOL_ROUNDS ? toolSpecs(this.ctx) : undefined;
             const res = await api.chat({
                 ...(this.model ? { model: this.model } : {}),
                 messages: this._trimmed(),
                 ...(tools ? { tools } : {}),
             });
+            if (res.textOnly && this.ctx.canSee?.() !== false) events.onTextOnly?.();
+            else if (res.pictureSkipped) events.onPictureSkipped?.();
             const msg = res.choices?.[0]?.message;
             if (!msg) throw new Error('empty reply from the model');
             const assistant: ChatMessage = { role: 'assistant', content: msg.content ?? null };

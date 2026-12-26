@@ -47,7 +47,7 @@ def test_window_needs_no_login_but_lan_does(local, remote, config):
 def test_config_gives_the_window_the_active_robot(local, config):
     body = local.get("/api/config").json()
     assert body["robot"]["name"] == "fakebot" and body["robot"]["token"] == "robot-tok"
-    assert body["llm"] == {"enabled": True, "model": "fake-vision"}
+    assert body["llm"] == {"enabled": True, "model": "fake-vision", "textOnly": []}
     assert "llm-key" not in str(body)
 
 

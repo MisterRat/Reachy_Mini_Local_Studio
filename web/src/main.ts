@@ -65,12 +65,35 @@ function chatPrompt(): string {
     return everyone ? `${everyone}\n\n${own}` : own;
 }
 
+/** The model the typed chat uses can't see pictures (Studio found out, and remembers it). */
+const chatModel = () => agent?.model || config.llm.model;
+const cantSee = () => !!config.llm.textOnly?.includes(chatModel());
+const blindText = () => `The AI model ${chatModel()} doesn't work with pictures. Reachy can still talk and move, but it can't see in this chat.`;
+/** The model this conversation has already been told about. */
+let toldBlind = '';
+
+function tellBlind(before?: HTMLElement) {
+    if (!cantSee() || toldBlind === chatModel()) return;
+    toldBlind = chatModel();
+    const note = addMessage('tool', blindText());
+    if (before) before.before(note);
+}
+
+/** Where the model is chosen, and in an empty chat: say it when this one can't see. */
+function showBlind() {
+    show($('welcome-blind'), config.llm.enabled && !!config.robot && cantSee());
+    $('welcome-blind').textContent = blindText();
+    show($('model-blind'), cantSee());
+    $('model-blind').querySelector('span')!.textContent = `${chatModel()} doesn't work with pictures, so Studio doesn't send it any.`;
+}
+
 /** An empty chat says hello, and what is still needed before Reachy can answer. */
 function welcome() {
     if (!config) return;
     const empty = !$('transcript').childElementCount;
     show($('welcome'), empty);
     show($('transcript'), !empty);
+    showBlind();
     if (!empty) return;
     const named = persona && persona.name !== 'default' ? persona.label : config.robot?.name || 'Reachy';
     $('welcome-pic').replaceChildren(...(persona?.picture ? [h('img', { src: persona.picture, alt: '' })] : []));
@@ -355,6 +378,7 @@ const toolCtx: ToolContext = {
         return robot;
     },
     snapshot,
+    canSee: () => !cantSee(),
     emotions: () => emotions,
     promptExtra: () => tagInstructions(groupMoves(emotions)),
 };
@@ -384,9 +408,11 @@ async function converse(text: string) {
     }
     busy = true;
     $<HTMLButtonElement>('send').disabled = true;
+    tellBlind();
     addMessage('user', text);
     const pending = addMessage('pending', 'Thinking…');
     let moved = false;
+    let pictureNote = false;
     try {
         const reply = await agent.send(text, {
             // Moves and feelings are for seeing on the robot, not for reading. A picture goes to the AI: say so.
@@ -394,6 +420,15 @@ async function converse(text: string) {
                 if (result.startsWith('error')) return;
                 if (name === 'look') pending.before(h('div', { className: 'msg tool' }, 'Took a picture'));
                 else if (name !== 'get_pose') moved = true;
+            },
+            onPictureSkipped: () => {
+                if (!pictureNote) pending.before(h('div', { className: 'msg tool' }, 'The AI server failed on the picture, so this answer is without it'));
+                pictureNote = true;
+            },
+            onTextOnly: () => {
+                (config.llm.textOnly ??= []).push(chatModel());
+                tellBlind(pending);
+                showBlind();
             },
         });
         pending.remove();
@@ -457,7 +492,8 @@ async function loadModels() {
     if (preferred && !ids.includes(preferred)) ids.unshift(preferred);
     for (const id of ids) select.add(new Option(id, id, false, id === preferred));
     agent.model = select.value;
-    select.onchange = () => { agent.model = select.value; store.set('model', select.value); };
+    select.onchange = () => { agent.model = select.value; store.set('model', select.value); showBlind(); };
+    showBlind();
 }
 
 /** Quick settings → Voice speed: saved in Studio's settings, used for Reachy's spoken replies. */
@@ -741,6 +777,15 @@ $<HTMLInputElement>('opt-frame').onchange = (e) => {
 $<HTMLInputElement>('opt-speak').onchange = (e) => {
     saving(store.set('speak', (e.target as HTMLInputElement).checked ? '1' : '0'));
 };
-$('new-chat').onclick = () => { agent.reset(); $('transcript').innerHTML = ''; };
+$('new-chat').onclick = () => { agent.reset(); toldBlind = ''; $('transcript').innerHTML = ''; };
+$('model-see').onclick = async () => {
+    try {
+        config.llm.textOnly = (await api.picturesAgain(chatModel())).textOnly;
+        toldBlind = '';
+        showBlind();
+    } catch (e) {
+        addMessage('error', errText(e));
+    }
+};
 
 boot().catch((e) => addMessage('error', `Startup failed: ${(e as Error).message}`));

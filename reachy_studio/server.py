@@ -52,7 +52,9 @@ from reachy_studio.jobs import Jobs
 from reachy_studio.mcp_auth import StudioOAuthProvider
 from reachy_studio.mcp_server import oauth_problem
 from reachy_studio.robot_api import RobotAPI, RobotUnavailable
-from reachy_studio.speech import Endpoint, Speech, completion_from, speed_field
+from reachy_studio.speech import (
+    Endpoint, Speech, completion_from, has_pictures, refuses_pictures, speed_field, without_pictures,
+)
 
 log = logging.getLogger("studio.server")
 
@@ -245,7 +247,7 @@ def create_app(state: App) -> FastAPI:
         return {
             "robot": robot,
             "manualConnections": bool(s().manual_connections),
-            "llm": {"enabled": st.llm().enabled, "model": s().llm_model},
+            "llm": {"enabled": st.llm().enabled, "model": s().llm_model, "textOnly": st.text_only()},
             "stt": {"enabled": st.stt().enabled},
             "tts": {"enabled": st.tts().enabled, "voice": s().tts_voice, "speed": s().tts_speed},
             "systemPrompt": s().system_prompt,
@@ -348,6 +350,12 @@ def create_app(state: App) -> FastAPI:
                         for m in items or [] if m} - {"None", ""})
         return {"models": names, "error": None if names else "The server lists no models."}
 
+    @app.post("/api/models/pictures", dependencies=auth)
+    async def models_pictures(request: Request) -> dict[str, Any]:
+        """Settings -> "Try pictures again": forget that a model couldn't see (it may have been updated)."""
+        state.speech.set_text_only(str((await request.json()).get("model") or ""), False)
+        return {"textOnly": state.speech.text_only()}
+
     @app.post("/api/chat", dependencies=auth)
     async def chat(request: Request) -> Any:
         ep = state.speech.llm()
@@ -357,6 +365,14 @@ def create_app(state: App) -> FastAPI:
             body["model"] = ep.model
         url = f"{ep.base_url}/chat/completions"
         client = state.speech.client()
+        model = str(body["model"])
+        blind, skipped = model in state.speech.text_only(), False
+        if blind and has_pictures(body.get("messages")):
+            body["messages"] = without_pictures(body["messages"])
+
+        def answer(r: httpx.Response) -> dict[str, Any]:
+            return {**completion_from(r), "textOnly": blind, "pictureSkipped": skipped}
+
         try:
             if body.get("stream"):
                 r = await client.send(client.build_request("POST", url, json=body, headers=ep.headers()),
@@ -374,12 +390,24 @@ def create_app(state: App) -> FastAPI:
 
                 return StreamingResponse(relay(), media_type="text/event-stream")
             r = await client.post(url, json=body, headers=ep.headers())
+            failed = r.status_code >= 400 and r.status_code not in (401, 403, 404, 429)
+            if failed and has_pictures(body.get("messages")):
+                # Ask again in words only. Remember it only when the server says that the model can't see.
+                again = await client.post(url, json={**body, "messages": without_pictures(body["messages"])},
+                                          headers=ep.headers())
+                if again.status_code < 400:
+                    skipped = True
+                    if refuses_pictures(r.text):
+                        blind = True
+                        state.speech.set_text_only(model, True)
+                        log.info("The AI model %s takes no pictures; not sending it any from now on", model)
+                    r = again
         except httpx.HTTPError as e:
             raise HTTPException(status_code=502, detail=f"Model server unreachable: {e}") from e
         if r.status_code >= 400:
             return await _upstream_error(r)
         try:
-            return completion_from(r)
+            return answer(r)
         except ValueError as e:
             # Open WebUI answers chat at /api/chat/completions; its /api/v1 address (the one
             # its speech uses) can answer chat with its web page. Try that once.
@@ -388,7 +416,7 @@ def create_app(state: App) -> FastAPI:
                     r2 = await client.post(f"{ep.base_url[:-3]}/chat/completions", json=body,
                                            headers=ep.headers())
                     if r2.status_code < 400:
-                        return completion_from(r2)
+                        return answer(r2)
                 except (httpx.HTTPError, ValueError):
                     pass
             raise HTTPException(status_code=502, detail=str(e)) from None
