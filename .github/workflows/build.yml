@@ -159,6 +159,10 @@ jobs:
           $p = Start-Process -FilePath dist\ReachyMiniLocalStudio.exe -ArgumentList "--self-test" -Wait -PassThru
           Get-Content (Join-Path $env:REACHY_STUDIO_HOME "app.log") -ErrorAction SilentlyContinue | Select-Object -Last 20
           if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+          # Properties, Details must show this version and the copyright.
+          $i = (Get-Item dist\ReachyMiniLocalStudio.exe).VersionInfo
+          $i | Format-List FileVersion, FileVersionRaw, ProductVersion, ProductName, CompanyName, LegalCopyright
+          if ($i.ProductVersion -ne "${{ needs.version.outputs.version }}" -or -not $i.LegalCopyright) { throw "the file details are wrong" }
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item dist\ReachyMiniLocalStudio.exe out\
       - name: Self-test and package (Linux)
