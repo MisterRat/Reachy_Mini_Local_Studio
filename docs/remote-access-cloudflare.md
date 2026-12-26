@@ -88,7 +88,7 @@ npx wrangler deploy                         # prints https://reachy-mini-relay.<
 # Secrets (each command asks for the value):
 npx wrangler secret put RELAY_KEY           # any long random string, e.g. from: openssl rand -base64 32
 npx wrangler secret put MCP_TOKEN           # another long random string (for AI apps)
-npx wrangler secret put ROBOT_TOKEN         # the robot's access token (Studio: Robots → Access token → Copy)
+npx wrangler secret put ROBOT_TOKEN         # the robot's access token (Studio: Settings → Robots → Advanced → Access token → Copy)
 
 # Video relay (optional but recommended): Cloudflare dashboard → Realtime → TURN → Create key
 npx wrangler secret put TURN_KEY_ID

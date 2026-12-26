@@ -7,8 +7,9 @@ Windows and Linux, built from one code base by GitHub Actions (macOS builds are 
   backup. Keeps a list if you have several
 - **Reachy tab**: camera (off until you turn it on), live 3D view, status, expressions
   and dances, move Reachy by hand, sound, and a chat
-- **Quick settings**: the everyday switches (volume, microphone, personality, idle
-  behaviours, updates…); everything else is under the other tabs
+- **Quick settings**: the everyday switches (volume, microphone, personality, privacy,
+  updates…); everything else is under **Settings**: Robots, Conversation app, Media,
+  AI & connections, Privacy & logs
 - **Chat with the robot** through any OpenAI-compatible AI you host (Open WebUI,
   Ollama, LM Studio, vLLM, llama.cpp…). Hold to talk through the robot's microphone;
   replies come out of its speaker. The AI moves the head, antennas and body,
@@ -34,14 +35,22 @@ Windows and Linux, built from one code base by GitHub Actions (macOS builds are 
 
 ## Install
 
-Download the file for your computer from the latest
-[release](https://github.com/MisterRat/Reachy_Mini_Local_Studio/releases):
+Download the file for your computer from the
+[latest release](https://github.com/MisterRat/Reachy_Mini_Local_Studio/releases/latest):
 
 | | file | first start |
 |---|---|---|
 | Windows 10/11 | `ReachyMiniLocalStudio-windows-x64.exe` | SmartScreen may warn about an unknown app: *More info → Run anyway* |
 | macOS (Apple silicon) | paused: the last Mac app is in v0.2.4 (`ReachyMiniLocalStudio-macos-arm64.zip`) | unzip, then right-click the app → *Open* (it isn't signed by Apple) |
 | Linux x64 | `ReachyMiniLocalStudio-linux-x64.tar.gz` | `tar xzf …` then `./reachy-mini-local-studio`; opens in your browser |
+
+To update, quit Studio first (it may still be running in the tray: right-click its icon →
+*Quit*), then start the new file. While an older one is running, opening the new one only
+brings the older one to the front. On Windows, the file's *Properties → Details* shows its version.
+
+Studio looks for new versions only if you turn that on (**Quick settings → Check for new
+versions**). Betas are listed on the [releases page](https://github.com/MisterRat/Reachy_Mini_Local_Studio/releases);
+Studio tells you about them only with *Also tell me about beta versions* on.
 
 Nothing is installed system-wide. Settings live in `%APPDATA%\ReachyMiniLocalStudio`
 (Windows), `~/Library/Application Support/ReachyMiniLocalStudio` (macOS) or
@@ -55,8 +64,17 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
    **Robots → Set up a robot**.
 2. **AI & connections → AI model**: the address of your AI server and a model. Pick a model
    that supports **tool calling**; for the camera, one that also takes **images**
-   (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3…).
+   (Qwen2.5-VL, Llama 3.2 Vision, Gemma 3…). It is used when you type and when Reachy talks
+   on its own with the built-in voice.
 3. **Reachy** tab: type, or hold **Hold to talk** (or the space bar).
+
+**A model that can't see pictures** still works. When the AI server refuses a picture, Studio asks
+again without it, remembers that model and sends it no more pictures; each new chat with it says
+so. *Try pictures again* under the AI model forgets that. On the robot, the conversation app does
+the same until it restarts.
+
+**Global System Prompt** (AI & connections): instructions for every personality, in the typed chat
+and when Reachy talks on its own. They go before the personality's own.
 
 | AI server | Server URL | voice |
 |---|---|---|
@@ -69,7 +87,7 @@ keychain (Windows Credential Manager, macOS Keychain, Secret Service) when there
 
 ## Conversation on the robot
 
-The **Conversation app** tab sets up Reachy to talk by itself, with this computer off: the
+**Settings → Conversation app** sets up Reachy to talk by itself, with this computer off: the
 [local-first conversation app](https://github.com/MisterRat/reachy_mini_conversation_app)
 (our fork of Pollen's, nothing reaches the internet unless you turn it on) runs on the robot.
 
@@ -87,12 +105,12 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
 - **Timers, alarms, reminders and lists**: ask Reachy ("Ten minutes for the pasta", "Add milk to the
   shopping list"), or use the card on the Reachy tab (Quick settings → Look → *Show timers and
   lists*). The robot keeps them and rings by itself, with Studio closed and the AI server off;
-  touch an antenna to stop it. Needs our robot software. Not for medicine or safety.
+  push an antenna to stop it. Needs our robot software. Not for medicine or safety.
 - **Speaking first**: Reachy may greet people it knows; switch it off in Quick settings, or set quiet
   hours. Timers, alarms and reminders are always said.
 - **Messages for people**: "When you see Sam, tell him the parcel came." Reachy says it the next time it
   recognises Sam. Needs *Recognise people*.
-- **Books read aloud**: add an ePub, PDF or text file, or a book from your Calibre library, on the Media tab.
+- **Books read aloud**: add an ePub, PDF or text file, or a book from your Calibre library, under Settings → Media.
   "Read me my book" reads it word for word and keeps your place. Needs the built-in voice.
 - **Cooking, games and language practice**: "Help me cook pancakes", "Quiz me about space". Off until you turn
   it on in Settings → Conversation app.
@@ -101,7 +119,7 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   household; Reachy keeps no events.
 - **Privacy Mode**: a button in Quick settings. Reachy goes to sleep and the conversation app stops, so nothing
   on it listens or looks until you wake it. Or ask Reachy to stop listening for a while: microphone and camera
-  off in the conversation app until the time is up or an antenna is touched.
+  off in the conversation app until the time is up or an antenna is pushed.
 - **Weather**: choose a country, type a postal code or a town and press *Find*; pick Celsius or
   Fahrenheit, and whether Reachy may look up other places too. From Open-Meteo (free, no account;
   place data from GeoNames). It doesn't know the postal codes of every country: type the town then.
@@ -119,15 +137,16 @@ The **Conversation app** tab sets up Reachy to talk by itself, with this compute
   things about them, and knows them next time. It keeps faceprints (numbers worked out from a
   face), never pictures, on the robot only. While Studio runs, it does the face work on this
   computer, so the robot only takes a photo every 3 seconds.
-- **Start talking / Stop**, and **start when an antenna is touched**.
-- **Go back to Pollen's conversation app** (from the robot's factory copy) and **Pollen's usage
-  data** (blocked anyway by the local-first robot software).
+- **Start talking / Stop**, and **start when an antenna is pushed**: about 10 degrees to the side,
+  held for a moment. A light tap isn't enough.
+- **Go back to Pollen's conversation app** (from the robot's factory copy).
 
 ## Privacy & logs
 
 Logs (the robot's software, the conversation app, Studio and its robot jobs) are kept 24 hours,
-for finding problems, then deleted. The only personal data kept for good is *People Reachy knows*,
-which you manage person by person. The tab lists everything Studio and the robot keep, what it
+for finding problems, then deleted. What Reachy learns about people is kept in *People Reachy knows*,
+which you manage person by person. Lists, repeating alarms and the books you add stay until you delete
+them. The tab lists everything Studio and the robot keep, what it
 is, and a button to delete it.
 
 ## Setup wizard
@@ -330,9 +349,9 @@ when both pass, GitHub publishes the next release with the apps attached. macOS 
 paused (GitHub's Mac machines kept delaying releases); the code still supports the Mac, so
 adding the macOS line back to the build matrix in `.github/workflows/build.yml` brings them
 back. A merge
-is released as a **beta** of the next version (`1.1.0-beta.1`, `1.1.0-beta.2`, …), which GitHub
+is released as a **beta** of the next version (`1.3.0-beta.1`, `1.3.0-beta.2`, …), which GitHub
 marks as a pre-release. To publish a finished version, which becomes *Latest*, raise the version in
-`reachy_studio/__init__.py` to it (e.g. `1.1.0`, or `1.0.4` for an urgent fix) and merge. A commit with `[skip ci]` in its message is neither built nor released.
+`reachy_studio/__init__.py` to it (e.g. `1.3.0`, or `1.2.1` for an urgent fix) and merge. A commit with `[skip ci]` in its message is neither built nor released.
 
 | path | what |
 |---|---|
@@ -349,8 +368,8 @@ marks as a pre-release. To publish a finished version, which becomes *Latest*, r
 | `reachy_studio/discovery.py` | mDNS + subnet scan |
 | `reachy_studio/cloudflare.py` | sets up your relay Worker on Cloudflare |
 | `worker/` | the relay: Hugging Face-compatible signalling, TURN, robot command link, MCP (TypeScript, `npm test`) |
-| `web/src/` | UI: `main.ts` Reachy tab and chat, `wizard.ts` setup wizard, `robots.ts`, `settings.ts`, `convlive.ts` conversation app settings, `agent.ts`, `tools.ts`, `voice.ts` |
-| `packaging/` | PyInstaller spec and icons |
+| `web/src/` | UI: `main.ts` Reachy tab and chat, `wizard.ts` setup wizard, `robots.ts`, `settings.ts`, `conversation.ts` and `convlive.ts` conversation app, `books.ts`, `agenda.ts` timers and lists, `agent.ts`, `tools.ts`, `voice.ts` |
+| `packaging/` | PyInstaller spec, icons, and the version and copyright Windows shows for the file |
 | `.github/scripts/next_version.py` | which version a merge to `main` is released as |
 | `tests/fake_robot/setup_fake_robot.sh` | fake robot over SSH for testing the daemon swap |
 
