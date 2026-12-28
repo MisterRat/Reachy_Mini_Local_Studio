@@ -116,6 +116,13 @@ function backupsReady(): boolean {
 let wifiLoaded = { id: '', at: 0 };
 
 function renderWifi(w: WifiStatus) {
+    if (w.hotspot) {
+        $('wifi-now').textContent = 'On its own hotspot, not on your Wi-Fi. Move it to your network below.';
+        $<HTMLDetailsElement>('wifi-change').open = true;
+        $<HTMLInputElement>('wifi-ps').disabled = true;
+        $('wifi-ps-note').textContent = 'For your Wi-Fi network, not for the hotspot.';
+        return;
+    }
     const band = w.frequency ? (parseInt(w.frequency, 10) >= 5000 ? '5 GHz' : '2.4 GHz') : '';
     $('wifi-now').textContent = `On ${w.network}${w.signal != null ? `, signal ${w.signal}%` : ''}`
         + `${w.channel ? `, channel ${w.channel}` : ''}${band ? ` (${band})` : ''}.`;

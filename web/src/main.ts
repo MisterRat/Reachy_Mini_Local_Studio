@@ -234,9 +234,23 @@ async function connect(auto = false) {
             addMessage('error', relay ? `Can't reach ${target.name} through your relay. Is it switched on?`
                 : `Can't reach ${target.name}. Is it switched on, and on the same Wi-Fi as this computer?`)
                 .append(h('details', {}, h('summary', {}, 'Details'), `${url}: ${(e as Error).message}`));
+            if (!relay) void sayHotspot();
         }
         recover(); // keep trying quietly, so Studio is back as soon as the robot is
     }
+}
+
+let hotspotNote: HTMLElement | undefined;
+
+/** The robot can't be reached: is it because it lost its Wi-Fi and turned its own hotspot on? */
+async function sayHotspot() {
+    const res = await api.discover().catch(() => null);
+    if (!res || !(res.hotspot.inRange || res.found.some((f) => f.hotspot))) return;
+    const open = h('button', { type: 'button', className: 'secondary' }, 'Put it back on your Wi-Fi');
+    open.onclick = () => openWizard();
+    hotspotNote?.remove(); // once is enough, however often Connect is pressed
+    hotspotNote = addMessage('error', "A Reachy Mini in range has its own hotspot on: it isn't on your Wi-Fi. ");
+    hotspotNote.append(open);
 }
 
 // ------------------------------------------------------------------ dashboard

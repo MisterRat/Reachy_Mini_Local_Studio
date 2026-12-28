@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import ipaddress
 import json
+
+import pytest
 
 from reachy_studio import daemon_swap, discovery, robot_backup
 
@@ -115,6 +118,59 @@ def test_discover(local, monkeypatch, config):
         discovery.Found("127.0.0.1", "fakebot", 8000, "token"), discovery.Found("10.0.0.5", "other", 8000, "open")])
     found = local.post("/api/discover", json={"scan": False}).json()["found"]
     assert [(f["name"], f["known"]) for f in found] == [("fakebot", True), ("other", False)]
+
+
+def test_discover_on_a_hotspot(local, monkeypatch, config):
+    """Every robot has the same address on its hotspot: only its identity tells which it is."""
+    mine = config.settings.robots[0]
+    other = config.add_robot("Another", discovery.HOTSPOT_HOST)
+    config.update_robot(mine.id, ssh_host_key="ssh-ed25519 MINE")
+    config.update_robot(other.id, ssh_host_key="ssh-ed25519 OTHER")
+    here = {"key": "ssh-ed25519 MINE"}
+    monkeypatch.setattr(daemon_swap, "same_identity", lambda host, key: key == here["key"])
+    monkeypatch.setattr(discovery, "discover", lambda scan=True: [discovery.Found(discovery.HOTSPOT_HOST, "Reachy")])
+    monkeypatch.setattr(discovery, "hotspot_in_range", lambda: True)
+    got = local.post("/api/discover", json={}).json()
+    assert got["hotspot"] == {"ssid": "reachy-mini-ap", "password": "reachy-mini", "inRange": True}
+    assert got["found"][0]["hotspot"] and got["found"][0]["knownId"] == mine.id
+    here["key"] = "ssh-ed25519 A-NEW-ONE"
+    assert local.post("/api/discover", json={}).json()["found"][0]["knownId"] is None
+    # The quick look doesn't search the network.
+    monkeypatch.setattr(discovery, "discover", None)
+    monkeypatch.setattr(discovery, "probe_hotspot", lambda: None)
+    assert local.post("/api/discover", json={"hotspotOnly": True}).json()["found"] == []
+
+
+@pytest.mark.parametrize("platform,code,out,seen", [
+    ("win32", 0, "Interface name : Wi-Fi\r\n\r\nSSID 1 : Home\r\n    Authentication : Open\r\n"
+     "SSID 2 : reachy-mini-ap\r\n", True),
+    ("win32", 0, "Naam van interface : Wi-Fi\r\n\r\nSSID 1 : reachy-mini-ap-2\r\n", False),
+    ("win32", 1, "Network shell commands need location permission\r\n", None),
+    ("linux", 0, "Home\n\nreachy-mini-ap\n", True),
+    ("linux", 0, "", None),
+    ("darwin", 0, "reachy-mini-ap", None),
+])
+def test_hotspot_in_range(monkeypatch, platform, code, out, seen):
+    from types import SimpleNamespace
+    monkeypatch.setattr(discovery.sys, "platform", platform)
+    monkeypatch.setattr(discovery.subprocess, "run",
+                        lambda *_a, **_kw: SimpleNamespace(returncode=code, stdout=out.encode()))
+    assert discovery.hotspot_in_range() is seen
+
+
+def test_hotspot_check_without_the_tool_or_off_its_network(monkeypatch):
+    def missing(*_a, **_kw):
+        raise FileNotFoundError("netsh")
+
+    monkeypatch.setattr(discovery.subprocess, "run", missing)
+    assert discovery.hotspot_in_range() is None
+    asked = []
+    monkeypatch.setattr(discovery, "probe", lambda host: asked.append(host))
+    monkeypatch.setattr(discovery, "local_networks", lambda: [ipaddress.IPv4Network("192.0.2.0/24")])
+    assert discovery.probe_hotspot() is None and not asked  # nothing is sent on another network
+    monkeypatch.setattr(discovery, "local_networks", lambda: [ipaddress.IPv4Network("10.42.0.0/24")])
+    discovery.probe_hotspot()
+    assert asked == ["10.42.0.1"]
 
 
 def test_probe_identifies_robots(fakes):

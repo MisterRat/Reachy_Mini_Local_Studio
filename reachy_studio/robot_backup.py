@@ -311,7 +311,7 @@ def preflight(robot: Robot, root: Path) -> list[dict[str, Any]]:
         wifi = robot_wifi.status(robot)
     except Exception:  # noqa: BLE001 - not on Wi-Fi, or no NetworkManager: nothing to check
         wifi = None
-    if wifi is not None:
+    if wifi is not None and not wifi.get("hotspot"):
         checks.append({"name": "Wi-Fi power saving is off", "ok": not wifi["powerSave"],
                        "detail": (f"on for {wifi['network']}: it makes the copy stall. Turn it off "
                                   "first (a few seconds without Wi-Fi)." if wifi["powerSave"]

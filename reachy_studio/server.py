@@ -1348,9 +1348,31 @@ def create_app(state: App) -> FastAPI:
     @app.post("/api/discover", dependencies=auth)
     async def discover(request: Request) -> dict[str, Any]:
         b = await request.json() if await request.body() else {}
-        found = await asyncio.to_thread(discovery.discover, bool(b.get("scan", True)))
-        known = {r.host for r in s().robots}
-        return {"found": [{**f.to_json(), "known": f.host in known} for f in found]}
+        in_range: bool | None = None
+        if b.get("hotspotOnly"):  # quick: has this computer joined a robot's hotspot by now?
+            one = await asyncio.to_thread(discovery.probe_hotspot)
+            found = [one] if one else []
+        else:
+            found, in_range = await asyncio.gather(
+                asyncio.to_thread(discovery.discover, bool(b.get("scan", True))),
+                asyncio.to_thread(discovery.hotspot_in_range))
+
+        async def known_id(f: discovery.Found) -> str | None:
+            """Which of Studio's robots this is."""
+            at_home = [r for r in s().robots if r.connection != "relay"]
+            if f.host != discovery.HOTSPOT_HOST:
+                return next((r.id for r in at_home if r.host == f.host), None)
+            # Every robot has this same address on its hotspot: only its identity tells which it is.
+            for r in at_home:
+                if r.ssh_host_key and await asyncio.to_thread(daemon_swap.same_identity, f.host, r.ssh_host_key):
+                    return r.id
+            return next((r.id for r in at_home if r.host == f.host and not r.ssh_host_key), None)
+
+        ids = [await known_id(f) for f in found]
+        return {"found": [{**f.to_json(), "known": i is not None, "knownId": i}
+                          for f, i in zip(found, ids, strict=True)],
+                "hotspot": {"ssid": discovery.HOTSPOT_SSID, "password": discovery.HOTSPOT_PASSWORD,
+                            "inRange": in_range}}
 
     # ------------------------------------------------------------ full backups (on this computer)
 
@@ -1737,6 +1759,7 @@ def create_app(state: App) -> FastAPI:
                     _, mid = robot.run("cat /etc/machine-id", check=False)
                     _, hn = robot.run("hostname", check=False)
                     machine_id, hostname = mid.strip(), hn.strip()
+                    on_own_hotspot = entry.host == discovery.HOTSPOT_HOST
 
                     def find_robot(_hint: str | None) -> daemon_swap.Robot:
                         """Sign in to this robot again, wherever it is now (same machine id)."""
@@ -1746,6 +1769,8 @@ def create_app(state: App) -> FastAPI:
                                 hosts.append(socket.gethostbyname(f"{hostname}.local"))
                             except OSError:
                                 pass
+                        if on_own_hotspot:  # its new address isn't known yet, nor when this computer is back
+                            hosts += [f.host for f in discovery.discover(True, 2.0)]
                         for h in dict.fromkeys(hosts):
                             try:
                                 r = ssh_robot(entry, b, h)
@@ -1771,7 +1796,7 @@ def create_app(state: App) -> FastAPI:
                     if not result.get("ok"):
                         raise daemon_swap.SwapError(
                             f"The robot couldn't use {b.get('ssid')}"
-                            + (f"; it's back on {result.get('old')}." if result.get("back") else ".")
+                            + (f"; it's back on {robot_wifi.where_back(result)}." if result.get("back") else ".")
                             + " Check the password, or pick a stronger network.")
                     return result
                 if action in ("wifi-powersave-off", "wifi-powersave-on"):

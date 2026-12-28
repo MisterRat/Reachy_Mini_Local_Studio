@@ -154,7 +154,8 @@ is, and a button to delete it.
 The first time Studio opens, a three-step wizard walks you through it:
 
 1. **Find your robot:** Studio searches your network and shows what it finds; if your
-   robot isn't listed, type its address.
+   robot isn't listed, type its address. A robot that isn't on your Wi-Fi has its own
+   hotspot on: Studio notices it and helps you [put it on your Wi-Fi](#wi-fi).
 2. **Connect:** Studio checks it can reach the robot, signs in (Pollen's defaults are
    tried first; it asks for the password only if you changed it) and reads its token.
 3. **Back up:** choose where backups go (a backup drive or NAS folder is fine), then
@@ -221,6 +222,13 @@ settings folder), as `<robot>/<date>/`:
   stays saved as a fallback. Studio then finds the robot again (same machine id; by its old
   address or its `.local` name) and updates its address. The password goes straight to the robot
   over SSH and isn't kept by Studio or written to any log.
+- **On its own hotspot**: a robot that can't get on its Wi-Fi turns on the network
+  `reachy-mini-ap` (password `reachy-mini`, the same on every Reachy Mini). When Studio looks for
+  robots, or can't reach yours, it checks whether that hotspot is in range. Connect this computer
+  to it and the setup wizard finds the robot there, backs it up if it has no backup yet, and moves
+  it to your Wi-Fi. If Windows doesn't let apps see Wi-Fi networks (*Settings, Privacy & security,
+  Location*), Studio can't tell whether the hotspot is in range; everything else works the same.
+  Change the robot's password (*Robots → Sign-in to the robot*): anyone near can join the hotspot.
 
 ## Robot software (daemon swap)
 

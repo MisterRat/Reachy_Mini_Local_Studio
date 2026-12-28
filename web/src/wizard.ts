@@ -2,20 +2,22 @@
  * Setup wizard: find the robot, connect to it, back it up. Opens by itself until
  * it has been finished once; "Set up a robot" (Robots tab) and "Run the setup
  * wizard again" (Settings) open it again. Nothing on the robot changes here
- * except reading it for the backup.
+ * except reading it for the backup, and its Wi-Fi when it is on its own hotspot.
  */
 
-import { ApiError, api, type BackupList, type Found, type Job, type Robot } from './api.js';
+import { ApiError, api, type BackupList, type Found, type Hotspot, type Job, type Robot } from './api.js';
 import { ROBOTS_CHANGED, emit, errText, h, showTab } from './ui.js';
 
 type Check = { name: string; ok: boolean; detail: string; fix?: string };
 
+const HOTSPOT_HOST = '10.42.0.1'; // the robot, on its own hotspot
 const STEPS = ['Find your robot', 'Connect', 'Back up'];
 
 let dlg: HTMLDialogElement | null = null;
 let body: HTMLElement;
 let stepLabel: HTMLElement;
 let robot: Robot | null = null;
+let hotspot: Hotspot | null = null; // as of the last search
 let sshUser = 'pollen';
 let sshPass = ''; // empty: the saved password, or Pollen's default
 
@@ -70,25 +72,34 @@ async function stepFind() {
             const host = address.value.trim();
             if (host) void choose({ host, name: host, api_port: 8000 });
         })));
+    const own = h('div', { className: 'hidden' });
     const again = btn('Search again', () => void search(), true);
     const notListed = btn("My robot isn't listed", () => { manual.classList.remove('hidden'); address.focus(); }, true);
     setStep(1,
         h('h2', {}, 'Find your robot'),
         p('Switch Reachy Mini on and wait until it has started (about a minute). This computer and the robot need to be on the same Wi-Fi.'),
-        status, list, h('div', { className: 'row' }, again, notListed), manual);
+        status, list, own, h('div', { className: 'row' }, again, notListed), manual);
 
     async function search() {
         again.disabled = true;
         status.textContent = 'Looking for Reachy Minis on your network…';
         list.replaceChildren();
+        own.className = 'hidden';
         try {
-            const { found } = await api.discover();
+            const res = await api.discover();
+            const { found } = res;
+            hotspot = res.hotspot;
             status.textContent = found.length
                 ? (found.length === 1 ? 'Found your robot:' : `Found ${found.length} robots. Pick yours:`)
-                : 'No robot found yet. Check that it is switched on and on the same Wi-Fi, then search again. Or type its address.';
+                : hotspot.inRange ? 'No robot found on your Wi-Fi.' : 'No robot found yet. Check that it is switched on and on the same Wi-Fi, then search again. Or type its address.';
+            if (!found.some((f) => f.hotspot) && (hotspot.inRange || !found.length)) {
+                own.replaceChildren(...hotspotHelp(hotspot));
+                own.className = 'wz-own';
+                void watchForHotspot(own, () => void search());
+            }
             for (const f of found) {
                 const card = h('button', { type: 'button', className: 'secondary wz-card' },
-                    h('strong', {}, f.name), h('span', { className: 'hint' }, f.host + (f.version ? ` · software ${f.version}` : '')));
+                    h('strong', {}, f.name), h('span', { className: 'hint' }, (f.hotspot ? 'on its own hotspot' : f.host) + (f.version ? ` · software ${f.version}` : '')));
                 card.onclick = () => void choose(f);
                 list.append(card);
             }
@@ -101,10 +112,34 @@ async function stepFind() {
     await search();
 }
 
-async function choose(f: Pick<Found, 'host' | 'name' | 'api_port'>) {
+/** How to reach a robot that has no Wi-Fi: over the hotspot it turns on by itself. */
+function hotspotHelp(own: Hotspot): Node[] {
+    return [
+        h('strong', {}, own.inRange ? 'A Reachy Mini in range has its own hotspot on' : 'Is Reachy not on your Wi-Fi?'),
+        p(own.inRange ? "It isn't on your Wi-Fi: it is new, or it lost its network. You can put it on your Wi-Fi from here."
+            : 'A robot without Wi-Fi turns on its own hotspot, when it starts or after a few minutes. You can put it on your Wi-Fi from there.'),
+        h('p', {}, 'Connect this computer to the Wi-Fi network ', h('code', {}, own.ssid), ' with the password ',
+            h('code', {}, own.password), '. Studio carries on by itself once you are on it.'),
+        p("This computer has no internet while it's on the hotspot.", 'hint'),
+    ];
+}
+
+/** While the hotspot's help is on screen: notice that this computer has joined it. */
+async function watchForHotspot(shown: HTMLElement, joined: () => void) {
+    const text = shown.firstChild;
+    for (;;) {
+        await new Promise((r) => setTimeout(r, 3000));
+        if (!shown.isConnected || shown.className === 'hidden' || shown.firstChild !== text) return;
+        const { found } = await api.discover(true).catch(() => ({ found: [] }));
+        if (found.length && shown.isConnected && shown.firstChild === text) { joined(); return; }
+    }
+}
+
+async function choose(f: Pick<Found, 'host' | 'name' | 'api_port'> & Partial<Found>) {
     try {
         const { robots } = await api.robots();
-        robot = robots.find((r) => r.host === f.host && r.connection !== 'relay')
+        const known = robots.find((r) => (f.hotspot ? r.id === f.knownId : r.host === f.host && r.connection !== 'relay'));
+        robot = known && known.host !== f.host ? await api.updateRobot(known.id, { host: f.host }) : known
             ?? await api.addRobot({ name: f.name, host: f.host, apiPort: f.api_port });
         await api.selectRobot(robot.id);
         void stepConnect();
@@ -169,7 +204,61 @@ async function stepConnect() {
     st = await api.robotStatus(r.id);
     if (st.authorized === false) line('').fail('The robot asks for an access token Studio does not have. Paste it in Settings, Robots, Advanced.');
     else line('').ok('Studio can control the robot.');
-    next.append(btn('Next: back it up', () => void stepBackup()));
+    if (info.verified && await onHotspot()) next.append(btn('Next: put it on your Wi-Fi', () => void stepWifi()));
+    else next.append(btn('Next: back it up', () => void stepBackup()));
+}
+
+// ------------------------------------------------------------ on its hotspot: to your Wi-Fi
+
+async function onHotspot(): Promise<boolean> {
+    const { robots } = await api.robots();
+    return robots.find((x) => x.id === robot!.id)?.host === HOTSPOT_HOST;
+}
+
+async function stepWifi() {
+    const r = robot!;
+    const names = h('datalist', { id: 'wz-networks' });
+    const ssid = h('input', { type: 'text', autocomplete: 'off' });
+    ssid.setAttribute('list', 'wz-networks');
+    const pass = h('input', { type: 'password', autocomplete: 'new-password' });
+    const note = p('', 'hint');
+    const area = h('div', { className: 'stack' });
+    const move = btn('Move it to this network', () => void run());
+    setStep(2,
+        h('h2', {}, `Put ${r.name} on your Wi-Fi`),
+        p('Type the name and password of your Wi-Fi network. They go straight to the robot; Studio doesn\'t keep the password.'),
+        h('div', { className: 'grid2' }, h('label', { className: 'stack' }, 'Network', ssid),
+            h('label', { className: 'stack' }, 'Password', pass)),
+        names, h('div', { className: 'row' }, move, btn('Later', () => void finish('control'), true)), note, area);
+    // What the robot sees; while it is a hotspot itself, often nothing.
+    void api.robotWifi(r.id, { sshUser, sshPassword: sshPass }).then((now) => {
+        for (const n of new Set((now.networks ?? []).map((x) => x.ssid))) names.append(new Option(n, n));
+    }).catch(() => {});
+
+    async function run() {
+        const name = ssid.value.trim();
+        if (!name) { ssid.focus(); return; }
+        move.disabled = true;
+        area.replaceChildren();
+        note.textContent = 'Asking the robot to change networks…';
+        const job = await runJob(r.id, { action: 'wifi-join', ssid: name, wifiPassword: pass.value }, (l) => {
+            if (/hotspot goes off/.test(l)) {
+                note.textContent = '';
+                area.replaceChildren(h('div', { className: 'wz-own' }, h('strong', {}, `Now put this computer back on ${name}`),
+                    p(`Studio looks for ${r.name} there and carries on by itself. If ${hotspot?.ssid ?? 'the hotspot'} comes back `
+                        + "after a minute, the password was wrong or the network is out of the robot's reach: join it again."),
+                    p('Waiting for the robot…', 'hint')));
+            }
+        });
+        area.replaceChildren();
+        note.textContent = '';
+        move.disabled = false;
+        if (job.state !== 'done') { area.append(p(firstLine(job.error), 'error')); return; }
+        pass.value = '';
+        setStep(2, h('h2', {}, `${r.name} is on your Wi-Fi`),
+            p(`It is on ${name} now. If it ever loses it, its hotspot comes back, so you can do this again.`),
+            ...(await nextStep()));
+    }
 }
 
 function credentials(retry: () => void): HTMLElement {
@@ -285,7 +374,8 @@ async function stepDone(name: string) {
             h('li', { className: 'ok' }, `Backup verified: ${b?.files?.toLocaleString() ?? '?'} items, ${b?.bytes ? (b.bytes / 1e6).toFixed(0) : '?'} MB`),
             h('li', { className: 'ok' }, `Saved in ${b?.folder ?? info.folder}`)),
         p('Studio can now make changes to the robot. It makes a fresh backup before every software change, and never deletes backups by itself.'),
-        ...(await nextStep()));
+        ...(await onHotspot() ? [h('div', { className: 'row' }, btn('Next: put it on your Wi-Fi', () => void stepWifi()))]
+            : await nextStep()));
 }
 
 /** What is still needed before Reachy can chat. */

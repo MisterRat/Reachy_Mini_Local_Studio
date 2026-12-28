@@ -5,6 +5,9 @@
 2. Fallback subnet scan: probe port 8000 on every address of this computer's
    /24 networks for ``/api/daemon/status``. A robot that requires an access
    token answers 401 to an anonymous probe, which still identifies it.
+3. The robot's own hotspot: a robot that can't get on its Wi-Fi turns on the
+   network ``reachy-mini-ap``. Studio looks whether this computer is on it, and
+   whether it is in range.
 
 Everything stays on the local network; nothing is sent anywhere else.
 """
@@ -16,6 +19,8 @@ import ipaddress
 import json
 import logging
 import socket
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +30,10 @@ log = logging.getLogger("studio.discovery")
 
 SERVICE_TYPE = "_reachy-mini._tcp.local."
 API_PORT = 8000
+#: The robot's own hotspot, the same on every Reachy Mini (set by its software, not a secret).
+HOTSPOT_SSID = "reachy-mini-ap"
+HOTSPOT_PASSWORD = "reachy-mini"  # noqa: S105 - printed in Pollen's manual
+HOTSPOT_HOST = "10.42.0.1"  # the robot, on its hotspot
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -39,7 +48,7 @@ class Found:
     via: str = "mdns"
 
     def to_json(self) -> dict:
-        return asdict(self)
+        return {**asdict(self), "hotspot": self.host == HOTSPOT_HOST}
 
 
 def probe(host: str, port: int = API_PORT, timeout: float = 1.5) -> Found | None:
@@ -81,6 +90,41 @@ def local_networks() -> list[ipaddress.IPv4Network]:
         if ip.is_private and not ip.is_loopback and not ip.is_link_local:
             nets.append(ipaddress.IPv4Network(f"{a}/24", strict=False))
     return sorted(set(nets), key=str)
+
+
+def on_hotspot_network() -> bool:
+    """Whether this computer has an address on the network a robot's hotspot uses."""
+    return any(ipaddress.IPv4Address(HOTSPOT_HOST) in net for net in local_networks())
+
+
+def probe_hotspot() -> Found | None:
+    """The robot whose hotspot this computer is on, if it is on one. Quick; asks nobody else."""
+    return probe(HOTSPOT_HOST) if on_hotspot_network() else None
+
+
+def hotspot_in_range() -> bool | None:
+    """Whether this computer's Wi-Fi sees a robot's hotspot. None: it can't tell.
+
+    It can't without Wi-Fi, on a Mac, or when Windows doesn't let desktop apps see
+    Wi-Fi networks (Settings, Privacy, Location). Only reads the list of networks.
+    """
+    if sys.platform == "win32":
+        cmd = ["netsh", "wlan", "show", "networks"]
+    elif sys.platform.startswith("linux"):
+        cmd = ["nmcli", "-t", "-f", "SSID", "dev", "wifi", "list"]
+    else:
+        return None
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=15, stdin=subprocess.DEVNULL,  # noqa: S603
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = p.stdout.decode(errors="replace").splitlines()
+    # Windows: "SSID 1 : name", with the words around it in the computer's language.
+    names = [line.rpartition(" : ")[2].strip() if sys.platform == "win32" else line.strip() for line in lines]
+    if p.returncode != 0 or not any(names):
+        return None
+    return HOTSPOT_SSID in names
 
 
 def scan_subnets(port: int = API_PORT, nets: list[ipaddress.IPv4Network] | None = None,

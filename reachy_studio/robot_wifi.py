@@ -21,6 +21,8 @@ from reachy_studio import daemon_swap
 # NetworkManager's values: "default" and "ignore" leave it to the Wi-Fi driver,
 # which turns power saving on for the Pi's chip.
 NM_VALUES = {"default", "ignore", "disable", "enable"}
+HOTSPOT = "Hotspot"  # the robot's name for its own hotspot
+HOTSPOT_SSID = "reachy-mini-ap"
 NMCLI = "sudo -n nmcli"  # pollen may run nmcli as root without a password
 
 
@@ -73,8 +75,8 @@ def networks(robot: Any, rescan: bool = False) -> list[dict[str, Any]]:
     best: dict[tuple[str, str], dict[str, Any]] = {}
     for line in out.splitlines():
         parts = _split(line)
-        if len(parts) < 6 or not parts[1]:
-            continue  # hidden networks have no name
+        if len(parts) < 6 or not parts[1] or parts[1] == HOTSPOT_SSID:
+            continue  # hidden networks have no name; the robot's own hotspot is no network to join
         try:
             signal = int(parts[4])
         except ValueError:
@@ -108,12 +110,14 @@ def status(robot: Any) -> dict[str, Any]:
                 signal = int(parts[4])
             except ValueError:
                 signal = None
-    return {"network": name, "device": device,
+    return {"network": name, "device": device, "hotspot": name == HOTSPOT,
             "powerSave": driver if driver is not None else effective == "enable",
             "setting": setting, "driver": driver, "signal": signal, "channel": channel, "frequency": freq}
 
 
 def describe(st: dict[str, Any]) -> str:
+    if st.get("hotspot"):
+        return "Wi-Fi: the robot is on its own hotspot, not on a Wi-Fi network."
     where = f"{st['network']}"
     if st.get("signal") is not None:
         where += f", signal {st['signal']}%"
@@ -133,6 +137,8 @@ def set_power_save(robot: Any, on: bool, emit: Callable[[str], None], *,
     seconds); Studio then signs in again and checks the new setting.
     """
     name, device = _active_wifi(robot)
+    if name == HOTSPOT:
+        raise daemon_swap.SwapError("The robot is on its own hotspot. Move it to your Wi-Fi first.")
     value = "enable" if on else "disable"
     before = _powersave_setting(robot, name)
     emit(f"Network {name}: power saving setting was '{before}', setting it to '{value}' …")
@@ -169,6 +175,7 @@ def set_power_save(robot: Any, on: bool, emit: Callable[[str], None], *,
 
 # ------------------------------------------------------------------ change network
 
+HOTSPOT_WAIT_S = 300.0  # from its hotspot: someone has to change this computer's Wi-Fi too
 RESULT_FILE = ".studio-wifi-result.json"  # in the robot user's home
 NEW_PRIORITY = 10  # above the old network's, so the robot prefers the new one
 
@@ -261,6 +268,10 @@ def switch_network(robot: Any, ssid: str, password: str, emit: Callable[[str], N
         raise daemon_swap.SwapError("Choose a network.")
     old, _device = _active_wifi(robot)
     seen = {n["ssid"]: n for n in networks(robot)}
+    from_hotspot = old == HOTSPOT
+    if from_hotspot and ssid not in seen:
+        # While it is a hotspot itself, the robot often sees no other network: try what was typed.
+        seen[ssid] = {"ssid": ssid, "band": "", "signal": None, "security": "WPA2" if password else "open"}
     if ssid not in seen:
         raise daemon_swap.SwapError(f"The robot can't see a network called '{ssid}'. Press "
                                     "'Look for networks' and pick one from the list.")
@@ -272,13 +283,19 @@ def switch_network(robot: Any, ssid: str, password: str, emit: Callable[[str], N
     req = {"ssid": ssid, "password": password if secured else "", "old": old,
            "keyMgmt": key_mgmt(seen[ssid]["security"]), "priority": NEW_PRIORITY,
            "home": robot.home(), "result": RESULT_FILE}
-    emit(f"Moving the robot from {old} to {ssid} ({seen[ssid]['band']}, signal {seen[ssid]['signal']}%). "
-         f"If {ssid} doesn't work, it goes back to {old} by itself.")
+    old_name = "its own hotspot" if from_hotspot else old
+    details = f" ({seen[ssid]['band']}, signal {seen[ssid]['signal']}%)" if seen[ssid]["band"] else ""
+    emit(f"Moving the robot from {old_name} to {ssid}{details}. "
+         f"If {ssid} doesn't work, it goes back to {old_name} by itself.")
     buf = io.BytesIO()
     code, err = robot.exec_stream(f"python3 -c {shlex.quote(_SWITCH)}", buf, stdin_text=json.dumps(req), timeout=60)
     if code != 0 or b"started" not in buf.getvalue():
         raise daemon_swap.SwapError(f"Couldn't start the change on the robot: {err[-300:]}")
     emit("The robot is changing networks (it drops off for up to a minute) …")
+    if from_hotspot:
+        wait = max(wait, HOTSPOT_WAIT_S)
+        emit(f"Its hotspot goes off now. Put this computer back on {ssid}, and Studio finds the robot there. "
+             f"If {HOTSPOT_SSID} comes back instead, the password was wrong: join it again.")
     time.sleep(settle)
     deadline = time.monotonic() + wait
     new_robot = None
@@ -298,10 +315,19 @@ def switch_network(robot: Any, ssid: str, password: str, emit: Callable[[str], N
             f"failed; give it a minute and press Check again. ({last})")
     result = json.loads(out.strip().splitlines()[-1])
     if result.get("ok"):
-        emit(f"The robot is on {ssid} now (address {result.get('ip')}). {old} stays saved as a fallback.")
+        emit(f"The robot is on {ssid} now (address {result.get('ip')}). "
+             + ("If it ever loses it, its hotspot comes back." if from_hotspot
+                else f"{old} stays saved as a fallback."))
     elif result.get("back"):
-        emit(f"{ssid} didn't work, so the robot went back to {old}. Details: " + "; ".join(result["steps"][-2:]))
+        emit(f"{ssid} didn't work, so the robot went back to {old_name}. Details: " + "; ".join(result["steps"][-2:]))
     else:
         emit("The change didn't work. Details: " + "; ".join(result.get("steps", [])[-3:]))
     result["robot"] = new_robot
     return result
+
+
+def where_back(result: dict[str, Any]) -> str:
+    """The network a failed change went back to, in words."""
+    if result.get("old") == HOTSPOT:
+        return f"its own hotspot ({HOTSPOT_SSID}): join that again to try once more"
+    return str(result.get("old"))

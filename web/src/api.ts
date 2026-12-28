@@ -170,7 +170,8 @@ export const api = {
         request<{ places: Place[] }>(`/api/places?country=${encodeURIComponent(country)}&q=${encodeURIComponent(q)}`),
     robotStatus: (id: string) => request<RobotStatus>(`/api/robots/${id}/status`),
     robotToken: (id: string) => request<{ token: string | null }>(`/api/robots/${id}/token`),
-    discover: () => request<{ found: Found[] }>('/api/discover', json({ scan: true })),
+    discover: (hotspotOnly = false) =>
+        request<{ found: Found[]; hotspot: Hotspot }>('/api/discover', json({ scan: true, hotspotOnly })),
     daemon: (id: string, body: Record<string, unknown>) =>
         request<{ job: string }>(`/api/robots/${id}/daemon`, json(body)),
     idle: (id: string) => request<IdleInfo>(`/api/robots/${id}/idle`),
@@ -261,13 +262,17 @@ export interface IdleInfo {
 export interface Found {
     host: string; name: string; api_port: number; access: 'open' | 'token' | 'unknown';
     version: string | null; via: string; known: boolean;
+    /** Which of Studio's robots it is; every robot has the same address on its own hotspot. */
+    knownId: string | null; hotspot: boolean;
 }
+/** The robot's own hotspot. inRange: whether this computer's Wi-Fi sees one; null: it can't tell. */
+export interface Hotspot { ssid: string; password: string; inRange: boolean | null }
 export interface Backup {
     name: string; created: string | null; verified: boolean; bytes: number | null; files: number | null;
     software: string | null; hostname: string | null; folder: string;
 }
 export interface WifiStatus {
-    network: string; powerSave: boolean; setting: string; driver: boolean | null;
+    network: string; hotspot?: boolean; powerSave: boolean; setting: string; driver: boolean | null;
     signal: number | null; channel: string | null; frequency: string | null;
 }
 export interface WifiNetwork { ssid: string; channel: string; band: string; signal: number; security: string; inUse: boolean }

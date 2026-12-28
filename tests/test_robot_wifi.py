@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from reachy_studio import daemon_swap, robot_wifi
@@ -16,6 +18,7 @@ class ScriptedRobot:
         self.driver = driver  # the kernel log's last "power save enabled/disabled"
         self.wifi = wifi
         self.mod_ok = mod_ok
+        self.network = "My\\:Home"
         self.commands: list[str] = []
         self.reconnects = 0
 
@@ -24,7 +27,7 @@ class ScriptedRobot:
         if "con show --active" in cmd:
             lines = ["lo:loopback:lo"]
             if self.wifi:
-                lines.insert(0, "My\\:Home:802-11-wireless:wlan0")
+                lines.insert(0, f"{self.network}:802-11-wireless:wlan0")
             return 0, "\n".join(lines) + "\n"
         if "-g 802-11-wireless.powersave" in cmd:
             return 0, self.setting + "\n"
@@ -52,7 +55,7 @@ class ScriptedRobot:
 
 def test_status_default_means_on() -> None:
     st = robot_wifi.status(ScriptedRobot("default"))
-    assert st == {"network": "My:Home", "device": "wlan0", "powerSave": True, "setting": "default",
+    assert st == {"network": "My:Home", "device": "wlan0", "hotspot": False, "powerSave": True, "setting": "default",
                   "driver": None, "signal": 79, "channel": "4", "frequency": "2427 MHz"}
     assert "Power saving: on (the Wi-Fi driver's default)" in robot_wifi.describe(st)
 
@@ -156,3 +159,55 @@ def test_switch_script_goes_back_when_the_new_network_fails(tmp_path, fail) -> N
     else:
         assert result["ok"] is True and result["ip"] == "192.0.2.77"
         assert "con up Old-Net" not in log
+
+
+# ------------------------------------------------------------------ on its own hotspot
+
+
+class HotspotRobot(ScriptedRobot):
+    """On its own hotspot: it sees no network but its own."""
+
+    def __init__(self, ok: bool = True) -> None:
+        super().__init__()
+        self.network, self.ok, self.sent = "Hotspot", ok, {}
+
+    def run(self, cmd: str, **kw):
+        if "dev wifi list" in cmd and "SECURITY" in cmd:
+            return 0, "*:reachy-mini-ap:6:2437 MHz:0:WPA2\n"
+        if robot_wifi.RESULT_FILE in cmd:
+            return 0, json.dumps({"ok": self.ok, "back": not self.ok, "old": "Hotspot", "ip": "192.0.2.7", "steps": []})
+        return super().run(cmd, **kw)
+
+    def home(self) -> str:
+        return "/home/pollen"
+
+    def exec_stream(self, _cmd, out, stdin_text: str = "", timeout: float = 0):
+        self.sent = json.loads(stdin_text)
+        out.write(b"started\n")
+        return 0, ""
+
+
+def test_status_on_the_hotspot() -> None:
+    robot = HotspotRobot()
+    st = robot_wifi.status(robot)
+    assert st["hotspot"] and "own hotspot" in robot_wifi.describe(st)
+    assert robot_wifi.networks(robot) == []  # its own hotspot is no network to join
+    with pytest.raises(daemon_swap.SwapError, match="own hotspot"):
+        robot_wifi.set_power_save(robot, False, print)
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_from_the_hotspot_to_a_network_it_does_not_see(ok: bool) -> None:
+    robot, lines = HotspotRobot(ok), []
+    result = robot_wifi.switch_network(robot, "Home", "long-enough", lines.append, lambda _h: robot, settle=0)
+    assert robot.sent["ssid"] == "Home" and robot.sent["old"] == "Hotspot" and robot.sent["keyMgmt"] == "wpa-psk"
+    text = "\n".join(lines)
+    assert "Put this computer back on Home" in text and "long-enough" not in text
+    assert result["ok"] is ok
+    if not ok:
+        assert "reachy-mini-ap" in robot_wifi.where_back(result)
+
+
+def test_a_typo_is_still_caught_on_wifi() -> None:
+    with pytest.raises(daemon_swap.SwapError, match="can't see"):
+        robot_wifi.switch_network(ScriptedRobot(), "Typo", "long-enough", print, lambda _h: None)
