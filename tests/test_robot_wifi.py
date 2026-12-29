@@ -211,3 +211,34 @@ def test_from_the_hotspot_to_a_network_it_does_not_see(ok: bool) -> None:
 def test_a_typo_is_still_caught_on_wifi() -> None:
     with pytest.raises(daemon_swap.SwapError, match="can't see"):
         robot_wifi.switch_network(ScriptedRobot(), "Typo", "long-enough", print, lambda _h: None)
+
+
+class ForgetfulRobot(ScriptedRobot):
+    """Lists only its own network until root asks for a scan, like the real one."""
+
+    def __init__(self, sudo: bool = True) -> None:
+        super().__init__()
+        self.sudo = sudo
+
+    def run(self, cmd: str, **kw):
+        if "dev wifi list" in cmd and "SECURITY" in cmd:
+            self.commands.append(cmd)
+            if cmd.startswith("sudo") and not self.sudo:
+                return 1, "sudo: a password is required"
+            own = "*:My\\:Home:4:2427 MHz:79:WPA2\n"
+            scanned = cmd.startswith("sudo") and cmd.endswith("--rescan yes")
+            return 0, own + (" :Cafe:1:2412 MHz:40:WPA2\n" if scanned else "")
+        return super().run(cmd, **kw)
+
+
+def test_look_for_networks_scans_as_root() -> None:
+    robot = ForgetfulRobot()
+    assert [n["ssid"] for n in robot_wifi.networks(robot)] == ["My:Home"]
+    assert [n["ssid"] for n in robot_wifi.networks(robot, rescan=True)] == ["My:Home", "Cafe"]
+    # Without root: what it had, rather than sudo's complaint.
+    assert [n["ssid"] for n in robot_wifi.networks(ForgetfulRobot(sudo=False), rescan=True)] == ["My:Home"]
+
+
+def test_a_network_that_dropped_off_the_list_can_still_be_joined() -> None:
+    with pytest.raises(daemon_swap.SwapError, match="needs its password"):  # past "can't see"
+        robot_wifi.switch_network(ForgetfulRobot(), "Cafe", "", print, lambda _h: None)

@@ -70,8 +70,12 @@ def _split(line: str) -> list[str]:
 
 def networks(robot: Any, rescan: bool = False) -> list[dict[str, Any]]:
     """Networks the robot can see, strongest first, one entry per name and band."""
-    _, out = robot.run("nmcli -t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list "
-                       f"--rescan {'yes' if rescan else 'no'}", check=False, timeout=60)
+    ask = "-t -f IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY dev wifi list --rescan"
+    code, out = -1, ""
+    if rescan:  # as root: for others NetworkManager skips the scan, without an error, and lists what it had
+        code, out = robot.run(f"{NMCLI} {ask} yes", check=False, timeout=60)
+    if code != 0:
+        _, out = robot.run(f"nmcli {ask} no", check=False, timeout=60)
     best: dict[tuple[str, str], dict[str, Any]] = {}
     for line in out.splitlines():
         parts = _split(line)
@@ -269,6 +273,8 @@ def switch_network(robot: Any, ssid: str, password: str, emit: Callable[[str], N
     old, _device = _active_wifi(robot)
     seen = {n["ssid"]: n for n in networks(robot)}
     from_hotspot = old == HOTSPOT
+    if ssid not in seen and not from_hotspot:  # the robot forgets networks it hasn't looked for in a while
+        seen = {n["ssid"]: n for n in networks(robot, rescan=True)}
     if from_hotspot and ssid not in seen:
         # While it is a hotspot itself, the robot often sees no other network: try what was typed.
         seen[ssid] = {"ssid": ssid, "band": "", "signal": None, "security": "WPA2" if password else "open"}
