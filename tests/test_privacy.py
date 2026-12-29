@@ -137,7 +137,7 @@ def test_a_log_gone_wild_does_not_fill_the_disk(tmp_path, monkeypatch):
         text = (tmp_path / "app.log").read_text()
         assert len(text) < 2200 and text.count("log is full") == 1
         # The next hour's file starts empty, and logs again.
-        handler.rolloverAt = 0
+        handler.rolloverAt = int(time.time()) - 1
         handler.emit(logging.LogRecord("x", logging.INFO, "", 0, "a new hour", None, None))
         assert "a new hour" in (tmp_path / "app.log").read_text()
     finally:
