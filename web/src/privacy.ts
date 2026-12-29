@@ -1,6 +1,7 @@
 // Privacy & logs: what Studio and the robot keep, the logs (24 hours), and deleting.
 
 import { api, type KeptItem, type StudioConfig } from './api.js';
+import { lanReason, viaRelay } from './lan.js';
 import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, h } from './ui.js';
 
 let cfg: StudioConfig | null = null;
@@ -49,6 +50,7 @@ async function loadRobot(body: Record<string, unknown> = { action: 'inventory' }
     const box = $('pv-robot');
     const id = cfg?.robot?.id;
     if (!id) { box.replaceChildren(h('p', { className: 'hint', textContent: 'No robot yet.' })); return; }
+    if (viaRelay()) { $('pv-robot-log').textContent = ''; box.replaceChildren(); return; }
     box.replaceChildren(h('p', { className: 'hint', textContent: 'Asking the robot…' }));
     try {
         const r = await api.privacyRobot(id, { ...ssh(), ...body });
@@ -70,6 +72,9 @@ async function loadLog() {
     const which = $<HTMLSelectElement>('pv-log').value;
     const grep = $<HTMLInputElement>('pv-grep').value.trim();
     const pre = $('pv-lines');
+    const blocked = which === 'robot' && viaRelay();
+    $<HTMLButtonElement>('pv-log-delete').disabled = blocked;
+    if (blocked) { pre.textContent = ''; $('pv-log-note').replaceChildren(...lanReason('active', "The robot's log can be read")); return; }
     $('pv-log-note').textContent = 'Reading…';
     try {
         let lines: string[];

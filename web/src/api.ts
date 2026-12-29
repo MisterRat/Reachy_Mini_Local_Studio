@@ -1,5 +1,7 @@
 /** Calls to the Studio backend (same origin, session cookie). */
 
+import { setLan } from './lan.js';
+
 export class ApiError extends Error {
     constructor(public status: number, message: string) {
         super(message);
@@ -96,7 +98,13 @@ export const api = {
     session: () => request<{ authenticated: boolean; auth_required: boolean }>('/api/session'),
     login: (token: string) => request<{ ok: boolean }>('/api/login', json({ token })),
     logout: () => request<{ ok: boolean }>('/api/logout', { method: 'POST' }),
-    config: () => request<StudioConfig>('/api/config'),
+    config: async () => {
+        const c = await request<StudioConfig>('/api/config');
+        setLan('active', c.robot?.connection === 'relay', c.robot?.connection === 'relay' && !c.robot.away);
+        return c;
+    },
+    /** What the robot itself says is installed, asked through the relay. "" = it can't tell; older robot software: null. */
+    installed: () => request<{ software: string; conversation: string }>('/api/robot/daemon/installed').catch(() => null),
     models: () => request<{ data?: Array<{ id: string }> }>('/api/models'),
     /** Forget that a model couldn't see: pictures are tried again. */
     picturesAgain: (model: string) => request<{ textOnly: string[] }>('/api/models/pictures', json({ model })),

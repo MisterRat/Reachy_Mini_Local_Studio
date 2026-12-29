@@ -186,7 +186,7 @@
     </div>
   </section>
 
-  <section data-save>
+  <section data-save data-lan="active">
     <h2>Personality</h2>
     <p id="q-personality-label" class="hint">Who Reachy is, in the chat and when it talks on its own.</p>
     <div id="q-personas" class="personas" role="radiogroup" aria-labelledby="q-personality-label"></div>
@@ -201,8 +201,10 @@
     <p id="q-cv-note" class="hint" role="status"></p>
     <p class="hint">Reachy can hold a conversation by itself, even with this computer off. Start and stop it with <b>Talk on its own</b> on the Reachy tab.</p>
     <label class="switch"><input id="q-cv-wake" type="checkbox"><span></span> Start when an antenna is pushed</label>
+    <div data-lan="active">
     <label class="switch"><input id="q-cv-nameMode" data-save-group="name-mode" type="checkbox"><span></span> Always listen, but only answer when it hears its name</label>
     <label class="switch"><input id="q-cv-speakFirst" data-save-group="name-mode" type="checkbox" checked><span></span> Reachy may speak first (greet people it knows, for example)</label>
+    </div>
     <label class="switch"><input id="q-camera" type="checkbox"><span></span> Let it look through its camera when it wants to</label>
     <p id="q-live-off" class="hint why">The camera switch can be changed while Reachy talks on its own.</p>
     <p id="q-live-note" class="hint"></p>
@@ -280,16 +282,21 @@
     </div>
     <p class="hint">Reachy's one name: what Studio and other apps call it, the name it answers to when it only answers to its name, and how your relay finds it. The robot's network name (its hostname) is separate and doesn't change.</p>
     <p id="rd-name-note" class="hint"></p>
+    <div data-lan="selected">
     <h3 id="rd-backups">Backups on this computer</h3>
     <p class="hint">A complete copy of the robot: both software environments, its settings and files, its Wi-Fi networks and system settings, saved on this computer and checked file by file. Studio changes nothing on the robot until a backup exists, and makes a fresh one before every software change. Backups are never deleted automatically.</p>
     <p id="bk-note" class="hint"></p>
     <div class="row">
       <button data-daemon="backup">Back up now</button>
-      <select id="bk-select" class="hidden"></select>
       <button data-daemon="restore-full" id="bk-restore" class="secondary hidden">Restore this backup</button>
+    </div>
+    </div>
+    <div class="row">
+      <select id="bk-select" class="hidden"></select>
       <button id="bk-delete" class="secondary hidden">Delete this backup</button>
     </div>
 
+    <div data-lan="selected">
     <h3>Wi-Fi</h3>
     <p id="wifi-now" class="hint">Checking the robot's Wi-Fi…</p>
     <label class="switch"><input id="wifi-ps" type="checkbox" disabled><span></span> Wi-Fi power saving</label>
@@ -310,6 +317,7 @@
       <p class="hint">The robot drops off for up to a minute while it switches. Its current network stays saved: if the new one doesn't work, the robot goes back to it by itself. The password goes straight to the robot and isn't kept by Studio.</p>
     </details>
 
+    </div>
     <h3>Following faces</h3>
     <label class="stack">How closely it follows
       <select id="opt-tracking-rate">
@@ -350,6 +358,7 @@
 
     <details id="rd-advanced" class="group">
       <summary><h3>Advanced</h3><span class="state">robot software, sign-in, access token, address</span></summary>
+    <div data-lan="selected">
     <h3 id="rd-software">Robot software</h3>
     <p class="hint">Studio's private robot software sends nothing to the internet by itself and asks other computers for a token.</p>
     <p class="hint">These use the sign-in below. Every change makes a fresh full backup first and rolls back by itself if the robot doesn't come back.</p>
@@ -366,6 +375,8 @@
       <button data-daemon="restore" class="secondary hidden" id="restore-btn">Go back to this version</button>
       <button data-daemon="delete-backups" class="secondary">Delete the older versions</button>
     </div>
+    </div>
+    <div data-lan="selected">
     <h3 id="rd-signin">Sign-in to the robot</h3>
     <p class="hint">Studio signs in to a Reachy Mini Wireless (over SSH) for backups, Wi-Fi, updates and settings. A new robot has user <code>pollen</code> and password <code>root</code>, the same on every Reachy Mini.</p>
     <p id="ssh-note" class="hint"></p>
@@ -389,6 +400,7 @@
       <p class="hint">Write it down somewhere safe: without it, the only way back in is resetting the robot. Studio keeps it with this computer's passwords. On another computer, type it once above.</p>
     </details>
 
+    </div>
     <h3>Access token</h3>
     <p class="hint">With Studio's private robot software, other computers need this token to use the robot. Studio keeps it for you.</p>
     <div class="row secret">
@@ -398,7 +410,7 @@
       <button id="rd-token-edit" class="secondary">Paste a token…</button>
     </div>
 
-    <h3>Address and relay</h3>
+    <h3 id="rd-address">Address and relay</h3>
       <div class="grid2">
         <label class="stack">Address (IP or hostname) <input id="rd-host" type="text"></label>
         <label class="stack">API port <input id="rd-api-port" type="number" min="1" max="65535"></label>
@@ -434,17 +446,19 @@
     <p id="cv-note" class="hint"></p>
     <ul id="cv-status" class="checks"></ul>
     <div class="row">
-      <button id="cv-install">Install the conversation app</button>
+      <span data-lan="active" data-lan-quiet><button id="cv-install">Install the conversation app</button></span>
       <button id="cv-start" class="secondary">Start talking</button>
       <button id="cv-stop" class="secondary">Stop</button>
       <a id="cv-page" class="secondary button" target="_blank" rel="noopener">Open the app's own page</a>
     </div>
+    <p id="cv-install-why" class="hint why hidden"></p>
     <p id="cv-start-why" class="hint why hidden"></p>
     <label class="switch"><input id="cv-wake" type="checkbox"><span></span> Start the conversation when an antenna is pushed about 10 degrees (wakes Reachy if it is asleep)</label>
   </details>
 
   <details id="cv-g-voice" class="group">
     <summary><h2>Voice and listening</h2><span id="cv-g-voice-state" class="state"></span></summary>
+    <div data-lan="active" data-lan-values>
     <p id="cv-voice-hint" class="hint"></p>
     <div class="grid2">
       <label class="stack">Reachy's voice
@@ -472,6 +486,7 @@
       <label class="stack">Until <input id="cv-quietTo" type="time"></label>
     </div>
     <p class="hint">In the quiet hours Reachy only answers. Timers, alarms and reminders always ring and are always said, whatever is chosen here.</p>
+    </div>
       <h3>Language, gestures and camera</h3>
     <p class="hint">These change at once, while Reachy talks.</p>
       <p id="cv-live-off" class="hint">They show here while Reachy talks on its own. Studio keeps them in its settings file and brings the robot in line with them.</p>
@@ -491,7 +506,7 @@
     </div>
   </details>
 
-  <details id="cv-g-does" class="group">
+  <details id="cv-g-does" class="group" data-lan="active" data-lan-values>
     <summary><h2>Things Reachy can do</h2><span id="cv-g-does-state" class="state"></span></summary>
     <h3>Web search (off until given an address)</h3>
     <p class="hint">Reachy looks things up through your own SearXNG server.</p>
@@ -556,7 +571,7 @@
     </details>
   </details>
 
-  <details id="cv-g-personalities" class="group">
+  <details id="cv-g-personalities" class="group" data-lan="active">
     <summary><h2>Personalities</h2><span id="cv-g-personalities-state" class="state"></span></summary>
     <p class="hint">Kept in Studio's settings file and shared by all your robots: each robot keeps a copy, brought in line whenever Studio connects.</p>
     <p class="hint">For something that holds for all of them, use the <a href="#" data-goto="settings#set-prompt">Global System Prompt</a>.</p>
@@ -604,8 +619,10 @@
 
   <details id="cv-g-people" class="group">
     <summary><h2>People Reachy knows</h2><span id="cv-g-people-state" class="state"></span></summary>
+    <div data-lan="active">
     <label class="switch"><input id="cv-faces" type="checkbox"><span></span> Recognise people: greet someone new, learn their name and a few things about them, and know them next time</label>
     <p id="cv-faces-note" class="hint">Reachy keeps faceprints (numbers worked out from a face), never pictures, on the robot only. Needs the camera on. Everything Reachy remembers is kept with the person it is about, below: with this off it remembers nobody and nothing.</p>
+    </div>
     <p id="cv-people-off" class="hint">The people Reachy knows show here while it talks on its own.</p>
     <div id="cv-people-live" class="hidden">
       <div id="cv-people" class="list"></div>
@@ -617,7 +634,7 @@
     </div>
   </details>
 
-  <details id="cv-g-wrong" class="group">
+  <details id="cv-g-wrong" class="group" data-lan="active">
     <summary><h2>If something goes wrong</h2><span id="cv-g-wrong-state" class="state"></span></summary>
     <p class="hint">Before each install or update, Studio backs up the conversation app and its settings to this computer (a few MB; the last five are kept). <em>Undo the last update</em> puts the one from before back, settings included.</p>
     <div class="row"><button id="cv-undo" type="button" class="secondary">Undo the last update</button><span id="cv-undo-note" class="hint"></span></div>
@@ -649,14 +666,14 @@
     <p id="sounds-note" class="hint"></p>
   </section>
 
-  <section>
+  <section data-lan="active">
     <h2>Books on Reachy</h2>
     <p class="hint">Reachy reads them aloud, word for word: "Read me my book", "Go back a page", "Read for 20 minutes". It keeps your place. Push an antenna to the side and hold it for a moment to stop. Needs the built-in voice (<a href="#" data-goto="conversation#cv-g-voice">Conversation app, Voice and listening</a>) and your voice server; Studio may be closed.</p>
     <div id="bk-robot" class="list"></div>
     <div class="row"><button id="bk-refresh" type="button" class="secondary small">Refresh</button> <span id="book-note" class="hint"></span></div>
   </section>
 
-  <section>
+  <section data-lan="active">
     <h2>Add a book</h2>
     <div class="row">
       <button id="bk-choose" type="button">Choose a file…</button>
@@ -679,7 +696,7 @@
     </div>
   </section>
 
-  <section>
+  <section data-lan="active">
     <h2>From Calibre</h2>
     <p class="hint">Add books from your <a href="https://calibre-ebook.com" target="_blank" rel="noopener">Calibre</a> library. In Calibre, press Connect/share, Start Content server. Studio only reads: it never changes your library.</p>
     <form id="cal-form" class="row">
@@ -723,7 +740,7 @@
     <p id="pv-log-note" class="hint"></p>
     <pre id="pv-lines" class="log-view"></pre>
   </section>
-  <section>
+  <section data-lan="active">
     <div class="row"><h2>Kept on the robot</h2><div class="spacer"></div><button id="pv-robot-refresh" type="button" class="secondary small">Refresh</button></div>
     <p id="pv-robot-log" class="hint"></p>
     <div id="pv-robot" class="list"></div>

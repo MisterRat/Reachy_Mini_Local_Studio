@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from reachy_studio import cloudflare, daemon_swap
-from reachy_studio.config import HF_RELAY_URL
+from reachy_studio.config import HF_RELAY_URL, Config
 
 RELAY_KEY = "relay-key"
 
@@ -573,3 +573,19 @@ def test_a_robot_job_only_logs_its_own_lines(capsys):
     finally:
         daemon_swap.set_log_hook(None)
     assert len(lines) == 1 and "the job" in lines[0]
+
+
+def test_robot_tasks_say_they_need_the_home_network(monkeypatch, tmp_path):
+    """Through the relay there is no SSH: refused with the reason, before anything starts."""
+    from fastapi.testclient import TestClient
+
+    from reachy_studio.server import App, create_app
+
+    monkeypatch.setenv("REACHY_STUDIO_NO_KEYRING", "1")
+    config = Config(folder=tmp_path, use_keyring=False)
+    entry = config.add_robot("Zoey", "relay")
+    config.update_robot(entry.id, connection="relay", relay_name="Zoey")
+    with TestClient(create_app(App(config)), base_url="http://127.0.0.1:8765", client=("127.0.0.1", 5000)) as local:
+        for action in ("fork", "conversation-install", "backup", "conversation"):
+            r = local.post(f"/api/robots/{entry.id}/daemon", json={"action": action})
+            assert r.status_code == 400 and "home network only" in r.json()["detail"], r.text

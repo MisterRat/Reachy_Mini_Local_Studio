@@ -9,6 +9,7 @@ import { saving, isHeld } from './quicksave.js';
 import { ApiError, api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
 import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
+import { lanReason } from './lan.js';
 import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, goto, h, on, sentence, show, showTab, why } from './ui.js';
 
 export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
@@ -230,7 +231,10 @@ export function versionStatus(what: 'software' | 'conversation', seen: string, o
     return { kind: 'update', text: `${name}: ${seen}. Update ready: ${ours}.` };
 }
 
-type Row = { name: string; text: string; update: boolean; act?: () => void; label?: string };
+/** blocked: there is something to do, but not through the relay. */
+type Row = { name: string; text: string; update: boolean; act?: () => void; label?: string; blocked?: boolean };
+
+let reported: { software: string; conversation: string } | null = null;
 
 let checking = false;
 let studioUpdate: UpdateInfo | null = null;
@@ -306,8 +310,19 @@ function renderVersions() {
     const r = cfg?.robot;
     if (r && cfg?.versions) {
         for (const what of ['software', 'conversation'] as const) {
-            const st = versionStatus(what, (what === 'software' ? r.softwareRef : r.conversationRelease) ?? '',
-                cfg.versions[what]);
+            const away = r.connection === 'relay';
+            // Through the relay: what the robot said, else what Studio saw last time at home.
+            const seen = (away && reported?.[what]) || (what === 'software' ? r.softwareRef : r.conversationRelease) || '';
+            const st = versionStatus(what, seen, cfg.versions[what]);
+            if (away) {
+                rows.push({
+                    name: what, update: st.kind === 'update', label: 'Update', blocked: st.kind !== 'ok',
+                    act: st.kind === 'ok' ? undefined : () => {},
+                    text: st.kind === 'unknown' ? `${what === 'software' ? 'Robot software' : 'Conversation app'}: `
+                        + "its version can't be seen through your relay." : st.text,
+                });
+                continue;
+            }
             rows.push({
                 name: what, text: st.text, update: st.kind === 'update',
                 act: st.kind === 'ok' ? undefined : st.kind === 'update' ? () => void install(what)
@@ -318,7 +333,7 @@ function renderVersions() {
     }
     let waitFor = '';
     for (const row of rows) {
-        const off = !checking || !!waitFor || !!installing;
+        const off = !checking || !!waitFor || !!installing || !!row.blocked;
         let text = checking && waitFor && row.update ? `${row.text} Update ${waitFor} first.` : row.text;
         if (installing && installing.what === row.name) text = `Updating… ${installing.line}`;
         const btn = row.act ? h('button', {
@@ -327,9 +342,10 @@ function renderVersions() {
         }) : null;
         box.append(h('div', { className: `row version ${row.update ? 'update' : 'ok'}${off ? ' greyed' : ''}` },
             h('span', { textContent: text }), ...(btn ? [btn] : [])));
-        if (checking && row.update && !waitFor) waitFor = row.name === 'Studio' ? 'Studio' : 'the robot software';
+        if (checking && row.update && !row.blocked && !waitFor) waitFor = row.name === 'Studio' ? 'Studio' : 'the robot software';
     }
-    document.querySelector('[data-tab=quick]')?.classList.toggle('has-news', checking && rows.some((x) => x.update));
+    if (rows.some((x) => x.blocked)) box.append(h('p', { className: 'hint why' }, ...lanReason('active', 'Updates install')));
+    document.querySelector('[data-tab=quick]')?.classList.toggle('has-news', checking && rows.some((x) => x.update && !x.blocked));
 }
 
 let appVersion = '';
@@ -350,6 +366,7 @@ async function loadUpdateChecks() {
 
 async function refreshQuick() {
     cfg = await api.config().catch(() => cfg);
+    reported = cfg?.robot?.connection === 'relay' ? await api.installed() : null;
     renderVersions();
     if (!robotId()) return;
     await Promise.all([loadMic(), loadSounds(), loadWobbling()]);

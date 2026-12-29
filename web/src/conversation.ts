@@ -8,6 +8,7 @@ import { ApiError, api, type ConversationSettings, type ConversationState, type 
 import { rpc } from './link.js';
 import { initCalendars } from './calendars.js';
 import { completeWeather, initWeather, showWeather } from './weather.js';
+import { lanReason, viaRelay } from './lan.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, goto, h, lostTrack, on, show, showTab, why, working } from './ui.js';
 import { isHeld, saving } from './quicksave.js';
 
@@ -60,7 +61,7 @@ let lastSaid = '';
 function saveBar() {
     const say = $('cv-save-status');
     const n = $('cv-note');
-    const cant = !robotId ? 'No robot yet.' : !state ? '' : !state.reachable ? "Reachy can't be reached right now."
+    const cant = !robotId ? 'No robot yet.' : viaRelay() ? 'Saving works on your home network only.' : !state ? '' : !state.reachable ? "Reachy can't be reached right now."
         : !installed ? '' : !installed.installed ? 'Install the conversation app first (Set up).'
             : !installed.ours ? "Install Studio's conversation app first (Set up)." : !backedUp ? 'Reachy needs a backup first.' : '';
     const bad = !busy && n.className === 'error' && !!n.textContent && n.textContent !== NEED_BACKUP;
@@ -74,7 +75,7 @@ function groupStates() {
     const on = (id: string) => $<HTMLInputElement>(`cv-${id}`).checked;
     const has = (id: string) => !!$<HTMLInputElement>(`cv-${id}`).value.trim();
     $('cv-g-setup-state').textContent = isTalking() ? 'talking on its own' : installed?.ours ? 'ready'
-        : installed ? 'not set up yet' : '';
+        : installed ? 'not set up yet' : viaRelay() ? 'through your relay' : '';
     $('cv-g-voice-state').textContent = !settingsLoaded ? '' : on('nameMode') ? 'answers to its name' : 'answers everyone';
     $('cv-g-does-state').textContent = !settingsLoaded ? '' : [
         has('weatherLocation') && 'weather', has('searchUrl') && 'web search', has('newsFeeds') && 'news',
@@ -100,8 +101,9 @@ function render() {
         else if (installed.ours) {
             item(true, 'Conversation app', `Studio's ${installed.release || installed.version}`
                 + (state && installed.release && installed.release !== state.release ? ` (Studio has ${state.release})` : ''));
-        } else item(false, 'Conversation app', `Pollen's ${installed.version}: uses Pollen's cloud for the voice`);
-    } else if (robotId) item(null, 'Conversation app', busy ? 'checking…' : 'not checked');
+        } else item(false, 'Conversation app', `Pollen's${installed.version ? ` ${installed.version}` : ''}: uses Pollen's cloud for the voice`);
+    } else if (robotId && viaRelay()) item(null, 'Conversation app', "its version can't be seen through your relay");
+    else if (robotId) item(null, 'Conversation app', busy ? 'checking…' : 'not checked');
 
     if (state?.reachable) {
         const running = state.running?.name === state.app && !/stopped|error|done/i.test(state.running?.state ?? '');
@@ -128,14 +130,15 @@ function render() {
         ? `Would put back ${last.release || last.version} (backed up ${last.created.replace('T', ' ')}).`
         : 'No backup of the conversation app on this computer yet.';
     $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
+    why('cv-install-why', ...(viaRelay() && robotId ? lanReason('active', 'Installing and updating work') : []));
     // Start while it isn't talking, Stop while it is.
     const talking = isTalking();
-    $<HTMLButtonElement>('cv-start').disabled = !ready || !installed?.installed || talking;
+    $<HTMLButtonElement>('cv-start').disabled = !ready || !(installed ? installed.installed : viaRelay()) || talking;
     if (ready && !installed?.installed && installed) why('cv-start-why', 'Reachy can talk on its own once the conversation app is installed.');
     else why('cv-start-why');
     $<HTMLButtonElement>('cv-stop').disabled = !ready || !talking;
-    $<HTMLInputElement>('cv-wake').disabled = !ready || !ours || !backedUp;
-    $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp;
+    $<HTMLInputElement>('cv-wake').disabled = !ready || (viaRelay() ? installed?.installed === false : !ours || !backedUp);
+    $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp || viaRelay();
     $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
     // The app serves its own page only while it runs (while Reachy talks on its own).
     const pageUp = ready && !!installed?.installed && isTalking();
@@ -340,6 +343,13 @@ export async function refreshConversation() {
     render();
     if (!robotId) return;
     await loadState();
+    if (viaRelay()) { // no SSH: what the robot itself says
+        const said = state?.reachable ? (await api.installed())?.conversation : '';
+        installed = !said ? null : said === 'none' ? { installed: false }
+            : said.startsWith('pollen') ? { installed: true, ours: false, version: '' } : { installed: true, ours: true, release: said };
+        render();
+        return;
+    }
     if (state?.reachable && !busy) await task('conversation');
     // (Renamed since? Looking brings the robot in line with Studio's settings, its one name included.)
 }

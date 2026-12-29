@@ -1476,6 +1476,9 @@ def create_app(state: App) -> FastAPI:
                   "faces-off": "Turn off face recognition on the robot"}
         if action not in titles:
             raise HTTPException(status_code=400, detail="unknown action")
+        if state.robots.via_relay(entry):
+            raise HTTPException(status_code=400, detail="This works on your home network only: the robot is "
+                                                        "connected through your relay now, which doesn't carry SSH.")
         # Anything that changes the robot needs a verified backup on this computer first.
         # Wi-Fi power saving is the exception: one network setting, easy to switch
         # back, and turning it off is often what lets a backup finish at all.
@@ -1500,11 +1503,6 @@ def create_app(state: App) -> FastAPI:
             daemon_swap.set_log_hook(emit)
             robot = None
             try:
-                if state.robots.via_relay(entry):
-                    raise daemon_swap.SwapError(
-                        "The Robot software buttons work over SSH on your home network. This "
-                        "robot is set to connect through your relay; add it by its address on "
-                        "your network to use them.")
                 robot = ssh_robot(entry, b)
                 robot.check_is_reachy()
 

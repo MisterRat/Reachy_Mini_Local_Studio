@@ -13,6 +13,7 @@ import { initPrivacy } from './privacy.js';
 import { initQuickSave, isHeld, saving } from './quicksave.js';
 import { groupMoves, parseTags, pickTake, tagInstructions } from './expressions.js';
 import { followVoiceSpeed, initConversationLive, sayToReachy, setLiveSpeed, type Persona } from './convlive.js';
+import { initLan } from './lan.js';
 import { linked, setLink } from './link.js';
 import { initLive3d, onRobotState } from './live3d.js';
 import { initRobots, refreshRobots } from './robots.js';
@@ -607,6 +608,7 @@ async function boot() {
     });
 }
 
+initLan(); // first: it wraps parts of the page
 initRobots();
 initSettings();
 initConversation();

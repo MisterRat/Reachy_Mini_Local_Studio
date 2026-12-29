@@ -283,6 +283,10 @@ once. It checks only when something changes (Studio starts, the network changes,
 wakes, a request fails), never on a timer. *Disable automatic connections* (AI & connections,
 Connecting to your robots) stops all automatic connecting and searching.
 
+Through the relay, whatever needs SSH is greyed out with the reason next to it: installing and
+updating, backups, Wi-Fi, books and most settings of the conversation app. Studio still shows
+which versions the robot has, so you know an update is waiting for you at home.
+
 The Cloudflare relay is set up **once**, with a Cloudflare API token, on one computer. Every
 other Studio just needs the relay address and relay key.
 

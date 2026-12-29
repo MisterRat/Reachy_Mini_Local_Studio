@@ -1,6 +1,7 @@
 /** Books for Reachy to read aloud: from a file or a Calibre library, onto the robot. */
 
 import { api, type BookPreview, type CalibreView, type Job, type RobotBook } from './api.js';
+import { viaRelay } from './lan.js';
 import { $, ROBOTS_CHANGED, confirmBox, errText, h, on, show, working } from './ui.js';
 
 const input = (id: string) => $<HTMLInputElement>(id);
@@ -158,7 +159,7 @@ export function initBooks() {
             const cfg = await api.config().catch(() => null);
             const id = cfg?.robot?.id ?? null;
             if (id !== robotId) { robotId = id; there = null; }
-            if (!there) await task('books', {}, 'book-note');
+            if (!there && !viaRelay()) await task('books', {}, 'book-note');
         })();
         if (!shownCalibre) void calibre();
     });

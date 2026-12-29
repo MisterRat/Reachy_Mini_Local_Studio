@@ -377,3 +377,8 @@ ul.plain li { margin: 4px 0; }
 }
 #tab-quick .quick-save { margin-top: 16px; }
 .dash + .row, .personas { margin-top: 10px; }
+
+/* Parts that need the home network (lan.ts): no box around them, greyed out as a whole. */
+fieldset.lan { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+.lan-why { margin: 6px 0 10px; }
+fieldset.lan:disabled a.button { opacity: .5; pointer-events: none; }

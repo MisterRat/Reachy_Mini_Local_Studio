@@ -2,6 +2,7 @@
 
 import { ApiError, api, type BackupList, type IdleInfo, type IdleSettings, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
+import { setLan, viaRelay } from './lan.js';
 import { $, alertBox, ask, confirmBox, copy, emit, errText, h, lostTrack, on, ROBOTS_CHANGED, show, working } from './ui.js';
 
 let robots: Robot[] = [];
@@ -81,6 +82,7 @@ function renderDetail() {
     const r = robots.find((x) => x.id === selected);
     show($('robot-detail'), !!r);
     if (!r) return;
+    setLan('selected', r.connection === 'relay' || !!r.viaRelay, r.connection === 'relay');
     renderSignIn(r);
     $('rd-title').textContent = r.name;
     if (wifiLoaded.id !== r.id || Date.now() - wifiLoaded.at > 60_000) void loadWifi(r);
@@ -136,8 +138,8 @@ async function loadWifi(r: Robot, rescan = false) {
     const ps = $<HTMLInputElement>('wifi-ps');
     ps.disabled = true;
     $('wifi-ps-note').textContent = '';
-    if (r.connection === 'relay') {
-        $('wifi-now').textContent = 'Wi-Fi settings need the robot on your network.';
+    if (viaRelay('selected')) {
+        $('wifi-now').textContent = '';
         return;
     }
     $('wifi-now').textContent = rescan ? $('wifi-now').textContent : "Checking the robot's Wi-Fi…";
