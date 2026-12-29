@@ -23,10 +23,11 @@ logger = logging.getLogger(__name__)
 
 KEEP_LOGS_H = 24
 # Robot: systemd-journald keeps its log 24 h (one file per hour, so old hours can go).
+LOG_MAX_BYTES = 2_000_000  # an hour of Studio's own log; about 30 kB is normal
 JOURNALD_CONF = "/etc/systemd/journald.conf.d/50-reachy-privacy.conf"
 JOURNALD_TEXT = (
     "# Reachy Mini Local Studio: logs are for debugging, kept 24 hours.\n"
-    "[Journal]\nMaxRetentionSec=24h\nMaxFileSec=1h\n"
+    "[Journal]\nMaxRetentionSec=24h\nMaxFileSec=1h\nRuntimeMaxUse=32M\nSystemMaxUse=32M\n"
 )
 APP_DIR = ".config/reachy_mini/conversation_app"
 AGENDA = ".config/reachy_mini/agenda.json"
@@ -36,9 +37,29 @@ _STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})")
 # ---------------------------------------------------------------- this computer
 
 
+class _HourlyLog(logging.handlers.TimedRotatingFileHandler):
+    """A new file every hour, and no more than LOG_MAX_BYTES in one: a log gone wild can't fill the disk."""
+
+    full = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self.stream is not None and not self.shouldRollover(record):
+            if self.stream.tell() >= LOG_MAX_BYTES:
+                if not self.full:
+                    self.full = True
+                    self.stream.write("This hour's log is full; the rest of the hour isn't logged.\n")
+                    self.flush()
+                return
+        else:
+            self.full = False
+        super().emit(record)
+
+
 def studio_log_handler(folder: Path) -> logging.Handler:
     """Studio's log: a new file every hour, the last 24 kept (so at most a day)."""
-    handler = logging.handlers.TimedRotatingFileHandler(
+    for noisy in ("httpx", "paramiko"):  # a line for every request and sign-in
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    handler = _HourlyLog(
         folder / "app.log", when="H", interval=1, backupCount=KEEP_LOGS_H, encoding="utf-8")
     return handler
 
@@ -262,8 +283,8 @@ def robot_inventory(robot: Any) -> dict[str, Any]:
             sizes[parts[1].strip()] = int(parts[0])
     _c, people = robot.run(f"python3 -c \"import json;print(len(json.load(open('{APP_DIR}/faces/people.json'))"
                            ".get('people',[])))\" 2>/dev/null", check=False)
-    _c, journal = robot.run(f"journalctl --disk-usage 2>/dev/null; test -f {JOURNALD_CONF} && echo LIMITED",
-                            check=False)
+    _c, journal = robot.run("journalctl --disk-usage 2>/dev/null", check=False)
+    _c, limit = robot.run(f"cat {JOURNALD_CONF} 2>/dev/null", check=False)
     _c, oldest = robot.run("journalctl -o short-iso --no-pager -q | head -n 1", check=False)
     _c, agenda = robot.run(f"python3 -c \"import json;a=json.load(open('{AGENDA}'));"
                            "print(len(a['items']),sum(map(len,a['lists'].values())))\" 2>/dev/null", check=False)
@@ -280,7 +301,7 @@ def robot_inventory(robot: Any) -> dict[str, Any]:
     m = re.search(r"take up ([\d.]+\s*\w+)", journal)
     return {
         "items": items,
-        "log": {"size": m.group(1) if m else "", "limited": "LIMITED" in journal,
+        "log": {"size": m.group(1) if m else "", "limited": limit.strip() == JOURNALD_TEXT.strip(),
                 "oldest": oldest.strip()[:25]},
     }
 
@@ -292,6 +313,15 @@ def limit_robot_log(robot: Any) -> None:
     _sudo(robot, "rmdir etcsystemdjournald.conf.d 2>/dev/null; "
           f"mkdir -p {folder} && printf %s {shlex.quote(JOURNALD_TEXT)} > {JOURNALD_CONF}"
           f" && systemctl restart systemd-journald && journalctl --rotate && journalctl --vacuum-time={KEEP_LOGS_H}h")
+
+
+def ensure_robot_log_limit(robot: Any) -> bool:
+    """Limit the robot's system log if it isn't yet (or not in today's way). Returns whether it changed."""
+    _c, now = robot.run(f"cat {JOURNALD_CONF} 2>/dev/null", check=False)
+    if now.strip() == JOURNALD_TEXT.strip():
+        return False
+    limit_robot_log(robot)
+    return True
 
 
 def delete_robot_log(robot: Any) -> None:

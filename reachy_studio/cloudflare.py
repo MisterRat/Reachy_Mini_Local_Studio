@@ -152,7 +152,7 @@ class Cloudflare:
             "main_module": "index.js",
             "compatibility_date": COMPATIBILITY_DATE,
             "bindings": bindings,
-            "observability": {"enabled": True},
+            "observability": {"enabled": False},  # Cloudflare would keep a log of every request for days
         }
         if first_time:
             # SQLite-backed Durable Objects: the kind the free plan offers.

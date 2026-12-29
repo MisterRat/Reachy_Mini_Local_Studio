@@ -14,7 +14,8 @@
   },
   // SQLite-backed Durable Objects are the kind available on the free plan.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
-  "observability": { "enabled": true },
+  // Cloudflare would keep a log of every request for days.
+  "observability": { "enabled": false },
   // No usage telemetry from wrangler itself.
   "send_metrics": false
 }

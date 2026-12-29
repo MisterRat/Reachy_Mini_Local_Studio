@@ -1851,6 +1851,11 @@ def create_app(state: App) -> FastAPI:
                 # Keep the app's copy of the token in step with the robot.
                 config.set_robot_token(entry.id, result.token)
                 remember_software(result.installed)
+                try:
+                    if privacy.ensure_robot_log_limit(robot):
+                        emit("The robot's log is kept 24 hours from now on, 32 MB at most.")
+                except Exception as e:  # noqa: BLE001 - the change itself worked
+                    emit(f"Couldn't limit the robot's log: {str(e).splitlines()[0]}")
                 return {"installed": result.installed.describe(), "token": result.token,
                         "new": result.new_token}
             finally:

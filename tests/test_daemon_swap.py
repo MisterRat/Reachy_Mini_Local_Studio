@@ -133,3 +133,25 @@ def test_installs_the_fork_version_studio_was_built_with(monkeypatch):
     assert importlib.reload(swap).FORK_REF == "v1.2.3-local"
     monkeypatch.delenv("REACHY_SWAP_FORK_REF")
     importlib.reload(swap)
+
+
+def test_the_robot_keeps_only_the_newest_earlier_versions():
+    """Each is about 450 MB: nine of them had filled a third of a robot's storage."""
+    import json
+
+    class R:
+        def __init__(self, names):
+            self.there = [f"/home/pollen/daemon-swap/backup-{n}" for n in names]
+
+        def run(self, cmd, check=True, **_kw):
+            if cmd.startswith("ls"):
+                return 0, "\n".join(self.there)
+            if cmd.startswith("rm -rf "):
+                self.there.remove(cmd.split()[-1])
+                return 0, ""
+            return 0, json.dumps({"installed": {"version": "1.16.0", "source": "git"}})
+
+    robot = R(["20261217-1", "20261228-1", "20261218-1", "20261225-1"])
+    assert swap.prune_old_backups(robot) == 2
+    assert [x[-10:] for x in robot.there] == ["20261228-1", "20261225-1"]
+    assert swap.prune_old_backups(robot) == 0

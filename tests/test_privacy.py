@@ -125,3 +125,35 @@ def test_only_what_is_listed_can_be_deleted(tmp_path):
     assert keep.exists() and (tmp_path / "backups" / "r1" / "b1").is_dir()
     privacy.delete_local(tmp_path, "backup:r1/b1")
     assert not (tmp_path / "backups" / "r1" / "b1").exists()
+
+
+def test_a_log_gone_wild_does_not_fill_the_disk(tmp_path, monkeypatch):
+    import logging
+    monkeypatch.setattr(privacy, "LOG_MAX_BYTES", 2000)
+    handler = privacy.studio_log_handler(tmp_path)
+    try:
+        for _ in range(5000):
+            handler.emit(logging.LogRecord("x", logging.INFO, "", 0, "again and again", None, None))
+        text = (tmp_path / "app.log").read_text()
+        assert len(text) < 2200 and text.count("log is full") == 1
+        # The next hour's file starts empty, and logs again.
+        handler.rolloverAt = 0
+        handler.emit(logging.LogRecord("x", logging.INFO, "", 0, "a new hour", None, None))
+        assert "a new hour" in (tmp_path / "app.log").read_text()
+    finally:
+        handler.close()
+
+
+def test_the_robot_log_is_limited_once_and_again_when_the_limit_changes():
+    class R(FakeRobot):
+        conf = ""
+
+        def run(self, cmd, **_kw):
+            return 0, self.conf
+
+    robot = R()
+    assert privacy.ensure_robot_log_limit(robot) and "RuntimeMaxUse=32M" in robot.ran[0]
+    robot.conf = privacy.JOURNALD_TEXT
+    assert not privacy.ensure_robot_log_limit(robot) and len(robot.ran) == 1
+    robot.conf = "[Journal]\nMaxRetentionSec=24h\n"  # an earlier Studio's
+    assert privacy.ensure_robot_log_limit(robot)

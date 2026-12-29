@@ -53,6 +53,9 @@ APPS_VENV = "/venvs/apps_venv"
 SERVICE = "reachy-mini-daemon"
 EXTRAS = "wireless-version"
 BACKUP_ROOT = "~/daemon-swap"
+#: Earlier versions kept on the robot, to go back to (about 450 MB each, on a 14 GB card).
+#: The full backups are on the computer.
+KEEP_ON_ROBOT = 2
 API_PORT = 8000
 # A Pi 4 takes a while to bring the daemon (and its media pipeline) back up.
 START_TIMEOUT_S = int(os.environ.get("REACHY_SWAP_START_TIMEOUT", "240"))
@@ -509,6 +512,8 @@ def make_backup(robot: Robot) -> Backup:
     size = robot.size_kb(DAEMON_VENV)
     robot.run(f"mkdir -p {BACKUP_ROOT}")
     free = robot.free_kb(BACKUP_ROOT)
+    if free < size * 1.3 + 200_000 and prune_old_backups(robot):
+        free = robot.free_kb(BACKUP_ROOT)
     if free < size * 1.3 + 200_000:
         raise SwapError(f"Not enough free space on the robot for a backup: need about "
                         f"{size * 1.3 // 1024 + 200:.0f} MB, have {free // 1024} MB. "
@@ -693,6 +698,10 @@ def change(robot: Robot, action: str, *, repo: str = FORK_REPO, ref: str = FORK_
                 "The robot's factory recovery (/restore) was not touched.") from rollback_error
         raise SwapError(f"{e}\n\nNothing changed: the robot was restored to {backup.installed.describe()}.") from e
     log(f"Done. Previous daemon saved in {backup.path} (use 'Roll back' to return to it).")
+    try:
+        prune_old_backups(robot)
+    except (SwapError, paramiko.SSHException, OSError) as e:  # the change itself worked
+        log(f"Couldn't delete the older versions on the robot: {e}")
     uses_token = now.is_fork and robot.supports_token()
     return Result(now, token if uses_token else None, created and uses_token, backup.path)
 
@@ -893,6 +902,16 @@ def console() -> int:
                 print(f"\n{e}")
     finally:
         robot.close()
+
+
+def prune_old_backups(robot: Robot, keep: int = KEEP_ON_ROBOT) -> int:
+    """Delete all but the *keep* newest earlier versions on the robot. Returns how many."""
+    old = list_backups(robot)[keep:]
+    for b in old:
+        robot.run(f"rm -rf {shlex.quote(b.path)}")
+    if old:
+        log(f"Deleted {len(old)} older version(s) on the robot; the newest {keep} are kept there.")
+    return len(old)
 
 
 def delete_old_backups(robot: Robot, backups: list[Backup]) -> int:

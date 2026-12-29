@@ -243,7 +243,8 @@ over SSH (see [Sign-in to the robot](#sign-in-to-the-robot)) and can:
   publishes a newer one.
 - **New access token** without changing anything else (the old one stops working)
 - **Go back to Pollen's robot software**, **Go back to this version** for an older one kept on the robot,
-  **Delete the older versions**
+  **Delete the older versions**. The robot keeps the two before the current one (about 450 MB
+  each); older ones are deleted after a change, and the full backups stay on this computer
 
 None of these run until a verified full backup of the robot is on this computer
 (see [Backups on this computer](#backups-on-this-computer)). Every change then: makes a
