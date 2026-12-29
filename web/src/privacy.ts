@@ -1,7 +1,7 @@
 // Privacy & logs: what Studio and the robot keep, the logs (24 hours), and deleting.
 
 import { api, type KeptItem, type StudioConfig } from './api.js';
-import { lanReason, viaRelay } from './lan.js';
+import { HOME_ONLY, lanReason, viaRelay } from './lan.js';
 import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, h } from './ui.js';
 
 let cfg: StudioConfig | null = null;
@@ -74,7 +74,8 @@ async function loadLog() {
     const pre = $('pv-lines');
     const blocked = which === 'robot' && viaRelay();
     $<HTMLButtonElement>('pv-log-delete').disabled = blocked;
-    if (blocked) { pre.textContent = ''; $('pv-log-note').replaceChildren(...lanReason('active', "The robot's log can be read")); return; }
+    $('pv-log-delete').title = blocked ? HOME_ONLY : '';
+    if (blocked) { pre.textContent = ''; $('pv-log-note').replaceChildren(...lanReason('active', "The robot's log can be read and deleted")); return; }
     $('pv-log-note').textContent = 'Reading…';
     try {
         let lines: string[];

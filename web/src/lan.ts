@@ -12,6 +12,9 @@
 
 import { goto, h, show } from './ui.js';
 
+/** The same, short, for a button's tooltip. */
+export const HOME_ONLY = 'On your home network only';
+
 type Scope = 'active' | 'selected';
 const state: Record<Scope, 'home' | 'away' | 'relay'> = { active: 'home', selected: 'home' };
 
@@ -33,7 +36,7 @@ export function setLan(scope: Scope, relay: boolean, relayOnly: boolean): void {
         const set = part.querySelector<HTMLFieldSetElement>(':scope > fieldset.lan');
         if (set) set.disabled = relay;
         const why = part.querySelector<HTMLElement>(':scope > .lan-why');
-        if (!why) { part.title = relay ? 'On your home network only' : ''; continue; }
+        if (!why) { part.title = relay ? HOME_ONLY : ''; continue; }
         const values = 'lanValues' in part.dataset ? [" What it shows isn't read from Reachy."] : [];
         why.replaceChildren(...(relay ? [...lanReason(scope), ...values] : []));
         show(why, relay);

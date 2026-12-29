@@ -2,7 +2,7 @@
 
 import { ApiError, api, type BackupList, type IdleInfo, type IdleSettings, type Job, type Robot, type WifiStatus } from './api.js';
 import { openWizard } from './wizard.js';
-import { setLan, viaRelay } from './lan.js';
+import { HOME_ONLY, setLan, viaRelay } from './lan.js';
 import { $, alertBox, ask, confirmBox, copy, emit, errText, h, lostTrack, on, ROBOTS_CHANGED, show, working } from './ui.js';
 
 let robots: Robot[] = [];
@@ -61,7 +61,7 @@ function renderSignIn(r: Robot) {
         : r.sshSaved ? "This robot has its own password, saved with this computer's passwords." : '';
     $('ssh-note').className = r.sshDefault ? 'hint warn' : 'hint';
     $<HTMLButtonElement>('ssh-trust').disabled = !r.sshKnown;
-    $('ssh-trust').title = r.sshKnown
+    $('ssh-trust').title = viaRelay('selected') ? HOME_ONLY : r.sshKnown
         ? 'After resetting, reflashing or replacing the robot: forget its identity and its saved password'
         : 'Studio remembers the robot the next time it signs in';
 }
@@ -475,7 +475,7 @@ function setDaemonButtons(enabled: boolean) {
     document.querySelectorAll<HTMLButtonElement>('[data-daemon]').forEach((b) => {
         const blocked = CHANGES.has(b.dataset.daemon!) && b.dataset.daemon !== 'restore-full' && !ready;
         b.disabled = !enabled || blocked;
-        b.title = blocked ? 'Back up the robot first (Backups on this computer)' : '';
+        b.title = viaRelay('selected') ? HOME_ONLY : blocked ? 'Back up the robot first (Backups on this computer)' : '';
     });
 }
 

@@ -9,7 +9,7 @@ import { saving, isHeld } from './quicksave.js';
 import { ApiError, api, type RobotHealth, type StudioConfig, type UpdateInfo } from './api.js';
 import { groupLabel, groupMoves, pickTake } from './expressions.js';
 import { showFaults } from './live3d.js';
-import { lanReason } from './lan.js';
+import { HOME_ONLY, lanReason } from './lan.js';
 import { $, ROBOTS_CHANGED, alertBox, confirmBox, errText, goto, h, on, sentence, show, showTab, why } from './ui.js';
 
 export const EMOTIONS = 'pollen-robotics/reachy-mini-emotions-library';
@@ -338,7 +338,7 @@ function renderVersions() {
         if (installing && installing.what === row.name) text = `Updating… ${installing.line}`;
         const btn = row.act ? h('button', {
             type: 'button', className: row.update ? 'small' : 'secondary small', textContent: row.label ?? 'Open',
-            disabled: off, onclick: row.act,
+            disabled: off, title: row.blocked ? HOME_ONLY : '', onclick: row.act,
         }) : null;
         box.append(h('div', { className: `row version ${row.update ? 'update' : 'ok'}${off ? ' greyed' : ''}` },
             h('span', { textContent: text }), ...(btn ? [btn] : [])));

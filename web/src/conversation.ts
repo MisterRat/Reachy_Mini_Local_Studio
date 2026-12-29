@@ -8,7 +8,7 @@ import { ApiError, api, type ConversationSettings, type ConversationState, type 
 import { rpc } from './link.js';
 import { initCalendars } from './calendars.js';
 import { completeWeather, initWeather, showWeather } from './weather.js';
-import { lanReason, viaRelay } from './lan.js';
+import { HOME_ONLY, lanReason, viaRelay } from './lan.js';
 import { $, ROBOTS_CHANGED, SETTINGS_CHANGED, confirmBox, errText, goto, h, lostTrack, on, show, showTab, why, working } from './ui.js';
 import { isHeld, saving } from './quicksave.js';
 
@@ -120,8 +120,10 @@ function render() {
     $<HTMLButtonElement>('cv-install').textContent = ours
         ? (installed?.release === state?.release ? 'Reinstall the conversation app' : `Update to ${state?.release ?? 'the latest'}`)
         : 'Install the conversation app';
+    const needs = viaRelay() ? HOME_ONLY : backedUp ? '' : NEED_BACKUP;
+    $<HTMLButtonElement>('cv-save').title = viaRelay() ? HOME_ONLY : '';
     $<HTMLButtonElement>('cv-install').disabled = !ready || !backedUp;
-    $<HTMLButtonElement>('cv-install').title = backedUp ? '' : NEED_BACKUP;
+    $<HTMLButtonElement>('cv-install').title = needs;
     // Going back to Pollen's app only makes sense while ours is installed.
     $<HTMLButtonElement>('cv-pollen').disabled = !ready || !backedUp || !installed?.ours;
     const last = appBackups[0];
@@ -129,8 +131,8 @@ function render() {
     $('cv-undo-note').textContent = last
         ? `Would put back ${last.release || last.version} (backed up ${last.created.replace('T', ' ')}).`
         : 'No backup of the conversation app on this computer yet.';
-    $<HTMLButtonElement>('cv-pollen').title = backedUp ? '' : NEED_BACKUP;
-    why('cv-install-why', ...(viaRelay() && robotId ? lanReason('active', 'Installing and updating work') : []));
+    $<HTMLButtonElement>('cv-pollen').title = needs;
+    why('cv-install-why', ...(viaRelay() && robotId ? lanReason('active', "Installing, updating and the app's own page work") : []));
     // Start while it isn't talking, Stop while it is.
     const talking = isTalking();
     $<HTMLButtonElement>('cv-start').disabled = !ready || !(installed ? installed.installed : viaRelay()) || talking;
@@ -141,9 +143,9 @@ function render() {
     $<HTMLButtonElement>('cv-save').disabled = !ready || !ours || !backedUp || viaRelay();
     $<HTMLInputElement>('cv-faces').disabled = !ready || !ours || !backedUp || !settingsLoaded;
     // The app serves its own page only while it runs (while Reachy talks on its own).
-    const pageUp = ready && !!installed?.installed && isTalking();
+    const pageUp = ready && !!installed?.installed && isTalking() && !viaRelay(); // its address is the home network's
     $('cv-page').setAttribute('aria-disabled', String(!pageUp));
-    $('cv-page').title = pageUp ? '' : "The app's page is there only while Reachy talks on its own: press Start talking first.";
+    $('cv-page').title = viaRelay() ? HOME_ONLY : pageUp ? '' : "The app's page is there only while Reachy talks on its own: press Start talking first.";
     groupStates();
     saveBar();
     showBanner();
@@ -529,6 +531,7 @@ export function initConversation() {
         saving(control('wake', { on }).then((ok) => (ok ? '' : $('cv-note').textContent || "Reachy didn't answer. Try again.")));
     };
     initCalendars(async () => {
+        if (viaRelay()) return 'Kept in Studio; it goes to the robot when Studio reaches it on your home network.';
         if (!installed?.ours || !backedUp) return installed?.ours ? NEED_BACKUP : 'Kept in Studio; it goes to the robot once our conversation app is on it.';
         const job = await task('calendars');
         return job?.state === 'done' ? '' : $('cv-note').textContent || 'Kept in Studio, but not on the robot yet.';
